@@ -1,498 +1,508 @@
 {
-  "hash": "75f48f683b3a70f81848db6eec10a6feaba58057a48c9aaefbe2232a900f39f7",
-  "ifaces": {
-    "@penguinharness/pet#Pet": {
-      "name": "Pet",
-      "methods": {},
-      "slots": {}
-    },
-    "@penguinharness/pet#PetFigureDrivers": {
-      "name": "PetFigureDrivers",
-      "methods": {
-        "resolve": {
-          "params": [
-            {
-              "data": "string"
-            }
-          ],
-          "returns": {
-            "maybe": {
-              "fn": {
-                "params": [
-                  {
-                    "iface": "@penguinharness/pet#PetStage"
-                  },
-                  {
-                    "object": {
-                      "url": {
-                        "data": "string"
-                      },
-                      "figure": {
-                        "data": "unknown"
-                      },
-                      "dark": {
-                        "fn": {
-                          "params": [],
-                          "returns": {
-                            "data": "boolean"
-                          }
-                        }
-                      }
-                    },
-                    "optional": ["url", "figure", "dark"]
-                  }
-                ],
-                "returns": {
-                  "promise": {
-                    "iface": "@penguinharness/pet#PetFigureInstance"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "list": {
-          "params": [],
-          "returns": {
-            "data": {
-              "$ref": "typescript#ReadonlyArray<string>"
-            }
-          }
-        }
-      },
-      "slots": {
-        "drivers": {
-          "data": {
-            "$ref": "@penguinharness/pet#PetFigureDriverContribution"
-          },
-          "code": {
-            "fn": {
-              "params": [
-                {
-                  "iface": "@penguinharness/pet#PetStage"
-                },
-                {
-                  "object": {
-                    "url": {
-                      "data": "string"
-                    },
-                    "figure": {
-                      "data": "unknown"
-                    },
-                    "dark": {
-                      "fn": {
-                        "params": [],
-                        "returns": {
-                          "data": "boolean"
-                        }
-                      }
-                    }
-                  },
-                  "optional": ["url", "figure", "dark"]
-                }
-              ],
-              "returns": {
-                "promise": {
-                  "iface": "@penguinharness/pet#PetFigureInstance"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "@penguinharness/pet#PetFigureInstance": {
-      "name": "PetFigureInstance",
-      "methods": {
-        "step": {
-          "params": [
-            {
-              "data": "number"
-            }
-          ],
-          "returns": {
-            "void": true
-          }
-        },
-        "layout": {
-          "params": [],
-          "returns": {
-            "data": {
-              "$ref": "@penguinharness/pet#PetFigureLayout"
-            }
-          }
-        }
-      },
-      "fields": {
-        "do": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": "string"
-                }
-              ],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "cue": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": "string"
-                }
-              ],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "walk": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": "number"
-                },
-                {
-                  "data": "boolean|undefined"
-                }
-              ],
-              "returns": {
-                "data": "boolean"
-              }
-            }
-          }
-        },
-        "stopWalk": {
-          "maybe": {
-            "fn": {
-              "params": [],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "pointer": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": "'down'|'move'|'up'|'cancel'|'leave'"
-                },
-                {
-                  "data": [
-                    "null",
-                    "|",
-                    {
-                      "x": "number",
-                      "y": "number"
-                    }
-                  ]
-                }
-              ],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "place": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": "number"
-                },
-                {
-                  "data": "1|-1"
-                },
-                {
-                  "data": "number|undefined"
-                }
-              ],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "set": {
-          "maybe": {
-            "fn": {
-              "params": [
-                {
-                  "data": {
-                    "roam?": "'free'|'off'",
-                    "dialogOpen?": "boolean",
-                    "state?": "string",
-                    "dark?": "boolean"
-                  }
-                }
-              ],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "talk": {
-          "maybe": {
-            "fn": {
-              "params": [],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "resize": {
-          "maybe": {
-            "fn": {
-              "params": [],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "dispose": {
-          "maybe": {
-            "fn": {
-              "params": [],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        },
-        "words": {
-          "maybe": {
-            "data": {
-              "$ref": "typescript#ReadonlyArray<string>"
-            }
-          }
-        }
-      },
-      "slots": {}
-    },
-    "@penguinharness/pet#PetStage": {
-      "name": "PetStage",
-      "methods": {
-        "bounds": {
-          "params": [],
-          "returns": {
-            "data": {
-              "W": "number",
-              "H": "number",
-              "floorY": "number",
-              "S": "number"
-            }
-          }
-        },
-        "emit": {
-          "params": [
-            {
-              "data": "string"
-            },
-            {
-              "data": "unknown|undefined"
-            }
-          ],
-          "returns": {
-            "void": true
-          }
-        },
-        "talk": {
-          "params": [
-            {
-              "data": "string"
-            }
-          ],
-          "returns": {
-            "void": true
-          }
-        }
-      },
-      "fields": {
-        "root": {
-          "opaque": "lib#HTMLElement"
-        },
-        "start": {
-          "maybe": {
-            "data": {
-              "x": "number",
-              "y": "number"
-            }
-          }
-        }
-      },
-      "slots": {}
-    },
-    "@penguinharness/pet#SettingsStore": {
-      "name": "SettingsStore",
-      "methods": {
-        "get": {
-          "params": [
-            {
-              "data": "string"
-            }
-          ],
-          "returns": {
-            "data": "null|string"
-          }
-        },
-        "set": {
-          "params": [
-            {
-              "data": "string"
-            },
-            {
-              "data": "string"
-            }
-          ],
-          "returns": {
-            "void": true
-          }
-        },
-        "watch": {
-          "params": [
-            {
-              "fn": {
-                "params": [
-                  {
-                    "data": "string"
-                  }
-                ],
-                "returns": {
-                  "void": true
-                }
-              }
-            }
-          ],
-          "returns": {
-            "fn": {
-              "params": [],
-              "returns": {
-                "void": true
-              }
-            }
-          }
-        }
-      },
-      "slots": {}
-    }
+ "hash": "75f48f683b3a70f81848db6eec10a6feaba58057a48c9aaefbe2232a900f39f7",
+ "ifaces": {
+  "@penguinharness/pet#Pet": {
+   "name": "Pet",
+   "methods": {},
+   "slots": {}
   },
-  "types": {
-    "@penguinharness/pet#PetFigureDriverContribution": {
-      "driver": "string"
-    },
-    "@penguinharness/pet#PetFigureLayout": {
-      "hit": {
-        "$ref": "typescript#ReadonlyArray<{ x: number; y: number; r: number; }>"
-      },
-      "bubble": {
-        "x": "number",
-        "y": "number"
-      }
-    },
-    "typescript#ReadonlyArray<string>": "string[]",
-    "typescript#ReadonlyArray<{ x: number; y: number; r: number; }>": [
+  "@penguinharness/pet#PetFigureDrivers": {
+   "name": "PetFigureDrivers",
+   "methods": {
+    "resolve": {
+     "params": [
       {
-        "x": "number",
-        "y": "number",
-        "r": "number"
-      },
-      "[]"
-    ]
-  },
-  "modules": {
-    "Pet": {
-      "name": "Pet",
-      "kind": "component",
-      "requires": {
-        "settings": {
-          "iface": "@penguinharness/pet#SettingsStore"
-        }
-      },
-      "provides": {
-        "Pet": "@penguinharness/pet#Pet"
-      },
-      "contributes": {
-        "PluginLibraryModule.cards": [
-          {
-            "id": "pet.card",
-            "title": "Pet",
-            "titleZh": "宠物",
-            "descriptionZh": "Web App 里的小同伴，以一等公民 Web UI 模块挂载舞台层与页面，自带 `penguin pet` 命令行（喂食、起名、说话、看状态），状态保存在服务器的共享存储中。",
-            "shortDescription": "A small companion in the web app, with `penguin pet` commands and shared state.",
-            "shortDescriptionZh": "Web App 里的小同伴，带 `penguin pet` 命令与共享状态。",
-            "category": "pet",
-            "icon": "icon.svg",
-            "preinstall": false
-          }
-        ],
-        "PluginCliCommandsProvider.commands": [
-          {
-            "id": "pet.cmd",
-            "key": "pet",
-            "summary": {
-              "en": "Interact with the pet: feed it, name it, make it speak, or check on it",
-              "zh": "与宠物互动：喂它、给它起名、让它说话，或看看它现在怎么样"
+       "data": "string"
+      }
+     ],
+     "returns": {
+      "maybe": {
+       "fn": {
+        "params": [
+         {
+          "iface": "@penguinharness/pet#PetStage"
+         },
+         {
+          "object": {
+           "url": {
+            "data": "string"
+           },
+           "figure": {
+            "data": "unknown"
+           },
+           "dark": {
+            "fn": {
+             "params": [],
+             "returns": {
+              "data": "boolean"
+             }
             }
-          }
+           }
+          },
+          "optional": [
+           "url",
+           "figure",
+           "dark"
+          ]
+         }
         ],
-        "HttpModule.routes": [
-          {
-            "id": "PetStateRoutes.routes",
-            "prefix": "/api/plugins/@penguinharness/pet/state",
-            "auth": "user",
-            "order": 69
-          }
-        ]
-      },
-      "children": []
+        "returns": {
+         "promise": {
+          "iface": "@penguinharness/pet#PetFigureInstance"
+         }
+        }
+       }
+      }
+     }
     },
-    "PetWebModule": {
-      "name": "PetWebModule",
-      "kind": "module",
-      "requires": {},
-      "provides": {
-        "drivers": "@penguinharness/pet#PetFigureDrivers"
-      },
-      "contributes": {
-        "WebAppModule.layers": [
-          {
-            "id": "pet.layer",
-            "order": 30
-          }
-        ],
-        "WebAppModule.pages": [
-          {
-            "id": "pet.page",
-            "key": "pet",
-            "path": "/pet",
-            "frame": "shell",
-            "nav": "none",
-            "admin": false,
-            "released": true,
-            "order": 95,
-            "title": "Pet",
-            "titleZh": "宠物"
-          }
-        ]
-      },
-      "children": []
+    "list": {
+     "params": [],
+     "returns": {
+      "data": {
+       "$ref": "typescript#ReadonlyArray<string>"
+      }
+     }
     }
+   },
+   "slots": {
+    "drivers": {
+     "data": {
+      "$ref": "@penguinharness/pet#PetFigureDriverContribution"
+     },
+     "code": {
+      "fn": {
+       "params": [
+        {
+         "iface": "@penguinharness/pet#PetStage"
+        },
+        {
+         "object": {
+          "url": {
+           "data": "string"
+          },
+          "figure": {
+           "data": "unknown"
+          },
+          "dark": {
+           "fn": {
+            "params": [],
+            "returns": {
+             "data": "boolean"
+            }
+           }
+          }
+         },
+         "optional": [
+          "url",
+          "figure",
+          "dark"
+         ]
+        }
+       ],
+       "returns": {
+        "promise": {
+         "iface": "@penguinharness/pet#PetFigureInstance"
+        }
+       }
+      }
+     }
+    }
+   }
   },
-  "plugin": {
-    "modules": ["Pet"],
-    "replaces": []
+  "@penguinharness/pet#PetFigureInstance": {
+   "name": "PetFigureInstance",
+   "methods": {
+    "step": {
+     "params": [
+      {
+       "data": "number"
+      }
+     ],
+     "returns": {
+      "void": true
+     }
+    },
+    "layout": {
+     "params": [],
+     "returns": {
+      "data": {
+       "$ref": "@penguinharness/pet#PetFigureLayout"
+      }
+     }
+    }
+   },
+   "fields": {
+    "do": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": "string"
+        }
+       ],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "cue": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": "string"
+        }
+       ],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "walk": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": "number"
+        },
+        {
+         "data": "boolean|undefined"
+        }
+       ],
+       "returns": {
+        "data": "boolean"
+       }
+      }
+     }
+    },
+    "stopWalk": {
+     "maybe": {
+      "fn": {
+       "params": [],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "pointer": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": "'down'|'move'|'up'|'cancel'|'leave'"
+        },
+        {
+         "data": [
+          "null",
+          "|",
+          {
+           "x": "number",
+           "y": "number"
+          }
+         ]
+        }
+       ],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "place": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": "number"
+        },
+        {
+         "data": "1|-1"
+        },
+        {
+         "data": "number|undefined"
+        }
+       ],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "set": {
+     "maybe": {
+      "fn": {
+       "params": [
+        {
+         "data": {
+          "roam?": "'free'|'off'",
+          "dialogOpen?": "boolean",
+          "state?": "string",
+          "dark?": "boolean"
+         }
+        }
+       ],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "talk": {
+     "maybe": {
+      "fn": {
+       "params": [],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "resize": {
+     "maybe": {
+      "fn": {
+       "params": [],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "dispose": {
+     "maybe": {
+      "fn": {
+       "params": [],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    },
+    "words": {
+     "maybe": {
+      "data": {
+       "$ref": "typescript#ReadonlyArray<string>"
+      }
+     }
+    }
+   },
+   "slots": {}
+  },
+  "@penguinharness/pet#PetStage": {
+   "name": "PetStage",
+   "methods": {
+    "bounds": {
+     "params": [],
+     "returns": {
+      "data": {
+       "W": "number",
+       "H": "number",
+       "floorY": "number",
+       "S": "number"
+      }
+     }
+    },
+    "emit": {
+     "params": [
+      {
+       "data": "string"
+      },
+      {
+       "data": "unknown|undefined"
+      }
+     ],
+     "returns": {
+      "void": true
+     }
+    },
+    "talk": {
+     "params": [
+      {
+       "data": "string"
+      }
+     ],
+     "returns": {
+      "void": true
+     }
+    }
+   },
+   "fields": {
+    "root": {
+     "opaque": "lib#HTMLElement"
+    },
+    "start": {
+     "maybe": {
+      "data": {
+       "x": "number",
+       "y": "number"
+      }
+     }
+    }
+   },
+   "slots": {}
+  },
+  "@penguinharness/pet#SettingsStore": {
+   "name": "SettingsStore",
+   "methods": {
+    "get": {
+     "params": [
+      {
+       "data": "string"
+      }
+     ],
+     "returns": {
+      "data": "null|string"
+     }
+    },
+    "set": {
+     "params": [
+      {
+       "data": "string"
+      },
+      {
+       "data": "string"
+      }
+     ],
+     "returns": {
+      "void": true
+     }
+    },
+    "watch": {
+     "params": [
+      {
+       "fn": {
+        "params": [
+         {
+          "data": "string"
+         }
+        ],
+        "returns": {
+         "void": true
+        }
+       }
+      }
+     ],
+     "returns": {
+      "fn": {
+       "params": [],
+       "returns": {
+        "void": true
+       }
+      }
+     }
+    }
+   },
+   "slots": {}
   }
+ },
+ "types": {
+  "@penguinharness/pet#PetFigureDriverContribution": {
+   "driver": "string"
+  },
+  "@penguinharness/pet#PetFigureLayout": {
+   "hit": {
+    "$ref": "typescript#ReadonlyArray<{ x: number; y: number; r: number; }>"
+   },
+   "bubble": {
+    "x": "number",
+    "y": "number"
+   }
+  },
+  "typescript#ReadonlyArray<string>": "string[]",
+  "typescript#ReadonlyArray<{ x: number; y: number; r: number; }>": [
+   {
+    "x": "number",
+    "y": "number",
+    "r": "number"
+   },
+   "[]"
+  ]
+ },
+ "modules": {
+  "Pet": {
+   "name": "Pet",
+   "kind": "component",
+   "requires": {
+    "settings": {
+     "iface": "@penguinharness/pet#SettingsStore"
+    }
+   },
+   "provides": {
+    "Pet": "@penguinharness/pet#Pet"
+   },
+   "contributes": {
+    "PluginLibraryModule.cards": [
+     {
+      "id": "pet.card",
+      "title": "Pet",
+      "titleZh": "宠物",
+      "descriptionZh": "Web App 里的小同伴，以一等公民 Web UI 模块挂载舞台层与页面，自带 `penguin pet` 命令行（喂食、起名、说话、看状态），状态保存在服务器的共享存储中。",
+      "shortDescription": "A small companion in the web app, with `penguin pet` commands and shared state.",
+      "shortDescriptionZh": "Web App 里的小同伴，带 `penguin pet` 命令与共享状态。",
+      "category": "pet",
+      "icon": "icon.svg",
+      "preinstall": false
+     }
+    ],
+    "PluginCliCommandsProvider.commands": [
+     {
+      "id": "pet.cmd",
+      "key": "pet",
+      "summary": {
+       "en": "Interact with the pet: feed it, name it, make it speak, or check on it",
+       "zh": "与宠物互动：喂它、给它起名、让它说话，或看看它现在怎么样"
+      }
+     }
+    ],
+    "HttpModule.routes": [
+     {
+      "id": "PetStateRoutes.routes",
+      "prefix": "/api/plugins/@penguinharness/pet/state",
+      "auth": "user",
+      "order": 69
+     }
+    ]
+   },
+   "children": []
+  },
+  "PetWebModule": {
+   "name": "PetWebModule",
+   "kind": "module",
+   "requires": {},
+   "provides": {
+    "drivers": "@penguinharness/pet#PetFigureDrivers"
+   },
+   "contributes": {
+    "WebAppModule.layers": [
+     {
+      "id": "pet.layer",
+      "order": 30
+     }
+    ],
+    "WebAppModule.pages": [
+     {
+      "id": "pet.page",
+      "key": "pet",
+      "path": "/pet",
+      "frame": "shell",
+      "nav": "none",
+      "admin": false,
+      "released": true,
+      "order": 95,
+      "title": "Pet",
+      "titleZh": "宠物"
+     }
+    ]
+   },
+   "children": []
+  }
+ },
+ "plugin": {
+  "modules": [
+   "Pet"
+  ],
+  "replaces": []
+ }
 }
