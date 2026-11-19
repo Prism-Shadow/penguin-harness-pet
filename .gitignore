@@ -1,4 +1,5 @@
 node_modules/
 dist/
 vendor/
+plugins/*/ifaces.json
 *.tgz
