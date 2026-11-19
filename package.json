@@ -1,0 +1,24 @@
+{
+  "name": "penguin-pet",
+  "private": true,
+  "type": "module",
+  "description": "Pet plugins for PenguinHarness: a pet host with CLI commands, a page, and Live2D figure drivers.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "gen:ifaces": "pnpm -r gen:ifaces",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14",
+    "@prismshadow/penguin-ui": ">=0.2.14",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0"
+  },
+  "packageManager": "pnpm@10.18.3"
+}

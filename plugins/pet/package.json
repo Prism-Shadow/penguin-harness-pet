@@ -1,0 +1,59 @@
+{
+  "name": "@penguinharness/pet",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The pet plugin: a small companion the web app docks as a widget, with `penguin pet` commands and its state in the server's shared store.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Prism-Shadow",
+    "url": "https://github.com/Prism-Shadow"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Prism-Shadow/penguin-harness-pet.git",
+    "directory": "plugins/pet"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "ui",
+    "README.md",
+    "icon.svg",
+    "ifaces.json"
+  ],
+  "scripts": {
+    "gen:ifaces": "node ${PENGUIN_HARNESS:-../../../penguin-harness}/scripts/gen-ifaces.mjs --project tsconfig.json --out ifaces.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "pnpm run gen:ifaces && tsup && pnpm run build:ui",
+    "build:ui": "vite build --config ui/vite.config.ts && tsup --config tsup.widget.config.ts"
+  },
+  "peerDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14",
+    "@prismshadow/penguin-ui": ">=0.2.14"
+  },
+  "devDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14",
+    "@prismshadow/penguin-ui": ">=0.2.14",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "commander": "^13.0.0",
+    "hono": "^4.13.11",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.0",
+    "tsup": "^8.3.0",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12"
+  }
+}
