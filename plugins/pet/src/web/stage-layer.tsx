@@ -247,7 +247,7 @@ function resolveDriverForDoc(
  * The persistent overlay layer mounted once in `WebAppModule.layers`: draws the pet on a stage,
  * positions her hit target and speech bubble, and mounts her right-click menu and settings dialog.
  */
-export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers } = {}) {
+export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   const stageRootRef = useRef<HTMLDivElement>(null);
   const hitBoxRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
