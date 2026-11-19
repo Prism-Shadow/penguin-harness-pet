@@ -8,21 +8,28 @@ import { describe, expect, it } from "vitest";
 import { Command } from "commander";
 import { cliCommandKeyFault } from "@prismshadow/penguin-core/cli";
 import { Pet } from "../src/index.js";
-import { registerPetCommands } from "../src/cli-commands.js";
-import type { PetStateChannel } from "../src/settings.js";
+import { registerPetCommands } from "../src/server/cli-commands.js";
+import type { PetStateChannel } from "../src/server/settings.js";
+import { PetPage, PetStageLayer, PetWebModule, type CreatePetFigure } from "../src/web/index.js";
 
 const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
 const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");
 
 /** Captures the process streams for the duration of one fn, the way a server run does. */
-async function capture(fn: () => Promise<void> | void) {
+async function capture(fn: () => Promise<unknown> | unknown) {
   const out = { text: "" };
   const err = { text: "" };
   const stdout = process.stdout.write;
   const stderr = process.stderr.write;
   const priorExit = process.exitCode;
-  process.stdout.write = (c: unknown) => void (out.text += String(c));
-  process.stderr.write = (c: unknown) => void (err.text += String(c));
+  process.stdout.write = ((c: unknown) => {
+    out.text += String(c);
+    return true;
+  }) as typeof process.stdout.write;
+  process.stderr.write = ((c: unknown) => {
+    err.text += String(c);
+    return true;
+  }) as typeof process.stderr.write;
   process.exitCode = 0;
   try {
     await fn();
@@ -78,27 +85,12 @@ function registered(state: PetStateChannel, language: "en" | "zh" = "en") {
 }
 
 describe("the data half", () => {
-  it("contributes a page, a command and its own state routes, and binds the command's code half", () => {
-    // The field decorators record a class's @Bind fields when an instance is constructed
-    // (kernel: fieldsOf); build one so the bind table exists.
+  it("contributes a card, a command and its own state routes on the server, with no iframe page", () => {
     void new Pet();
     const meta = (Pet as unknown as Record<symbol, { contributes: Record<string, unknown[]> }>)[
       META
-    ];
-    const pages = meta.contributes["WebModule.pages"] as Array<Record<string, unknown>>;
-    expect(pages).toHaveLength(1);
-    expect(pages[0]).toMatchObject({
-      id: "pet.page",
-      key: "pet",
-      path: "/pet",
-      nav: "none",
-      admin: false,
-      title: "Pet",
-      titleZh: "宠物",
-    });
-    expect((pages[0].renderer as { iframe: { src: string } }).iframe.src).toBe(
-      "/api/plugins/@penguinharness/pet/ui/widget.html",
-    );
+    ]!;
+    expect(meta.contributes["WebModule.pages"]).toBeUndefined();
 
     const commands = meta.contributes["PluginCliCommandsProvider.commands"] as Array<
       Record<string, unknown>
@@ -119,9 +111,53 @@ describe("the data half", () => {
       order: 69,
     });
 
-    const bind = (Pet as unknown as Record<symbol, Map<string, string>>)[FIELDS].bind;
+    const bind = (Pet as unknown as Record<symbol, { bind: Map<string, string> }>)[FIELDS]!.bind;
     expect(bind.get("pet")).toBe("pet.cmd");
     expect(bind.get("routes")).toBe("PetStateRoutes.routes");
+  });
+
+  it("PetWebModule contributes the stage layer and /pet page to WebAppModule, and collects figure drivers", () => {
+    const webMod = new PetWebModule();
+    expect(webMod.layer).toBe(PetStageLayer);
+    expect(webMod.page).toBe(PetPage);
+
+    const meta = (
+      PetWebModule as unknown as Record<symbol, { contributes: Record<string, unknown[]> }>
+    )[META]!;
+    expect(meta.contributes["WebAppModule.layers"]).toEqual([{ id: "pet.layer", order: 30 }]);
+    expect(meta.contributes["WebAppModule.pages"]).toEqual([
+      {
+        id: "pet.page",
+        key: "pet",
+        path: "/pet",
+        frame: "shell",
+        nav: "none",
+        admin: false,
+        released: true,
+        order: 95,
+        title: "Pet",
+        titleZh: "宠物",
+      },
+    ]);
+
+    const fakeDriver: CreatePetFigure = async () => ({
+      step: () => {},
+      layout: () => ({ hit: [], bubble: { x: 0, y: 0 } }),
+    });
+    webMod.setup({
+      contributions: {
+        drivers: [
+          {
+            id: "test.driver",
+            from: "/TestDriver",
+            data: { driver: "@test/pet-driver" },
+            code: fakeDriver,
+          },
+        ],
+      },
+    } as never);
+    expect(webMod.drivers.resolve("@test/pet-driver")).toBe(fakeDriver);
+    expect(webMod.drivers.list()).toContain("@test/pet-driver");
   });
 
   it("the key is a valid command path", () => {

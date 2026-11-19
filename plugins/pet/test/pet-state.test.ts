@@ -6,10 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { mergePetState } from "../src/pet-state.js";
-import { petStateChannel } from "../src/settings.js";
-import type { SettingsStore } from "../src/settings.js";
-import { petStateRoutes } from "../src/state-routes.js";
+import {
+  mergePetState,
+  petStateChannel,
+  petStateRoutes,
+  type SettingsStore,
+} from "../src/index.js";
+import { PetWebModule, type CreatePetFigure } from "../src/web/index.js";
 
 describe("mergePetState", () => {
   it("merges a facet shallowly and keeps the other facet", () => {
@@ -41,8 +44,9 @@ describe("mergePetState", () => {
 
   it("caps the counts so they cannot overflow", () => {
     const next = mergePetState({}, { pet: { coins: Number.MAX_VALUE, food: 1e300 } });
-    expect(next.pet?.coins).toBe(1e9);
-    expect(next.pet?.food).toBe(1e9);
+    const pet = next.pet as Record<string, unknown> | undefined;
+    expect(pet?.coins).toBe(1e9);
+    expect(pet?.food).toBe(1e9);
     expect(JSON.parse(JSON.stringify(next)).pet.coins).toBe(1e9);
   });
 
@@ -158,5 +162,42 @@ describe("the pet's state routes", () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+});
+
+describe("PetWebModule", () => {
+  it("isolates contributed figure drivers per module instance", () => {
+    const driverA: CreatePetFigure = async () => ({
+      step() {},
+      layout: () => ({ hit: [], bubble: { x: 0, y: 0 } }),
+    });
+    const driverB: CreatePetFigure = async () => ({
+      step() {},
+      layout: () => ({ hit: [], bubble: { x: 0, y: 0 } }),
+    });
+
+    const mod1 = new PetWebModule();
+    mod1.setup({
+      contributions: {
+        drivers: [{ id: "a", data: { driver: "pkg-a" }, code: driverA }],
+      },
+      resources: { register: () => () => {}, claim: () => undefined },
+    } as never);
+
+    const mod2 = new PetWebModule();
+    mod2.setup({
+      contributions: {
+        drivers: [{ id: "b", data: { driver: "pkg-b" }, code: driverB }],
+      },
+      resources: { register: () => () => {}, claim: () => undefined },
+    } as never);
+
+    expect(mod1.drivers.list()).toEqual(["pkg-a"]);
+    expect(mod1.drivers.resolve("pkg-a")).toBe(driverA);
+    expect(mod1.drivers.resolve("pkg-b")).toBeUndefined();
+
+    expect(mod2.drivers.list()).toEqual(["pkg-b"]);
+    expect(mod2.drivers.resolve("pkg-b")).toBe(driverB);
+    expect(mod2.drivers.resolve("pkg-a")).toBeUndefined();
   });
 });

@@ -2,70 +2,34 @@
  * The pet's Cubism figure driver: the browser half of @penguinharness/pet-live2d-cubism.
  *
  * An adapter over the official Cubism Web SDK, answering the pet package's figure contract
- * (plugins/pet/ui/figure/contract.ts — the whole interface, and the only thing this file
- * knows of the pet). The SDK itself is NOT in this repository: `scripts/fetch-cubism.mjs`
- * fetches it from the official download and compiles it into `./vendor/cubism/` (Core is
- * Live2D's proprietary build, the Framework its Open Software License, and both travel
- * under their own terms). The SDK half lives in `./pet-model.ts` — PetModel, the adapter
- * this file drives; everything below is the figure the pet's page talks to.
- *
- * The model pack is the operator's too, served by this package's own route
- * (`/api/plugins/@penguinharness/pet-live2d-cubism/model/…`) from a directory the
- * settings name. `pet.model3.json` inside it is the entry; its FileReferences name
- * everything else the pack carries, and nothing here knows the pack's insides beyond
- * what that document says.
- *
- * What the adapter owns besides the SDK calls:
- *
- *   - the parameter map (`./parameter-map.json`): the model's parameter IDs differ from
- *     pack to pack (AAAAGENT's lesson), so the names this file drives — head yaw/pitch/roll,
- *     body swing, eye gaze, eye open, mouth open — are looked up through it, and a model
- *     that lacks a parameter is driven as far as it goes rather than not at all;
- *   - the state curves (`Motion` below): the pet's conditions — speaking, thinking,
- *     listening, idle, and the widget's cues — become parameter targets over time, with
- *     the same shape of curve whatever the model;
- *   - the walk: the contract's walk is horizontal travel on the stage, so the adapter
- *     moves the CANVAS and leans the model, not the rig inside it — the model walks as a
- *     whole, the way a sprite would, while its idle breathing plays beneath.
- *
- * Everything the SDK should own, it owns: deformation, physics, blending, the WebGL
- * render. No deformer is re-implemented here.
+ * (`plugins/pet/src/web/contract.ts`). The SDK is fetched by `scripts/fetch-cubism.mjs` into
+ * `vendor/cubism/` and served over `/api/plugins/@penguinharness/pet-live2d-cubism/vendor/*`;
+ * the operator's model pack is served over
+ * `/api/plugins/@penguinharness/pet-live2d-cubism/model/*`.
  */
 
+import PARAMS from "./parameter-map.json" with { type: "json" };
 import { PetModel } from "./pet-model.js";
 import type { MotionValues } from "./pet-model.js";
 
-/* ---------- the vendor seam ----------
- *
- * The SDK resolves from `./vendor/cubism/`, which fetch-cubism.mjs fills. The pet-model
- * adapter owns the seam; this file only names the parameter map the adapter maps through.
- */
-
-const BASE = new URL("./", import.meta.url);
 const MODEL_URL = "/api/plugins/@penguinharness/pet-live2d-cubism/model/";
-// A root-relative path is not a URL base — resolve it against this document's origin once,
-// so `new URL(path, MODEL_BASE)` builds the pack's own URLs.
-const MODEL_BASE = new URL(MODEL_URL, location.origin);
+
+function modelBase(): URL {
+  const origin =
+    typeof location !== "undefined" && typeof location.origin === "string"
+      ? location.origin
+      : "http://localhost";
+  return new URL(MODEL_URL, origin);
+}
 
 /** Reads one file of the model pack through this package's own route. */
 async function readPack(path: string): Promise<Response> {
-  const res = await fetch(new URL(path, MODEL_BASE), { credentials: "same-origin" });
+  const res = await fetch(new URL(path, modelBase()), { credentials: "same-origin" });
   if (!res.ok) throw new Error(`model pack answered ${res.status} for ${path}`);
   return res;
 }
 
-/** The parameter map, as fetch-cubism.mjs validated it against the SDK's parameter list. */
-const PARAMS = (await fetch(new URL("./parameter-map.json", BASE), {
-  credentials: "same-origin",
-}).then((r) => r.json())) as Record<string, string>;
-
-/* ---------- state curves ----------
- *
- * Semantic timing only, on the AAAAGENT shape: the model IDs and their ranges belong to
- * the parameter map, and these curves only say how a condition feels over time. Targets
- * are unitless (−1..1 across a parameter's own range, 0..1 for the opens) and eased by
- * one tau per group, so a condition change lands as a motion, not a teleport.
- */
+/* ---------- state curves ---------- */
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
@@ -177,8 +141,8 @@ const EXPRESSION_WORDS: Record<string, string> = {
   neutral: "neutral",
 };
 
-/** The stage, as the pet package's figure contract hands it over (a copy of its shape). */
-interface PetStage {
+/** The stage, as the pet package's figure contract hands it over. */
+export interface PetStage {
   root: HTMLElement;
   bounds(): { W: number; H: number; floorY: number; S: number };
   emit(kind: string, detail?: unknown): void;
@@ -187,8 +151,8 @@ interface PetStage {
 }
 
 /** The configuration, as the contract hands it over: this driver's own block, verbatim. */
-interface PetFigureConfig {
-  url: string;
+export interface PetFigureConfig {
+  url?: string;
   figure?: unknown;
   dark?: () => boolean;
 }
@@ -206,13 +170,18 @@ export async function createFigure(stage: PetStage, config: PetFigureConfig): Pr
   stage.root.appendChild(canvas);
 
   const pet = new CubismPet(canvas, stage, figure);
-  await pet.load();
-  return pet;
+  try {
+    await pet.load();
+    return pet;
+  } catch (err) {
+    pet.dispose();
+    throw err;
+  }
 }
 
 type Walk = { from: number; to: number; run: boolean };
 
-class CubismPet {
+export class CubismPet {
   #canvas: HTMLCanvasElement;
   #stage: PetStage;
   #figure: Record<string, unknown>;
@@ -239,46 +208,55 @@ class CubismPet {
 
   /** Loads the SDK, the pack and the renderer; the promise `createFigure` waits on. */
   async load() {
-    const gl =
-      this.#canvas.getContext("webgl2", {
-        alpha: true,
-        premultipliedAlpha: true,
-        antialias: true,
-      }) ??
-      this.#canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
-    if (!gl) throw new Error("WebGL would not start for the Cubism figure");
+    try {
+      const gl =
+        this.#canvas.getContext("webgl2", {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+        }) ??
+        this.#canvas.getContext("webgl", {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+        });
+      if (!gl) throw new Error("WebGL would not start for the Cubism figure");
 
-    const settings = (await (await readPack("pet.model3.json")).json()) as {
-      FileReferences?: Record<string, unknown>;
-    };
-    const refs = settings.FileReferences ?? {};
-    if (!refs.Moc) throw new Error("the pack's pet.model3.json names no Moc");
+      const settings = (await (await readPack("pet.model3.json")).json()) as {
+        FileReferences?: Record<string, unknown>;
+      };
+      const refs = settings.FileReferences ?? {};
+      if (!refs.Moc) throw new Error("the pack's pet.model3.json names no Moc");
 
-    this.#model = new PetModel(gl, {
-      // Everything the SDK needs comes through this reader, so the pack's layout stays the
-      // pack's own: named by its settings document, served by this package's route.
-      read: (path: string) => readPack(path).then((r) => r.arrayBuffer()),
-      settings,
-      params: PARAMS,
-    });
-    await this.#model.load();
-    this.#resize();
+      this.#model = new PetModel(gl, {
+        read: (path: string) => readPack(path).then((r) => r.arrayBuffer()),
+        settings,
+        params: PARAMS as Record<string, string>,
+      });
+      await this.#model.load();
+      this.#resize();
+    } catch (err) {
+      this.dispose();
+      throw err;
+    }
   }
 
   /* ---------- the contract ---------- */
 
   step(dt: number) {
     if (this.#disposed || !this.#model) return;
-    // The walk advances the travel; the manner plays beneath it.
     if (this.#walk !== null) {
       const speed = (this.#walk.run ? 220 : 130) * dt;
-      const dx = this.#walk.to - this.#walk.from;
-      const next = this.#x + Math.sign(dx) * Math.min(Math.abs(dx), speed);
-      this.#x = next;
-      this.#facing = (Math.sign(dx) || this.#facing) as 1 | -1;
-      if (next === this.#walk.to) {
+      const rem = this.#walk.to - this.#x;
+      if (rem !== 0) {
+        this.#facing = (Math.sign(rem) || this.#facing) as 1 | -1;
+      }
+      if (Math.abs(rem) <= speed) {
+        this.#x = this.#walk.to;
         this.#walk = null;
         this.#motion.walkPhase = null;
+      } else {
+        this.#x += Math.sign(rem) * speed;
       }
     }
     const b = this.#stage.bounds();
@@ -296,9 +274,7 @@ class CubismPet {
 
   layout() {
     const b = this.#stage.bounds();
-    // The anchor stands her on the ground, one S per logo unit, the model's canvas square
-    // centred on the anchor: her hit circle is the body's disc, her bubble spot the head.
-    const scale = b.S * 2.2; // the model's own height is 1.9 units of the canvas square
+    const scale = this.#scaleOf(b);
     const groundY = this.#groundY(b);
     const cx = this.#x;
     const headY = groundY - scale * 1.55;
@@ -309,7 +285,6 @@ class CubismPet {
   }
 
   do(word: string) {
-    // A word the map does not know is a no-op, per the contract.
     const emotion = EXPRESSION_WORDS[word];
     if (emotion !== undefined) this.#model?.express(emotion);
     else if (word === "sit" || word === "sleep" || word === "stand") this.#model?.pose(word);
@@ -335,6 +310,7 @@ class CubismPet {
 
   pointer(type: "down" | "move" | "up" | "cancel" | "leave", at: { x: number; y: number } | null) {
     if (type === "down" && at !== null) {
+      this.#pressed = true;
       const hit = this.layout().hit[0]!;
       const on = Math.hypot(at.x - hit.x, at.y - hit.y) < hit.r;
       if (on) {
@@ -342,8 +318,9 @@ class CubismPet {
         this.#stage.emit("touch", { kind: "poke" });
       }
     } else if (type === "move" && at !== null && this.#pressed) {
-      // Dragged: she follows the pointer horizontally on the ground line.
       this.#x = at.x;
+    } else if (type === "up" || type === "cancel" || type === "leave") {
+      this.#pressed = false;
     }
   }
 
@@ -357,8 +334,6 @@ class CubismPet {
     if (s.roam === "free" || s.roam === "off") this.#roam = s.roam;
     if (typeof s.dialogOpen === "boolean") this.#dialogOpen = s.dialogOpen;
     if (typeof s.state === "string") this.#state = s.state;
-    // A palette per mode arrives with the first pack that carries one; until then the
-    // SDK's own rendering is mode-neutral and the word is parked.
     this.#dark = s.dark === true ? true : s.dark === false ? false : this.#dark;
   }
 
@@ -385,8 +360,13 @@ class CubismPet {
     this.#model?.resize(this.#canvas.width, this.#canvas.height);
   }
 
+  #scaleOf(b: { S: number }) {
+    const unitPx = b.S <= 8 ? b.S * 48 : b.S;
+    return unitPx * 2.2;
+  }
+
   #draw(b: { floorY: number; S: number }) {
-    const scale = b.S * 2.2 * devicePixelRatio;
+    const scale = this.#scaleOf(b) * devicePixelRatio;
     const groundY = this.#groundY(b) * devicePixelRatio;
     this.#model?.draw(this.#canvas.getContext("webgl2") ?? this.#canvas.getContext("webgl"), {
       x: this.#x * devicePixelRatio,

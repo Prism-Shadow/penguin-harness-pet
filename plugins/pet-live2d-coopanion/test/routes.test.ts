@@ -9,6 +9,15 @@ import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coopanionPackRoutes, settingsOf, COOPANION_GROUP } from "../src/index.js";
+import {
+  COOPANION_DRIVER_ID,
+  CoopanionFigure,
+  PetCoopanionWebModule,
+  createFigure,
+} from "../src/web/index.js";
+
+const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
+const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");
 
 /** A Hono app driven by fetch, the way the browser drives it. */
 function drive(app: unknown, p: string): Promise<Response> {
@@ -101,5 +110,89 @@ describe("settingsOf", () => {
     expect(settingsOf({})).toEqual({ packDir: "" });
     expect(settingsOf(undefined)).toEqual({ packDir: "" });
     expect(settingsOf({ [COOPANION_GROUP]: { packDir: 42 } })).toEqual({ packDir: "" });
+  });
+});
+
+describe("PetCoopanionWebModule", () => {
+  it("contributes its figure driver to PetWebModule.drivers", () => {
+    const mod = new PetCoopanionWebModule();
+    expect(mod.driver).toBe(createFigure);
+    const meta = (
+      PetCoopanionWebModule as unknown as Record<symbol, { contributes: Record<string, unknown[]> }>
+    )[META]!;
+    expect(meta.contributes["PetWebModule.drivers"]).toEqual([
+      {
+        id: "pet-live2d-coopanion.driver",
+        driver: COOPANION_DRIVER_ID,
+      },
+    ]);
+    const bind = (
+      PetCoopanionWebModule as unknown as Record<symbol, { bind: Map<string, string> }>
+    )[FIELDS]!.bind;
+    expect(bind.get("driver")).toBe("pet-live2d-coopanion.driver");
+  });
+
+  it("translates the PetFigureInstance contract onto a Coopanion pack body", () => {
+    const calls: Array<[string, unknown]> = [];
+    let removed = false;
+    const fakeRoot = {
+      remove() {
+        removed = true;
+      },
+    } as unknown as HTMLElement;
+
+    const fig = new CoopanionFigure(
+      {
+        words: ["happy", "dance"],
+        step: (dt) => calls.push(["step", dt]),
+        layout: () => ({ hit: [{ x: 100, y: 200, r: 90 }], bubble: { x: 100, y: 80 } }),
+        do: (w) => calls.push(["do", w]),
+        cue: (k) => calls.push(["cue", k]),
+        walk: (x, run) => {
+          calls.push(["walk", { x, run }]);
+          return true;
+        },
+        stopWalk: () => calls.push(["stopWalk", null]),
+        pointer: (type, at) => calls.push(["pointer", { type, at }]),
+        place: (x, facing, y) => calls.push(["place", { x, facing, y }]),
+        set: (s) => calls.push(["set", s]),
+        talk: () => calls.push(["talk", null]),
+        resize: () => calls.push(["resize", null]),
+        dispose: () => calls.push(["dispose", null]),
+      },
+      fakeRoot,
+    );
+
+    expect(fig.words).toEqual(["happy", "dance"]);
+    expect(fig.layout()).toEqual({ hit: [{ x: 100, y: 200, r: 90 }], bubble: { x: 100, y: 80 } });
+    fig.step(1 / 60);
+    fig.do("happy");
+    fig.cue("bounce");
+    expect(fig.walk(320, true)).toBe(true);
+    fig.stopWalk();
+    fig.pointer("down", { x: 100, y: 200 });
+    fig.place(240, -1, 500);
+    fig.set({ roam: "free", dark: true });
+    fig.set({ roam: "off", dark: false });
+    fig.talk();
+    fig.resize();
+    fig.dispose();
+    fig.step(1 / 60); // ignored after dispose
+
+    expect(removed).toBe(true);
+    expect(calls).toEqual([
+      ["step", 1 / 60],
+      ["do", "happy"],
+      ["cue", "bounce"],
+      ["walk", { x: 320, run: true }],
+      ["stopWalk", null],
+      ["pointer", { type: "down", at: { x: 100, y: 200 } }],
+      ["place", { x: 240, facing: -1, y: 500 }],
+      ["set", { roam: "free", dark: true, theme: "dark" }],
+      ["set", { roam: "off", dark: false, theme: "light" }],
+      ["talk", null],
+      ["resize", null],
+      ["dispose", null],
+    ]);
   });
 });

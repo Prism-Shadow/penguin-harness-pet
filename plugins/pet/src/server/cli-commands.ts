@@ -4,8 +4,8 @@
  * the four subcommands — the `@Bind` field in index.ts hands it the node the server located
  * for the `pet` key and the locale it resolved, the tests hand it a fresh one, and the pet's
  * own state channel (settings.ts) closes over both. Every command reads and writes the
- * package's state through that channel: the same document her page reads over the pet's own
- * state routes, so the faces stay one pet.
+ * package's state through that channel: the same document her web module reads over the pet's
+ * own state routes, so the faces stay one pet.
  *
  * The command prints only what the state holds; the server captures the process's streams
  * for the duration of a run and returns them with the exit code.
@@ -55,7 +55,6 @@ export function registerPetCommands(
   state: PetStateChannel,
   language: "en" | "zh",
 ): void {
-  // The contract hands the node over opaque; the commander side of this package fills it in.
   const root = program as unknown as Command;
   const zh = language === "zh";
 
@@ -88,7 +87,6 @@ export function registerPetCommands(
         return;
       }
       const stored = doc.pet?.fullness ?? 0;
-      // The merge clamps the stored fullness into 0–100; print what it kept.
       const next = state.merge({
         pet: {
           fullness: Math.min(100, Math.max(0, stored + FULLNESS_PER_PORTION * portions)),

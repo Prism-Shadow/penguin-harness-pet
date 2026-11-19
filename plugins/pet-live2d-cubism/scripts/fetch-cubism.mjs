@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Fetches the official Cubism SDK for Web into `ui/vendor/cubism/`, where `ui/pet-model.ts`
- * resolves it. Nothing the script puts there is committed: the SDK's Core is Live2D's
- * proprietary build and its Framework lives under the Live2D Open Software License — both
- * travel under their own terms, from the official download, on the operator's machine.
+ * Fetches the official Cubism SDK for Web into `vendor/cubism/`, where `src/web/pet-model.ts`
+ * (via `/api/plugins/@penguinharness/pet-live2d-cubism/vendor/*`) resolves it. Nothing the
+ * script puts there is committed: the SDK's Core is Live2D's proprietary build and its
+ * Framework lives under the Live2D Open Software License — both travel under their own
+ * terms, from the official download, on the operator's machine.
  *
- * What lands in `ui/vendor/cubism/`:
+ * What lands in `vendor/cubism/`:
  *
  *   - `live2dcubismcore.js` — the Core, copied verbatim from the release: a global script
- *     that defines `Live2DCubismCore` (pet-model.ts loads it with a script tag);
+ *     that defines `Live2DCubismCore` (`src/web/pet-model.ts` loads it with a script tag);
  *   - `framework.js` — the Framework COMPILED, in one ES module, by esbuild from the
  *     release's TypeScript sources: the release ships sources only, so the old re-export
  *     shim pointed at files that do not exist. The entry that lists the classes this
@@ -28,6 +29,8 @@
  *
  * `--check` verifies without downloading (CI): the artifacts must already be there and
  * carry the marker naming the pinned release, or the step fails.
+ * `--ensure` checks first and exits 0 when `vendor/cubism` already matches the pin, or
+ * fetches and compiles it when absent or stale.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -45,7 +48,7 @@ const PIN = {
   sha256: "67064a7fb1812cf502f5c4a03bfe12cc638c75a621bb4acf06bb28763df06ba0", // recorded by --pin
 };
 
-/** The Framework's public surface, as `ui/pet-model.ts` uses it — TypeScript, compiled. */
+/** The Framework's public surface, as `src/web/pet-model.ts` uses it — TypeScript, compiled. */
 const ENTRY = `// Compiled by scripts/fetch-cubism.mjs through esbuild's stdin: the classes the pet's
 // Cubism driver uses, re-exported from the release's TypeScript sources. This file is the
 // compiler's entry, not a delivered artifact.
@@ -61,7 +64,7 @@ export { CubismMatrix44 } from "./math/cubismmatrix44";
 `;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const vendor = path.resolve(here, "..", "ui", "vendor");
+const vendor = path.resolve(here, "..", "vendor");
 const cubism = path.join(vendor, "cubism");
 const release = "CubismSdkForWeb-5-r.5";
 const sdkRoot = path.join(vendor, "sdk", release);
@@ -84,26 +87,51 @@ if (mode === "--pin") {
   process.exit(0);
 }
 
+async function checkPinned() {
+  const required = [
+    ".pinned-sha256",
+    "live2dcubismcore.js",
+    "framework.js",
+    "shaders",
+    "Core-LICENSE.md",
+    "Framework-LICENSE.md",
+    "NOTICE.md",
+  ];
+  for (const entry of required) {
+    if (!existsSync(path.join(cubism, entry))) {
+      return {
+        ok: false,
+        reason: "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
+      };
+    }
+  }
+  const marker = path.join(cubism, ".pinned-sha256");
+  const recorded = (await readFile(marker, "utf8")).trim();
+  if (recorded !== PIN.sha256) {
+    return { ok: false, reason: `vendor is ${recorded}, the pin says ${PIN.sha256} — refetch` };
+  }
+  return { ok: true, recorded };
+}
+
 if (mode === "--check") {
   // What this checks: the artifacts pet-model.ts resolves (the Core and the compiled
   // Framework) are there, and the marker records the release this script pins. Their
   // contents are covered by the pin — the marker names the archive they were built from.
-  const marker = path.join(cubism, ".pinned-sha256");
-  const core = path.join(cubism, "live2dcubismcore.js");
-  const framework = path.join(cubism, "framework.js");
-  if (!existsSync(marker) || !existsSync(core) || !existsSync(framework)) {
-    console.error(
-      "ui/vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
-    );
+  const status = await checkPinned();
+  if (!status.ok) {
+    console.error(status.reason);
     process.exit(1);
   }
-  const recorded = (await readFile(marker, "utf8")).trim();
-  if (recorded !== PIN.sha256) {
-    console.error(`vendor is ${recorded}, the pin says ${PIN.sha256} — refetch`);
-    process.exit(1);
-  }
-  console.log(`vendor ok (${recorded})`);
+  console.log(`vendor ok (${status.recorded})`);
   process.exit(0);
+}
+
+if (mode === "--ensure") {
+  const status = await checkPinned();
+  if (status.ok) {
+    console.log(`vendor ok (${status.recorded})`);
+    process.exit(0);
+  }
 }
 
 // fetch (default)
@@ -168,6 +196,7 @@ await copyFile(path.join(sdkRoot, "NOTICE.md"), path.join(cubism, "NOTICE.md"));
 
 await writeFile(path.join(cubism, ".pinned-sha256"), `${sha256}\n`);
 await rm(tmp, { force: true });
+await rm(path.join(vendor, "sdk"), { recursive: true, force: true });
 
 console.log(`cubism sdk fetched and pinned: ${sha256}`);
 console.log("The Core's licence (Live2D Proprietary Software License) and the Framework's");

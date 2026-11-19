@@ -1,0 +1,11 @@
+{
+  "yaw": "ParamAngleX",
+  "pitch": "ParamAngleY",
+  "roll": "ParamAngleZ",
+  "body": "ParamBodyAngleX",
+  "gazeX": "ParamEyeBallX",
+  "gazeY": "ParamEyeBallY",
+  "eyeLOpen": "ParamEyeLOpen",
+  "eyeROpen": "ParamEyeROpen",
+  "mouth": "ParamMouthOpenY"
+}
