@@ -92,7 +92,10 @@ async function checkPinned() {
   const core = path.join(cubism, "live2dcubismcore.js");
   const framework = path.join(cubism, "framework.js");
   if (!existsSync(marker) || !existsSync(core) || !existsSync(framework)) {
-    return { ok: false, reason: "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first" };
+    return {
+      ok: false,
+      reason: "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
+    };
   }
   const recorded = (await readFile(marker, "utf8")).trim();
   if (recorded !== PIN.sha256) {

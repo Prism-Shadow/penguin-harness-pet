@@ -215,7 +215,11 @@ export class CubismPet {
           premultipliedAlpha: true,
           antialias: true,
         }) ??
-        this.#canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
+        this.#canvas.getContext("webgl", {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+        });
       if (!gl) throw new Error("WebGL would not start for the Cubism figure");
 
       const settings = (await (await readPack("pet.model3.json")).json()) as {
