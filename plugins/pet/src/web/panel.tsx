@@ -446,6 +446,9 @@ export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: Pa
       data-pet-menu
       className="pointer-events-auto fixed z-50"
       style={{
+        position: "fixed",
+        pointerEvents: "auto",
+        zIndex: 50,
         left: `${(pos ?? { left: at.x }).left}px`,
         top: `${(pos ?? { top: at.y }).top}px`,
       }}

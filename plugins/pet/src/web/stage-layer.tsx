@@ -608,22 +608,39 @@ export function PetStageLayer() {
   return (
     <div
       data-pet-layer
+      style={{
+        position: "fixed",
+        inset: 0,
+        pointerEvents: "none",
+        zIndex: 30,
+        overflow: "hidden",
+        userSelect: "none",
+      }}
       className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
     >
       {/* The stage root where the figure driver appends its WebGL canvas or sprite tree */}
-      <div ref={stageRootRef} data-pet-stage className="pointer-events-none absolute inset-0" />
+      <div
+        ref={stageRootRef}
+        data-pet-stage
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        className="pointer-events-none absolute inset-0"
+      />
 
       {/* Speech bubble */}
       <div
         ref={bubbleRef}
         data-pet-bubble
         style={{
+          position: "absolute",
           left: 0,
           top: 0,
+          maxWidth: "230px",
+          pointerEvents: "none",
+          zIndex: 40,
           transform: "translate3d(80vw, 75vh, 0) translate(-50%, -100%)",
           display: bubbleText ? "block" : "none",
         }}
-        className="pointer-events-none absolute z-40 max-w-[230px] rounded-[10px] border border-border-default bg-surface-overlay px-2.5 py-1.5 text-xs whitespace-pre-wrap text-fg shadow-md"
+        className="pointer-events-none absolute z-40 max-w-[230px] rounded-md border border-line bg-overlay px-2.5 py-1.5 text-xs whitespace-pre-wrap text-fg shadow-lg"
       >
         {bubbleText}
       </div>
@@ -634,10 +651,16 @@ export function PetStageLayer() {
         data-pet-hit
         title={panelState.name}
         style={{
+          position: "absolute",
           left: 0,
           top: 0,
           width: "120px",
           height: "140px",
+          pointerEvents: "auto",
+          zIndex: 30,
+          cursor: "grab",
+          touchAction: "none",
+          borderRadius: "9999px",
           transform: "translate3d(calc(82vw - 60px), calc(100vh - 160px), 0)",
         }}
         className="pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing"
