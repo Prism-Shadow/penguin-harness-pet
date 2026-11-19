@@ -170,8 +170,13 @@ export async function createFigure(stage: PetStage, config: PetFigureConfig): Pr
   stage.root.appendChild(canvas);
 
   const pet = new CubismPet(canvas, stage, figure);
-  await pet.load();
-  return pet;
+  try {
+    await pet.load();
+    return pet;
+  } catch (err) {
+    canvas.remove();
+    throw err;
+  }
 }
 
 type Walk = { from: number; to: number; run: boolean };

@@ -252,6 +252,7 @@ export function PetStageLayer() {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
+  const [initialLoaded, setInitialLoaded] = useState(false);
   const [figureReady, setFigureReady] = useState(false);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef<{
@@ -283,47 +284,51 @@ export function PetStageLayer() {
     let disposed = false;
 
     const syncOnce = async (isFirst: boolean) => {
-      const remote = await fetchPetDoc();
-      if (disposed || remote === null) return;
-      let current = remote;
+      try {
+        const remote = await fetchPetDoc();
+        if (disposed || remote === null) return;
+        let current = remote;
 
-      if (isFirst && current.pet?.gift !== true) {
-        const gifted = await patchPetDoc({
-          pet: {
-            gift: true,
-            fullness: typeof current.pet?.fullness === "number" ? current.pet.fullness : 80,
-            food: typeof current.pet?.food === "number" ? current.pet.food : STARTER_FOOD,
-          },
-        });
-        if (disposed) return;
-        if (gifted !== null) current = gifted;
-      }
-
-      // Remote bubble from `penguin pet say`
-      const remoteBubble = current.mood?.bubble;
-      if (typeof remoteBubble === "string" && remoteBubble.trim() !== "") {
-        say(remoteBubble);
-        void patchPetDoc({ mood: { bubble: null } });
-      }
-
-      // Mine coins from token usage
-      const totalTokens = await readTotalTokens();
-      if (!disposed && totalTokens !== null) {
-        const mined = typeof current.pet?.mined === "number" ? current.pet.mined : 0;
-        if (totalTokens > mined) {
-          const deltaCoins = (totalTokens - mined) / TOKENS_PER_COIN;
-          const prevCoins = typeof current.pet?.coins === "number" ? current.pet.coins : 0;
-          const updated = await patchPetDoc({
+        if (isFirst && current.pet?.gift !== true) {
+          const gifted = await patchPetDoc({
             pet: {
-              mined: totalTokens,
-              coins: Math.round((prevCoins + deltaCoins) * 100) / 100,
+              gift: true,
+              fullness: typeof current.pet?.fullness === "number" ? current.pet.fullness : 80,
+              food: typeof current.pet?.food === "number" ? current.pet.food : STARTER_FOOD,
             },
           });
-          if (!disposed && updated !== null) current = updated;
+          if (disposed) return;
+          if (gifted !== null) current = gifted;
         }
-      }
 
-      if (!disposed) setDoc(current);
+        // Remote bubble from `penguin pet say`
+        const remoteBubble = current.mood?.bubble;
+        if (typeof remoteBubble === "string" && remoteBubble.trim() !== "") {
+          say(remoteBubble);
+          void patchPetDoc({ mood: { bubble: null } });
+        }
+
+        // Mine coins from token usage
+        const totalTokens = await readTotalTokens();
+        if (!disposed && totalTokens !== null) {
+          const mined = typeof current.pet?.mined === "number" ? current.pet.mined : 0;
+          if (totalTokens > mined) {
+            const deltaCoins = (totalTokens - mined) / TOKENS_PER_COIN;
+            const prevCoins = typeof current.pet?.coins === "number" ? current.pet.coins : 0;
+            const updated = await patchPetDoc({
+              pet: {
+                mined: totalTokens,
+                coins: Math.round((prevCoins + deltaCoins) * 100) / 100,
+              },
+            });
+            if (!disposed && updated !== null) current = updated;
+          }
+        }
+
+        if (!disposed) setDoc(current);
+      } finally {
+        if (isFirst && !disposed) setInitialLoaded(true);
+      }
     };
 
     void syncOnce(true);
@@ -346,8 +351,9 @@ export function PetStageLayer() {
     return () => clearInterval(id);
   }, [applyUpdate]);
 
-  // Boot or switch the figure driver
+  // Boot or switch the figure driver once initial state has synced
   useEffect(() => {
+    if (!initialLoaded) return;
     const stageRoot = stageRootRef.current;
     if (!stageRoot) return;
 
@@ -358,6 +364,7 @@ export function PetStageLayer() {
     activeDriverKeyRef.current = key;
     figureRef.current?.dispose?.();
     figureRef.current = null;
+    (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
     setFigureReady(false);
 
     if (!resolved) return;
@@ -398,6 +405,7 @@ export function PetStageLayer() {
           return;
         }
         figureRef.current = instance;
+        (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = instance;
         setFigureReady(true);
       })
       .catch(() => {
@@ -407,7 +415,7 @@ export function PetStageLayer() {
     return () => {
       cancelled = true;
     };
-  }, [doc.pet?.figure, say]);
+  }, [initialLoaded, doc.pet?.figure, say]);
 
   // Dispose figure on unmount
   useEffect(() => {
@@ -622,6 +630,7 @@ export function PetStageLayer() {
       <div
         ref={stageRootRef}
         data-pet-stage
+        data-pet-figure-ready={figureReady ? "true" : "false"}
         style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
         className="pointer-events-none absolute inset-0"
       />
