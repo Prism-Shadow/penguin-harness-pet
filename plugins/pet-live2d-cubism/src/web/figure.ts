@@ -274,7 +274,7 @@ export class CubismPet {
 
   layout() {
     const b = this.#stage.bounds();
-    const scale = b.S * 2.2;
+    const scale = this.#scaleOf(b);
     const groundY = this.#groundY(b);
     const cx = this.#x;
     const headY = groundY - scale * 1.55;
@@ -360,8 +360,13 @@ export class CubismPet {
     this.#model?.resize(this.#canvas.width, this.#canvas.height);
   }
 
+  #scaleOf(b: { S: number }) {
+    const unitPx = b.S <= 8 ? b.S * 48 : b.S;
+    return unitPx * 2.2;
+  }
+
   #draw(b: { floorY: number; S: number }) {
-    const scale = b.S * 2.2 * devicePixelRatio;
+    const scale = this.#scaleOf(b) * devicePixelRatio;
     const groundY = this.#groundY(b) * devicePixelRatio;
     this.#model?.draw(this.#canvas.getContext("webgl2") ?? this.#canvas.getContext("webgl"), {
       x: this.#x * devicePixelRatio,

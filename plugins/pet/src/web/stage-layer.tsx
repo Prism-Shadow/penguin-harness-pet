@@ -397,7 +397,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     const bounds = () => {
       const W = Math.max(1, window.innerWidth || 800);
       const H = Math.max(1, window.innerHeight || 600);
-      const S = Math.max(36, Math.min(64, Math.round(Math.min(W, H) * 0.06)));
+      const S = Math.min(260, Math.max(128, H - 24)) / 256;
       return { W, H, floorY: H - 18, S };
     };
     const b0 = bounds();
@@ -733,7 +733,10 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }}
         onPointerMove={(e) => {
           const drag = dragRef.current;
-          if (!drag || drag.pointerId !== e.pointerId) return;
+          if (!drag || drag.pointerId !== e.pointerId) {
+            figureRef.current?.pointer?.("move", { x: e.clientX, y: e.clientY });
+            return;
+          }
           const dx = e.clientX - drag.startX;
           const dy = e.clientY - drag.startY;
           if (!drag.moved && Math.hypot(dx, dy) > 6) {
@@ -743,8 +746,8 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             const stepDx = e.clientX - drag.lastX;
             const facing: 1 | -1 = stepDx < 0 ? -1 : 1;
             drag.lastX = e.clientX;
-            figureRef.current?.place?.(e.clientX, facing);
             figureRef.current?.pointer?.("move", { x: e.clientX, y: e.clientY });
+            figureRef.current?.place?.(e.clientX, facing);
           }
         }}
         onPointerUp={(e) => {

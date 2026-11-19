@@ -95,45 +95,90 @@ export async function createFigure(
   config: PetFigureConfig,
 ): Promise<CoopanionFigure> {
   const figure = (config.figure ?? {}) as Record<string, unknown>;
-  const pack = typeof figure.pack === "string" ? figure.pack : "";
+  const requestedPack = typeof figure.pack === "string" ? figure.pack.trim() : "";
   const base = packBase();
 
-  // The manifest first: it names the entry and the export this bridge calls.
-  const manifest = JSON.parse(await readPack(join(pack, "figure.json"))) as PackManifest;
+  // Resolve the pack directory and read its manifest (`figure.json`).
+  // An installation's `web/` root holds `kit/body.js` alongside `whale/` and `coo/`, whereas a
+  // standalone pack directory may place `figure.json` at its own root: when `figure.pack` is
+  // unset, try the standard `"whale"` pack first (so no 404 is logged on a standard Coopanion
+  // installation) and fall back to root `figure.json` for a flat pack directory.
+  let pack = requestedPack;
+  let manifestText: string;
+  if (pack === "") {
+    try {
+      pack = "whale";
+      manifestText = await readPack(join(pack, "figure.json"));
+    } catch {
+      pack = "";
+      manifestText = await readPack("figure.json");
+    }
+  } else {
+    manifestText = await readPack(join(pack, "figure.json"));
+  }
+
+  const manifest = JSON.parse(manifestText) as PackManifest;
   if (manifest.api !== 2) throw new Error(`figure.json api ${manifest.api}, this bridge speaks 2`);
   const entry = typeof manifest.entry === "string" ? manifest.entry : "figure.js";
   const exported = typeof manifest.export === "string" ? manifest.export : null;
 
-  // The kit is the frame's own, from the same installation (web/kit/body.js beside the pack).
-  const kit = (await import(new URL(join(pack, "kit", "body.js"), base).href)) as PackKit;
+  // The kit lives at the installation root (`web/kit/body.js`); fall back to `<pack>/kit/body.js`
+  // if a standalone nested pack bundles its own copy.
+  let kit: PackKit;
+  try {
+    kit = (await import(new URL("kit/body.js", base).href)) as PackKit;
+  } catch (err) {
+    if (pack === "") throw err;
+    kit = (await import(new URL(join(pack, "kit", "body.js"), base).href)) as PackKit;
+  }
 
-  // The pack's entry: the export the manifest names (createWhaleBody on the shipped packs).
-  const mod = (await import(new URL(join(pack, entry), base).href)) as Record<string, unknown>;
+  // The pack's own base URL, always trailing-slash terminated so relative URLs resolve inside it.
+  const packRoot = new URL(pack !== "" ? `${pack.replace(/^\/+|\/+$/g, "")}/` : "", base);
+
+  // The pack's entry: the export the manifest names (`createWhaleBody`, `createCooBody`, …).
+  const mod = (await import(new URL(entry.replace(/^\/+/, ""), packRoot).href)) as Record<
+    string,
+    unknown
+  >;
   const create = exported !== null ? mod[exported] : (mod.createFigure ?? mod.default);
   if (typeof create !== "function")
     throw new Error(`the pack's ${entry} exports no ${exported ?? "create"}`);
 
-  const model = (await fetch(new URL(join(pack, manifest.model ?? "model.json"), base), {
-    credentials: "same-origin",
-  }).then((r) => r.json())) as unknown;
+  // `manifest.model` is optional in api 2 (e.g. `whale` names `model.json`; `coo` has none).
+  let model: unknown = undefined;
+  if (typeof manifest.model === "string" && manifest.model !== "") {
+    const modelRes = await fetch(new URL(manifest.model.replace(/^\/+/, ""), packRoot), {
+      credentials: "same-origin",
+    });
+    if (!modelRes.ok) {
+      throw new Error(
+        `the Coopanion installation answered ${modelRes.status} for ${join(pack, manifest.model)}`,
+      );
+    }
+    model = await modelRes.json();
+  }
 
   // The stage element: what the kit draws into. The page's root is hers whole.
   const root = document.createElement("div");
   root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
   stage.root.appendChild(root);
 
+  const scheme = typeof figure.scheme === "string" ? figure.scheme : undefined;
+  const start = figure.skin !== undefined ? { ...stage.start, skin: figure.skin } : stage.start;
+
   try {
-    const body = (await create(new URL(join(pack, ""), base).href, {
+    const body = (await create(packRoot.href, {
       kit,
       model,
-      asset: (p: string) => new URL(join(pack, p), base).href,
+      scheme,
+      asset: (p: string) => new URL(String(p).replace(/^\/+/, ""), packRoot).href,
       ground: "free",
       host: {
         root,
         bounds: stage.bounds,
         emit: stage.emit,
         sound: () => {},
-        start: stage.start,
+        start,
       },
     })) as PackBody;
 
