@@ -1,0 +1,512 @@
+/**
+ * The pet's settings dialog and right-click context menu, rendered directly inside the Web App's
+ * React tree using `@prismshadow/penguin-ui` components.
+ */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Modal,
+  PrefRow,
+  ProgressBar,
+  Select,
+  StatTile,
+  menuPanelClass,
+} from "@prismshadow/penguin-ui";
+import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
+
+/* ---------- copy ---------- */
+
+const COPY = {
+  zh: {
+    dialogSubtitle: "宠物设置与口粮商店",
+    statusTitle: "状态",
+    fullnessLabel: "饱食度",
+    pantryLabel: "口粮库存",
+    pantryUnit: "份",
+    coinsLabel: "代币余额",
+    coinsHint: "每消耗 1M Token 自动获得 1 币",
+    feedBtn: "喂食 (+20)",
+    feedEmpty: "口粮不足",
+    shopTitle: "口粮商店",
+    shopSub: "用 Token 换来的币给它买吃的",
+    kibbleTitle: "小鱼干口粮 × 2 份",
+    kibbleDesc: "每份恢复 20 点饱食度 · 售价 1.0 币",
+    buyBtn: "购买 (1 币)",
+    buyShort: "币不足",
+    checkinTitle: "每日签到",
+    checkinSub: "每天来看看它，领一份小鱼干",
+    checkinBtn: "签到 (+1 份口粮)",
+    checkedInBtn: "今日已签到",
+    streakUnit: (n: number) => `连续 ${n} 天`,
+    usageTitle: "Token 足迹",
+    usageSub: "过去 24 周每日 Token 用量（1M = 1 币）",
+    usageTotal: (tokens: string) => `共 ${tokens}`,
+    usageLess: "少",
+    usageMore: "多",
+    habitTitle: "日常习惯",
+    habitSub: "控制它在屏幕上的活动范围与说话频率",
+    areaLabel: "散步范围",
+    areaDesc: "限制它在页面上的走动区域",
+    talkLabel: "自言自语",
+    talkDesc: "闲置时主动冒气泡的频率",
+    areas: {
+      page: "全屏自由漫步",
+      lower: "下半屏活动",
+      dock: "仅底部边缘",
+      spot: "原地待命（不走动）",
+    } satisfies Record<RoamArea, string>,
+    talks: {
+      off: "安静（不主动说话）",
+      rare: "偶尔（约 2 分钟）",
+      normal: "正常（约 45 秒）",
+      chatty: "话痨（约 20 秒）",
+    } satisfies Record<TalkFreq, string>,
+    moods: {
+      idle: "发呆中",
+      walk: "散步中",
+      sit: "坐着休息",
+      sleep: "呼呼大睡",
+      eat: "大口干饭",
+    } as Record<string, string>,
+    menuFeed: (food: number) => `喂食（余 ${food} 份）`,
+    menuChat: "聊一句",
+    menuRest: "去休息",
+    menuWake: "叫醒它",
+    menuSettings: "设置与商店…",
+  },
+  en: {
+    dialogSubtitle: "Companion settings & food shop",
+    statusTitle: "Status",
+    fullnessLabel: "Fullness",
+    pantryLabel: "Pantry",
+    pantryUnit: "portions",
+    coinsLabel: "Coins",
+    coinsHint: "1 coin per 1M Tokens used",
+    feedBtn: "Feed (+20)",
+    feedEmpty: "No food",
+    shopTitle: "Food Shop",
+    shopSub: "Spend Token-mined coins on kibble",
+    kibbleTitle: "Fish Kibble × 2 portions",
+    kibbleDesc: "+20 fullness each · costs 1.0 coin",
+    buyBtn: "Buy (1 coin)",
+    buyShort: "Need 1 coin",
+    checkinTitle: "Daily Check-in",
+    checkinSub: "Say hi once a day for a free portion of kibble",
+    checkinBtn: "Check in (+1 food)",
+    checkedInBtn: "Checked in today",
+    streakUnit: (n: number) => `${n}-day streak`,
+    usageTitle: "Token Footprint",
+    usageSub: "Daily Tokens over the last 24 weeks (1M = 1 coin)",
+    usageTotal: (tokens: string) => `${tokens} total`,
+    usageLess: "Less",
+    usageMore: "More",
+    habitTitle: "Habits",
+    habitSub: "Where she may walk and how often she speaks up",
+    areaLabel: "Roam area",
+    areaDesc: "How much of the page she walks across",
+    talkLabel: "Chatter",
+    talkDesc: "How often she speaks on her own while idle",
+    areas: {
+      page: "Whole page",
+      lower: "Lower half",
+      dock: "Bottom edge only",
+      spot: "Stay in place",
+    } satisfies Record<RoamArea, string>,
+    talks: {
+      off: "Quiet (never)",
+      rare: "Rare (~2 min)",
+      normal: "Normal (~45 s)",
+      chatty: "Chatty (~20 s)",
+    } satisfies Record<TalkFreq, string>,
+    moods: {
+      idle: "Idling",
+      walk: "Walking",
+      sit: "Sitting",
+      sleep: "Sleeping",
+      eat: "Eating",
+    } as Record<string, string>,
+    menuFeed: (food: number) => `Feed (${food} left)`,
+    menuChat: "Say something",
+    menuRest: "Rest",
+    menuWake: "Wake up",
+    menuSettings: "Settings & Shop…",
+  },
+} as const;
+
+type Copy = (typeof COPY)[PetLanguage];
+
+const AREA_KEYS: readonly RoamArea[] = ["page", "lower", "dock", "spot"];
+const TALK_KEYS: readonly TalkFreq[] = ["off", "rare", "normal", "chatty"];
+
+/* ---------- cards ---------- */
+
+export function CheckInCard({
+  state,
+  copy,
+  onCheckIn,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onCheckIn(): void;
+}) {
+  return (
+    <Card padding="md" className="space-y-2">
+      <CardHeader
+        title={copy.checkinTitle}
+        description={copy.checkinSub}
+        actions={
+          state.streak > 0 ? <Badge tone="info">{copy.streakUnit(state.streak)}</Badge> : undefined
+        }
+      />
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <span className="text-xs text-fg-muted">{copy.kibbleDesc.split("·")[0]?.trim()}</span>
+        <Button
+          variant={state.checkedInToday ? "secondary" : "primary"}
+          size="sm"
+          disabled={state.checkedInToday}
+          onClick={onCheckIn}
+        >
+          {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+const HEAT_CELL_CLASS: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
+  0: "bg-surface-subtle",
+  1: "bg-accent/25",
+  2: "bg-accent/50",
+  3: "bg-accent/75",
+  4: "bg-accent",
+};
+
+const USAGE_WEEKS = 24;
+
+export function UsageGraph({ days, copy }: { days: readonly DayUsage[]; copy: Copy }) {
+  const busiest = days.reduce((max, d) => (d.tokens > max ? d.tokens : max), 0);
+  const total = days.reduce((sum, d) => sum + d.tokens, 0);
+  const weeks: DayUsage[][] = [];
+  for (let i = 0; i < days.length; i += 7) {
+    weeks.push(days.slice(i, i + 7));
+  }
+  return (
+    <Card padding="md" className="space-y-3">
+      <CardHeader
+        title={copy.usageTitle}
+        description={copy.usageSub}
+        actions={<Badge tone="neutral">{copy.usageTotal(formatTokens(total))}</Badge>}
+      />
+      <div
+        className="grid gap-1"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(0, 1fr))` }}
+      >
+        {weeks.map((week, wi) => (
+          <div key={week[0]?.day ?? wi} className="grid grid-rows-7 gap-1">
+            {Array.from({ length: 7 }, (_, di) => {
+              const entry = week[di];
+              if (!entry) return <span key={di} className="aspect-square rounded-[2px]" />;
+              const level = heatLevel(entry.tokens, busiest);
+              return (
+                <span
+                  key={entry.day}
+                  title={`${entry.day}: ${formatTokens(entry.tokens)}`}
+                  className={`aspect-square rounded-[2px] ${HEAT_CELL_CLASS[level]}`}
+                />
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-end gap-1.5 text-[11px] text-fg-muted">
+        <span>{copy.usageLess}</span>
+        {([0, 1, 2, 3, 4] as const).map((level) => (
+          <span key={level} className={`h-2.5 w-2.5 rounded-[2px] ${HEAT_CELL_CLASS[level]}`} />
+        ))}
+        <span>{copy.usageMore}</span>
+      </div>
+    </Card>
+  );
+}
+
+export function UsageCard({ open, copy }: { open: boolean; copy: Copy }) {
+  const [days, setDays] = useState<DayUsage[]>(() => dayWindow(USAGE_WEEKS));
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setDays(dayWindow(USAGE_WEEKS));
+    readDailyUsage(USAGE_WEEKS).then(
+      (loaded) => {
+        if (!cancelled) setDays(loaded);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+  return <UsageGraph days={days} copy={copy} />;
+}
+
+export function StatusCard({
+  state,
+  copy,
+  onFeed,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onFeed(): void;
+}) {
+  const moodText = copy.moods[state.doing] ?? state.doing;
+  const meterTone =
+    state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
+  return (
+    <Card padding="md" className="space-y-3">
+      <CardHeader
+        title={copy.statusTitle}
+        actions={<Badge tone={state.resting ? "neutral" : "info"}>{moodText}</Badge>}
+      />
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="text-fg-muted">{copy.fullnessLabel}</span>
+          <span className="font-mono font-medium text-fg">{state.fullness} / 100</span>
+        </div>
+        <ProgressBar
+          value={state.fullness}
+          max={100}
+          tone={meterTone}
+          label={copy.fullnessLabel}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3 pt-1">
+        <StatTile label={copy.pantryLabel} value={`${state.food} ${copy.pantryUnit}`} />
+        <StatTile
+          label={copy.coinsLabel}
+          value={state.coins.toFixed(2)}
+          detail={copy.coinsHint}
+        />
+      </div>
+      <div className="flex justify-end pt-1">
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={state.food < 1 || state.fullness >= 100}
+          onClick={onFeed}
+        >
+          {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+export function ShopCard({
+  state,
+  copy,
+  onBuyFood,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onBuyFood(): void;
+}) {
+  const canBuy = state.coins >= 1;
+  return (
+    <Card padding="md" className="space-y-3">
+      <CardHeader title={copy.shopTitle} description={copy.shopSub} />
+      <div className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-fg">{copy.kibbleTitle}</div>
+          <div className="text-[11px] text-fg-muted">{copy.kibbleDesc}</div>
+        </div>
+        <Button variant="secondary" size="sm" disabled={!canBuy} onClick={onBuyFood}>
+          {canBuy ? copy.buyBtn : copy.buyShort}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+export function HabitCard({
+  state,
+  copy,
+  onAreaChange,
+  onTalkChange,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onAreaChange(area: RoamArea): void;
+  onTalkChange(talk: TalkFreq): void;
+}) {
+  return (
+    <Card padding="md" className="space-y-1">
+      <CardHeader title={copy.habitTitle} description={copy.habitSub} />
+      <div className="divide-y divide-line-muted">
+        <PrefRow label={copy.areaLabel} hint={copy.areaDesc}>
+          <div className="w-44">
+            <Select
+              value={state.area}
+              onChange={(e) => onAreaChange(e.target.value as RoamArea)}
+              aria-label={copy.areaLabel}
+              size="sm"
+            >
+              {AREA_KEYS.map((value) => (
+                <option key={value} value={value}>
+                  {copy.areas[value]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </PrefRow>
+        <PrefRow label={copy.talkLabel} hint={copy.talkDesc}>
+          <div className="w-44">
+            <Select
+              value={state.talk}
+              onChange={(e) => onTalkChange(e.target.value as TalkFreq)}
+              aria-label={copy.talkLabel}
+              size="sm"
+            >
+              {TALK_KEYS.map((value) => (
+                <option key={value} value={value}>
+                  {copy.talks[value]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </PrefRow>
+      </div>
+    </Card>
+  );
+}
+
+export function PetDialog({
+  state,
+  callbacks,
+}: {
+  state: PanelState;
+  callbacks: PanelCallbacks;
+}) {
+  const copy = COPY[state.language] ?? COPY.zh;
+  return (
+    <Modal
+      open={state.dialogOpen}
+      onClose={callbacks.onCloseDialog}
+      title={`${state.name} · ${copy.dialogSubtitle}`}
+      widthClass="sm:max-w-lg"
+    >
+      <div className="space-y-3">
+        <CheckInCard state={state} copy={copy} onCheckIn={callbacks.onCheckIn} />
+        <UsageCard open={state.dialogOpen} copy={copy} />
+        <StatusCard state={state} copy={copy} onFeed={callbacks.onFeed} />
+        <ShopCard state={state} copy={copy} onBuyFood={callbacks.onBuyFood} />
+        <HabitCard
+          state={state}
+          copy={copy}
+          onAreaChange={callbacks.onAreaChange}
+          onTalkChange={callbacks.onTalkChange}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+export function PetMenu({
+  state,
+  callbacks,
+}: {
+  state: PanelState;
+  callbacks: PanelCallbacks;
+}) {
+  const at = state.menuAt;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!at) {
+      setPos(null);
+      return;
+    }
+    const el = menuRef.current;
+    const w = el?.offsetWidth ?? 180;
+    const h = el?.offsetHeight ?? 160;
+    const pad = 8;
+    const left = Math.max(pad, Math.min(window.innerWidth - w - pad, at.x));
+    const top = Math.max(pad, Math.min(window.innerHeight - h - pad, at.y));
+    setPos({ left, top });
+  }, [at]);
+
+  useEffect(() => {
+    if (!at) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        callbacks.onCloseMenu();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") callbacks.onCloseMenu();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [at, callbacks]);
+
+  if (!at) return null;
+  const copy = COPY[state.language] ?? COPY.zh;
+
+  return (
+    <div
+      ref={menuRef}
+      data-pet-menu
+      className="pointer-events-auto fixed z-50"
+      style={{
+        left: `${(pos ?? { left: at.x }).left}px`,
+        top: `${(pos ?? { top: at.y }).top}px`,
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <Menu density="sm" className={`${menuPanelClass} w-44`}>
+        <MenuItem
+          label={copy.menuFeed(state.food)}
+          disabled={state.food < 1}
+          onSelect={() => {
+            callbacks.onCloseMenu();
+            callbacks.onFeed();
+          }}
+        />
+        <MenuItem
+          label={copy.menuChat}
+          onSelect={() => {
+            callbacks.onCloseMenu();
+            callbacks.onChat();
+          }}
+        />
+        <MenuItem
+          label={state.resting ? copy.menuWake : copy.menuRest}
+          onSelect={() => {
+            callbacks.onCloseMenu();
+            callbacks.onToggleRest();
+          }}
+        />
+        <MenuSeparator />
+        <MenuItem
+          label={copy.menuSettings}
+          onSelect={() => {
+            callbacks.onCloseMenu();
+            callbacks.onOpenSettings();
+          }}
+        />
+      </Menu>
+    </div>
+  );
+}
+
+export { COPY as PET_COPY };

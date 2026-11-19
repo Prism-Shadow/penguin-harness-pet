@@ -6,10 +6,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { mergePetState } from "../src/pet-state.js";
-import { petStateChannel } from "../src/settings.js";
-import type { SettingsStore } from "../src/settings.js";
-import { petStateRoutes } from "../src/state-routes.js";
+import {
+  mergePetState,
+  petStateChannel,
+  petStateRoutes,
+  type SettingsStore,
+} from "../src/index.js";
 
 describe("mergePetState", () => {
   it("merges a facet shallowly and keeps the other facet", () => {
@@ -41,8 +43,9 @@ describe("mergePetState", () => {
 
   it("caps the counts so they cannot overflow", () => {
     const next = mergePetState({}, { pet: { coins: Number.MAX_VALUE, food: 1e300 } });
-    expect(next.pet?.coins).toBe(1e9);
-    expect(next.pet?.food).toBe(1e9);
+    const pet = next.pet as Record<string, unknown> | undefined;
+    expect(pet?.coins).toBe(1e9);
+    expect(pet?.food).toBe(1e9);
     expect(JSON.parse(JSON.stringify(next)).pet.coins).toBe(1e9);
   });
 

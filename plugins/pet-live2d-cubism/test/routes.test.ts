@@ -8,7 +8,16 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { cubismModelRoutes, settingsOf, CUBISM_GROUP } from "../src/index.js";
+import {
+  cubismModelRoutes,
+  cubismVendorRoutes,
+  settingsOf,
+  CUBISM_GROUP,
+} from "../src/index.js";
+import { CUBISM_DRIVER_ID, PetCubismWebModule, createFigure } from "../src/web/index.js";
+
+const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
+const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");
 
 /** A Hono app driven by fetch, the way the browser drives it. */
 function drive(app: unknown, p: string): Promise<Response> {
@@ -106,5 +115,51 @@ describe("settingsOf", () => {
     expect(settingsOf({})).toEqual({ modelDir: "" });
     expect(settingsOf(undefined)).toEqual({ modelDir: "" });
     expect(settingsOf({ [CUBISM_GROUP]: { modelDir: 42 } })).toEqual({ modelDir: "" });
+  });
+});
+
+describe("cubismVendorRoutes", () => {
+  it("serves vendor SDK files and shaders from vendorDir with safe containment", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "pet-cubism-vendor-"));
+    await writeFile(path.join(dir, "live2dcubismcore.js"), "window.Live2DCubismCore = {};");
+    await mkdir(path.join(dir, "shaders"));
+    await writeFile(path.join(dir, "shaders", "FragShaderSrc.frag"), "void main() {}");
+
+    const app = cubismVendorRoutes({ vendorDir: () => dir });
+    const fetchVendor = (p: string) =>
+      (app as { fetch(r: Request): Promise<Response> }).fetch(
+        new Request(`http://localhost/vendor/${p}`),
+      );
+
+    const coreRes = await fetchVendor("live2dcubismcore.js");
+    expect(coreRes.status).toBe(200);
+    expect(coreRes.headers.get("content-type")).toBe("text/javascript");
+    expect(await coreRes.text()).toBe("window.Live2DCubismCore = {};");
+
+    const shaderRes = await fetchVendor("shaders/FragShaderSrc.frag");
+    expect(shaderRes.status).toBe(200);
+    expect(shaderRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+
+    expect((await fetchVendor("../secret")).status).toBe(404);
+  });
+});
+
+describe("PetCubismWebModule", () => {
+  it("contributes its figure driver to PetWebModule.drivers", () => {
+    const mod = new PetCubismWebModule();
+    expect(mod.driver).toBe(createFigure);
+    const meta = (
+      PetCubismWebModule as unknown as Record<symbol, { contributes: Record<string, unknown[]> }>
+    )[META]!;
+    expect(meta.contributes["PetWebModule.drivers"]).toEqual([
+      {
+        id: "pet-live2d-cubism.driver",
+        driver: CUBISM_DRIVER_ID,
+      },
+    ]);
+    const bind = (
+      PetCubismWebModule as unknown as Record<symbol, { bind: Map<string, string> }>
+    )[FIELDS]!.bind;
+    expect(bind.get("driver")).toBe("pet-live2d-cubism.driver");
   });
 });

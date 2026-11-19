@@ -61,7 +61,7 @@ export { CubismMatrix44 } from "./math/cubismmatrix44";
 `;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const vendor = path.resolve(here, "..", "ui", "vendor");
+const vendor = path.resolve(here, "..", "vendor");
 const cubism = path.join(vendor, "cubism");
 const release = "CubismSdkForWeb-5-r.5";
 const sdkRoot = path.join(vendor, "sdk", release);
@@ -93,7 +93,7 @@ if (mode === "--check") {
   const framework = path.join(cubism, "framework.js");
   if (!existsSync(marker) || !existsSync(core) || !existsSync(framework)) {
     console.error(
-      "ui/vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
+      "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
     );
     process.exit(1);
   }

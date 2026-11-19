@@ -9,6 +9,14 @@ import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coopanionPackRoutes, settingsOf, COOPANION_GROUP } from "../src/index.js";
+import {
+  COOPANION_DRIVER_ID,
+  PetCoopanionWebModule,
+  createFigure,
+} from "../src/web/index.js";
+
+const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
+const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");
 
 /** A Hono app driven by fetch, the way the browser drives it. */
 function drive(app: unknown, p: string): Promise<Response> {
@@ -101,5 +109,25 @@ describe("settingsOf", () => {
     expect(settingsOf({})).toEqual({ packDir: "" });
     expect(settingsOf(undefined)).toEqual({ packDir: "" });
     expect(settingsOf({ [COOPANION_GROUP]: { packDir: 42 } })).toEqual({ packDir: "" });
+  });
+});
+
+describe("PetCoopanionWebModule", () => {
+  it("contributes its figure driver to PetWebModule.drivers", () => {
+    const mod = new PetCoopanionWebModule();
+    expect(mod.driver).toBe(createFigure);
+    const meta = (
+      PetCoopanionWebModule as unknown as Record<symbol, { contributes: Record<string, unknown[]> }>
+    )[META]!;
+    expect(meta.contributes["PetWebModule.drivers"]).toEqual([
+      {
+        id: "pet-live2d-coopanion.driver",
+        driver: COOPANION_DRIVER_ID,
+      },
+    ]);
+    const bind = (
+      PetCoopanionWebModule as unknown as Record<symbol, { bind: Map<string, string> }>
+    )[FIELDS]!.bind;
+    expect(bind.get("driver")).toBe("pet-live2d-coopanion.driver");
   });
 });

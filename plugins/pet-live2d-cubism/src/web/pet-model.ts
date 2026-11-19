@@ -2,39 +2,26 @@
  * PetModel — this driver's adapter between the figure contract and the official Cubism
  * Web SDK.
  *
- * `ui/figure.ts` speaks the pet's vocabulary (head yaw, gaze, a blink, a walk lean); this
- * file turns it into Cubism: the SDK's own model, physics and WebGL renderer, driven by
- * the parameter map (`./parameter-map.json`) — the model's parameter IDs differ from pack
- * to pack, and a model that lacks a parameter is driven as far as it goes rather than not
- * at all. Everything the SDK owns, it owns here: deformation, physics, blending, the
- * render. What this file adds is the glue the SDK does not carry:
- *
- *   - the vendor seam: the Core is a global script (it defines `Live2DCubismCore`), loaded
- *     once by a script tag; the Framework ships as TypeScript sources, which
- *     `scripts/fetch-cubism.mjs` compiles into one ES module (`./vendor/cubism/framework.js`,
- *     from the generated `entry.ts` listing the classes this adapter uses) and this file
- *     imports once, after the Core is up. Both come from the official download, fetched
- *     and never committed — the vendor tree is gitignored.
- *   - the model's life: settings → moc → model → renderer → textures, in the SDK demo's
- *     own order, then physics, pose and expressions when the pack carries them.
- *   - the unitless→parameter mapping: figure.ts hands values as −1..1 across a
- *     parameter's own range (0..1 for the opens); this file maps them through the
- *     parameter's minimum and maximum, so a narrower rig moves less, not wrongly.
- *   - the projection: the model's own canvas square, centred on the anchor point,
- *     standing on the ground line — mirrored around that point when she faces left.
- *
- * The classes are typed from the surface this adapter actually calls (`Framework` below);
- * the vendor tree is not in the repository, so the real declarations live in the SDK's
- * own `.d.ts` files and never travel here.
+ * `src/web/figure.ts` speaks the pet's vocabulary (head yaw, gaze, a blink, a walk lean);
+ * this file turns it into Cubism: the SDK's own model, physics and WebGL renderer, driven
+ * by the parameter map (`./parameter-map.json`) — the model's parameter IDs differ from
+ * pack to pack, and a model that lacks a parameter is driven as far as it goes rather than
+ * not at all.
  */
 
 /* ---------- the vendor seam ---------- */
 
-const CORE_URL = new URL("./vendor/cubism/live2dcubismcore.js", import.meta.url);
-const FRAMEWORK_URL = new URL("./vendor/cubism/framework.js", import.meta.url);
+const VENDOR_PATH = "/api/plugins/@penguinharness/pet-live2d-cubism/vendor/";
+
+function vendorUrl(rel: string): string {
+  const origin =
+    typeof location !== "undefined" && typeof location.origin === "string"
+      ? location.origin
+      : "http://localhost";
+  return new URL(rel, new URL(VENDOR_PATH, origin)).href;
+}
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface Window {
     Live2DCubismCore?: unknown;
   }
@@ -49,14 +36,15 @@ function loadCore(): Promise<void> {
       resolve();
       return;
     }
+    const src = vendorUrl("live2dcubismcore.js");
     const script = document.createElement("script");
-    script.src = CORE_URL.href;
+    script.src = src;
     script.onload = () => {
       if (window.Live2DCubismCore === undefined)
         reject(new Error("the Cubism Core script ran but defined no Live2DCubismCore"));
       else resolve();
     };
-    script.onerror = () => reject(new Error(`the Cubism Core script did not load (${CORE_URL})`));
+    script.onerror = () => reject(new Error(`the Cubism Core script did not load (${src})`));
     document.head.appendChild(script);
   });
   return corePromise;
@@ -161,9 +149,10 @@ let frameworkPromise: Promise<Framework> | null = null;
 
 /** Imports the compiled Framework bundle once per document, after the Core is up. */
 function loadFramework(): Promise<Framework> {
-  // The vendor tree is fetched, never committed, so the specifier is a VARIABLE: a literal
-  // one would have TypeScript look for a module it cannot see.
-  frameworkPromise ??= loadCore().then(() => import(FRAMEWORK_URL.href) as Promise<Framework>);
+  const frameworkHref = vendorUrl("framework.js");
+  frameworkPromise ??= loadCore().then(
+    () => import(/* @vite-ignore */ frameworkHref) as Promise<Framework>,
+  );
   return frameworkPromise;
 }
 
@@ -196,9 +185,27 @@ type PoseWord = "sit" | "sleep" | "stand";
 
 /* ---------- the adapter ---------- */
 
-const SIGNED_KEYS = new Set(["yaw", "pitch", "roll", "body", "gazeX", "gazeY"] as const);
-/** The figure's one `eyeOpen` drives both eyes' parameters. */
-const EYE_KEYS = ["eyeLOpen", "eyeROpen"] as const;
+const ALIAS_TO_MOTION_KEY: Readonly<Record<string, keyof MotionValues>> = {
+  yaw: "yaw",
+  headYaw: "yaw",
+  pitch: "pitch",
+  headPitch: "pitch",
+  roll: "roll",
+  headRoll: "roll",
+  body: "body",
+  bodyYaw: "body",
+  gazeX: "gazeX",
+  eyeBallX: "gazeX",
+  gazeY: "gazeY",
+  eyeBallY: "gazeY",
+  eyeLOpen: "eyeOpen",
+  eyeROpen: "eyeOpen",
+  mouth: "mouth",
+  mouthOpen: "mouth",
+};
+
+const UNIT_SIGNED_KEYS = new Set<keyof MotionValues>(["gazeX", "gazeY"]);
+const DEGREE_KEYS = new Set<keyof MotionValues>(["yaw", "pitch", "roll", "body"]);
 
 /** TextEncoder reused for re-serialising the settings document. */
 const encoder = new TextEncoder();
@@ -251,8 +258,6 @@ export class PetModel {
     if (!framework.CubismFramework.isInitialized()) framework.CubismFramework.initialize();
 
     const { read, settings, params } = this.#options;
-    // The settings reader takes bytes; the figure hands the parsed document, so it rides
-    // back through JSON for the SDK's own parser.
     const json = encoder.encode(JSON.stringify(settings));
     const setting = new framework.CubismModelSettingJson(
       json.buffer.slice(json.byteOffset, json.byteOffset + json.byteLength),
@@ -274,7 +279,7 @@ export class PetModel {
     for (const [name, id] of Object.entries(params)) {
       const handle = await this.#paramId(id);
       const index = model.getParameterIndex(handle);
-      if (index < 0) continue; // a model that lacks a parameter is driven as far as it goes
+      if (index < 0) continue;
       this.#bindings.set(name, {
         id: handle,
         min: model.getParameterMinimumValue(index),
@@ -285,9 +290,8 @@ export class PetModel {
     const gl = this.#gl;
     const renderer = new framework.CubismRenderer_WebGL();
     renderer.initialize(model);
-    // startUp alone binds the context — and hands it to the clipping and shader managers.
     renderer.startUp(gl);
-    renderer.loadShaders(new URL("./vendor/cubism/shaders/", import.meta.url).href);
+    renderer.loadShaders(vendorUrl("shaders/"));
     renderer.setIsPremultipliedAlpha(true);
     this.#renderer = renderer;
 
@@ -302,8 +306,7 @@ export class PetModel {
 
   /**
    * One frame: the expression motion plays, physics and pose run, the figure's values
-   * land on the model's parameters, and the model updates. The projection happens at
-   * `draw`, where the anchor is known.
+   * land on the model's parameters, and the model updates.
    */
   apply(values: MotionValues, opts: { facing: number; walkK: number }): void {
     const model = this.#model;
@@ -314,8 +317,6 @@ export class PetModel {
     this.#lastAt = now;
     this.#facing = opts.facing === -1 ? -1 : 1;
 
-    // The SDK demo's own order: motion over the loaded state, saved, then the effects,
-    // then this adapter's semantic writes (they sit on top), then the model updates.
     model.loadParameters();
     this.#expressions.update(model, dt);
     model.saveParameters();
@@ -323,19 +324,25 @@ export class PetModel {
     this.#physics?.evaluate(model, dt);
 
     const sleep = this.#poseWord === "sleep";
-    for (const name of this.#bindings.keys()) {
-      const binding = this.#bindings.get(name)!;
-      const keys = EYE_KEYS.includes(name as (typeof EYE_KEYS)[number]) ? EYE_KEYS : [name];
-      for (const key of keys) {
-        let raw: number | undefined;
-        if (key === "eyeLOpen" || key === "eyeROpen") raw = sleep ? 0 : values.eyeOpen;
-        else if (key === "mouth") raw = sleep ? 0 : values.mouth;
-        else raw = values[key as keyof MotionValues];
-        if (raw === undefined) continue;
-        const span = binding.max - binding.min;
-        const unit = SIGNED_KEYS.has(key as "yaw") ? (raw + 1) / 2 : raw;
-        model.setParameterValueById(binding.id, binding.min + clamp01(unit) * span);
+    for (const [name, binding] of this.#bindings.entries()) {
+      const motionKey = ALIAS_TO_MOTION_KEY[name];
+      if (motionKey === undefined) continue;
+      let raw: number;
+      if (motionKey === "eyeOpen") raw = sleep ? 0 : values.eyeOpen;
+      else if (motionKey === "mouth") raw = sleep ? 0 : values.mouth;
+      else raw = values[motionKey];
+      if (!Number.isFinite(raw)) continue;
+
+      const span = binding.max - binding.min;
+      let paramVal: number;
+      if (DEGREE_KEYS.has(motionKey)) {
+        paramVal = Math.min(binding.max, Math.max(binding.min, raw));
+      } else if (UNIT_SIGNED_KEYS.has(motionKey)) {
+        paramVal = binding.min + clamp01((raw + 1) / 2) * span;
+      } else {
+        paramVal = binding.min + clamp01(raw) * span;
       }
+      model.setParameterValueById(binding.id, paramVal);
     }
 
     model.update();
@@ -366,9 +373,6 @@ export class PetModel {
     context.enable(context.BLEND);
     context.clear(context.COLOR_BUFFER_BIT);
 
-    // Native units → this canvas: the content's height lands on `at.scale` pixels, its
-    // bottom edge stands on the ground line, its centre sits on the anchor's x, and a
-    // negative facing mirrors the whole thing around that vertical.
     const k = at.scale / Math.max(1e-3, this.#contentHeight);
     const cx = this.#contentRight - this.#contentWidth / 2;
     const sx = (this.#facing * 2 * k) / W;
@@ -380,13 +384,11 @@ export class PetModel {
     renderer.drawModel();
   }
 
-  /** An expression word: the pack's own expression whose name carries it, else nothing. */
   express(emotion: string): void {
     if (this.#disposed) return;
     this.#expressions.express(emotion);
   }
 
-  /** A pose word the figure knows. Without the pack carrying motions, only sleep lands. */
   pose(word: string): void {
     if (word === "sit" || word === "sleep" || word === "stand") this.#poseWord = word;
   }
@@ -416,12 +418,6 @@ export class PetModel {
 
   /* ---------- internals ---------- */
 
-  /**
-   * Measures the model's content, once, from its rest pose: the drawable vertices' bounds
-   * in native units. The projection stands this box's bottom on the ground line and maps
-   * its height onto the figure's stage — the model's declared canvas often carries wide
-   * empty margins, so the content, not the canvas, is what the figure scales.
-   */
   #measureContent(model: CubismModel): void {
     const drawables = model.getModel().drawables;
     let minX = Infinity,
@@ -429,7 +425,7 @@ export class PetModel {
       maxY = -Infinity;
     for (let i = 0; i < drawables.count; i++) {
       const vertices = drawables.vertexPositions[i]!;
-      const count = drawables.vertexCounts[i]! * 2; // interleaved x,y
+      const count = drawables.vertexCounts[i]! * 2;
       for (let v = 0; v < count; v += 2) {
         const x = vertices[v]!;
         const y = vertices[v + 1]!;
@@ -442,7 +438,6 @@ export class PetModel {
     if (minX === Infinity) return;
     this.#contentWidth = Math.max(1e-3, this.#contentRight - minX);
     this.#contentHeight = Math.max(1e-3, maxY - minY);
-    // The rest pose stands on the box's bottom edge; keeping it lets `draw` re-seat her.
     this.#contentBottom = minY;
   }
 
@@ -451,13 +446,11 @@ export class PetModel {
     this.#height = Math.max(1, Math.round(height));
   }
 
-  /** The framework's own id manager hands out the handles parameter lookup needs. */
   #paramIds: Map<string, ParamId> = new Map();
 
   async #paramId(id: string): Promise<ParamId> {
     let handle = this.#paramIds.get(id);
     if (handle !== undefined) return handle;
-    // getIdManager is the framework's single id table; the framework is loaded by now.
     const manager = (
       this.#framework as unknown as {
         CubismFramework: { getIdManager(): { getId(id: string): ParamId } };
@@ -521,7 +514,6 @@ export class PetModel {
 
 /* ---------- the expression holder ---------- */
 
-/** The pack's expressions, played through the SDK's own expression motion manager. */
 class CubismExpressionMotionManagerHolder {
   #manager: CubismExpressionMotionManager | null = null;
   #entries: Array<{ name: string; motion: object }> = [];
@@ -531,7 +523,6 @@ class CubismExpressionMotionManagerHolder {
     this.#entries = entries;
   }
 
-  /** Starts the expression whose name carries the word (`happy`, `sad`, …), case-insensitively. */
   express(emotion: string): void {
     if (this.#manager === null) return;
     const word = emotion.toLowerCase();
@@ -553,7 +544,6 @@ class CubismExpressionMotionManagerHolder {
   }
 }
 
-/** Clamps to 0..1 (the opens' unit interval; the signed half already mapped). */
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 }

@@ -1,10 +1,22 @@
 import { defineConfig } from "tsup";
 
-export default defineConfig({
-  entry: ["src/index.ts"],
-  format: ["esm"],
-  target: "node24",
-  clean: true,
-  // Hono rides in the bundle, the way every pure-JS dependency of a builtin plugin does;
-  // the harness's own copy is the host's and is not importable from a package's dist.
-});
+export default defineConfig([
+  {
+    entry: {
+      index: "src/index.ts",
+      "server/index": "src/server/index.ts",
+    },
+    format: ["esm"],
+    target: "node24",
+    clean: true,
+  },
+  {
+    entry: {
+      "web/index": "src/web/index.ts",
+    },
+    format: ["esm"],
+    target: "es2022",
+    platform: "browser",
+    clean: false,
+  },
+]);

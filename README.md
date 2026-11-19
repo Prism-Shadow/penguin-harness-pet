@@ -6,32 +6,29 @@ installs from the **Plugins** page.
 
 | Plugin | What it does |
 | ------ | ------------ |
-| [`@penguinharness/pet`](plugins/pet) | The pet host: `penguin pet` CLI commands, a web page that renders the pet, and its state kept in the server's shared store. |
-| [`@penguinharness/pet-live2d-cubism`](plugins/pet-live2d-cubism) | A figure driver that renders Live2D Cubism models. The Cubism SDK is fetched by a script at build time; models are supplied by the user. |
-| [`@penguinharness/pet-live2d-coopanion`](plugins/pet-live2d-coopanion) | A figure driver that loads Coopanion figure packs from a local installation directory at run time. |
+| [`@penguinharness/pet`](plugins/pet) | The pet host: `penguin pet` CLI commands, a Web UI Module (`PetWebModule`) that mounts the companion stage layer and `/pet` page, and its state kept in the server's shared store. |
+| [`@penguinharness/pet-live2d-cubism`](plugins/pet-live2d-cubism) | A figure driver (`PetLive2dCubism` + `PetCubismWebModule`) that renders Live2D Cubism models. The Cubism SDK is fetched by a script at build time; models are supplied by the user. |
+| [`@penguinharness/pet-live2d-coopanion`](plugins/pet-live2d-coopanion) | A figure driver (`PetLive2dCoopanion` + `PetCoopanionWebModule`) that loads Coopanion figure packs from a local installation directory at run time. |
 
 ## How it works
 
-The pet host contributes CLI commands, one web page, and its own HTTP routes through the plugin
-contribution points of the harness. It holds no state of its own on the client: the pet's state
-is read and written over HTTP and stored by the server in its shared store, so the CLI and the
-page see the same pet. A figure driver turns that state into an animated character. The host
-ships no character; a driver does, and picking a driver picks how the pet looks.
+Each package exports both `./server` (platform modules for CLI commands, configuration groups, and
+HTTP routes) and `./web` (first-class Web UI `@Module`s that contribute directly to
+`WebAppModule.layers`, `WebAppModule.pages`, and `PetWebModule.drivers`). The pet's state is read
+and written over HTTP and stored by the server in its shared store, so the CLI and the web app see
+the same pet.
 
 ## Development
 
-The plugins compile against `@prismshadow/penguin-core`, which the harness lends at run time
-(a peer dependency):
+The plugins compile against `@prismshadow/penguin-core` and `@prismshadow/penguin-ui`, which the
+harness lends at run time (peer dependencies):
 
 ```sh
 pnpm install
 pnpm test && pnpm build
 ```
 
-The plugins use two contribution subpaths — `@prismshadow/penguin-core/cli` and
-`@prismshadow/penguin-ui/boot` — that no published release carries yet (they arrive with the
-next release after 0.2.18). Until then, point the workspace at a harness checkout that has
-them and its core and ui built:
+Point the workspace at a harness checkout that has its `core` and `ui` packages built:
 
 ```sh
 pnpm add -w link:../penguin-harness/packages/core link:../penguin-harness/packages/ui

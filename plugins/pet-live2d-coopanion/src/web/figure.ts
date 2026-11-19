@@ -8,7 +8,7 @@
  * this repository: the kit's `createBody`, the figure's `createWhaleBody` (or whatever
  * pack the configuration picks), are Coopanion's, imported from Coopanion's files, running
  * where they were installed. What this file owns is the translation between that body and
- * the pet package's figure contract (plugins/pet/ui/figure/contract.ts):
+ * the pet package's figure contract (plugins/pet/src/web/contract.ts):
  *
  *   contract (page)            this file                Coopanion pack
  *   ────────────────           ─────────                ──────────────
@@ -19,34 +19,27 @@
  *   set({roam, …})      →      conditions         →     body.set({ roam, dialogOpen, … })
  *   layout().hit        ←      from               ←     body.layout().hit
  *   emit("touch", …)    ←      from               ←     the body's onEvent
- *
- * The vocabulary passes through unchanged on purpose: the kit's words (`excited`, `sad`,
- * `sit`, `sleep`, `stand`) are the page's words already — the habits and the `wish` orders
- * were written against them when the pet ran the vendored copy, so a pack that carries the
- * same words answers the same habits with no translation table to drift. A word the pack
- * does not know is a no-op inside the pack itself (its own rule).
- *
- * The pack directory comes from the pet's `figure` configuration block, `figure.pack`:
- * a relative path under the served installation ("" = the served directory itself). The
- * figure pack's `figure.json` (api 2) names its `entry` and `export`; the kit is beside
- * it at `kit/body.js` — the frame's own layout, read rather than assumed: a pack that
- * declares different names in its manifest is read through them.
  */
 
 const PACK_URL = "/api/plugins/@penguinharness/pet-live2d-coopanion/pack/";
-// A root-relative path is not a URL base — resolve it against this document's origin once,
-// so every `new URL(path, PACK_BASE)` below builds the pack's own URLs.
-const PACK_BASE = new URL(PACK_URL, location.origin);
+
+function packBase(): URL {
+  const origin =
+    typeof location !== "undefined" && typeof location.origin === "string"
+      ? location.origin
+      : "http://localhost";
+  return new URL(PACK_URL, origin);
+}
 
 /** Reads one file of the served installation, as text. */
 async function readPack(path: string): Promise<string> {
-  const res = await fetch(new URL(path, PACK_BASE), { credentials: "same-origin" });
+  const res = await fetch(new URL(path, packBase()), { credentials: "same-origin" });
   if (!res.ok) throw new Error(`the Coopanion installation answered ${res.status} for ${path}`);
   return res.text();
 }
 
-/** The stage, as the pet package's figure contract hands it over (a copy of its shape). */
-interface PetStage {
+/** The stage, as the pet package's figure contract hands it over. */
+export interface PetStage {
   root: HTMLElement;
   bounds(): { W: number; H: number; floorY: number; S: number };
   emit(kind: string, detail?: unknown): void;
@@ -55,8 +48,8 @@ interface PetStage {
 }
 
 /** The configuration, as the contract hands it over: this driver's own block, verbatim. */
-interface PetFigureConfig {
-  url: string;
+export interface PetFigureConfig {
+  url?: string;
   figure?: unknown;
   dark?: () => boolean;
 }
@@ -103,6 +96,7 @@ export async function createFigure(
 ): Promise<CoopanionFigure> {
   const figure = (config.figure ?? {}) as Record<string, unknown>;
   const pack = typeof figure.pack === "string" ? figure.pack : "";
+  const base = packBase();
 
   // The manifest first: it names the entry and the export this bridge calls.
   const manifest = JSON.parse(await readPack(join(pack, "figure.json"))) as PackManifest;
@@ -111,18 +105,15 @@ export async function createFigure(
   const exported = typeof manifest.export === "string" ? manifest.export : null;
 
   // The kit is the frame's own, from the same installation (web/kit/body.js beside the pack).
-  const kit = (await import(new URL(join(pack, "kit", "body.js"), PACK_BASE).href)) as PackKit;
+  const kit = (await import(new URL(join(pack, "kit", "body.js"), base).href)) as PackKit;
 
   // The pack's entry: the export the manifest names (createWhaleBody on the shipped packs).
-  const mod = (await import(new URL(join(pack, entry), PACK_BASE).href)) as Record<string, unknown>;
+  const mod = (await import(new URL(join(pack, entry), base).href)) as Record<string, unknown>;
   const create = exported !== null ? mod[exported] : (mod.createFigure ?? mod.default);
   if (typeof create !== "function")
     throw new Error(`the pack's ${entry} exports no ${exported ?? "create"}`);
 
-  // The model.json read here, the way the page used to: the first file the figure needs,
-  // and the one whose URL must carry the pack's own stamp — the route revalidates, so the
-  // query is only for the browser's memory of it across this document's reloads.
-  const model = (await fetch(new URL(join(pack, manifest.model ?? "model.json"), PACK_BASE), {
+  const model = (await fetch(new URL(join(pack, manifest.model ?? "model.json"), base), {
     credentials: "same-origin",
   }).then((r) => r.json())) as unknown;
 
@@ -131,13 +122,10 @@ export async function createFigure(
   root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
   stage.root.appendChild(root);
 
-  // Call the pack the frame calls it: the kit handed over, the model and the asset loader
-  // with it. `ground: "free"` is the stage contract — she stands and walks on the whole
-  // page — and the drop point is wherever the stage's start says.
-  const body = (await create(new URL(join(pack, ""), PACK_BASE).href, {
+  const body = (await create(new URL(join(pack, ""), base).href, {
     kit,
     model,
-    asset: (p: string) => new URL(join(pack, p), PACK_BASE).href,
+    asset: (p: string) => new URL(join(pack, p), base).href,
     ground: "free",
     host: {
       root,
@@ -164,7 +152,7 @@ function join(...parts: Array<string>): string {
  * interface; everything the body answers is in the kit's return — this class is the
  * seam, and holds no state of its own beyond the frame loop the page drives.
  */
-class CoopanionFigure {
+export class CoopanionFigure {
   #body: PackBody;
   #root: HTMLElement;
   #disposed = false;
@@ -192,7 +180,6 @@ class CoopanionFigure {
   }
 
   cue(kind: string) {
-    // The kit's own moments, same names the body contract already carried.
     this.#body.cue?.(kind);
   }
 
@@ -213,9 +200,6 @@ class CoopanionFigure {
   }
 
   set(s: { roam?: "free" | "off"; dialogOpen?: boolean; dark?: boolean }) {
-    // The kit body's own set() reads s.theme, not s.dark: the page's mode word lands on
-    // the documentElement through it, where the kit's CSS (prefers-color-scheme and the
-    // [data-theme] attribute) picks it up.
     this.#body.set?.(
       s.dark === undefined ? s : { ...s, theme: s.dark === true ? "dark" : "light" },
     );

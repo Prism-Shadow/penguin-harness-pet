@@ -1,12 +1,6 @@
 /**
  * The settings store, as the pet sees it: the server's settings mechanism, declared here as
  * the consumer's own interface so the package depends on no harness type.
- *
- * The shape is a subset of the server's `Settings` (its `get`, `set` and `watch`). `watch`
- * is what makes this interface name one store: the platform's preference store answers the
- * same `get`/`set` signatures but has no watch, so a module requiring this shape resolves to
- * the settings store alone. The pet's state lives under key `plugin-state:@penguinharness/pet`
- * — one JSON document, whole, that this plugin never parses into pieces.
  */
 import { Interface } from "@prismshadow/penguin-core/plugin";
 import { mergePetState } from "./pet-state.js";
@@ -32,8 +26,7 @@ export const petStateKey = (pkg: string): string => `plugin-state:${pkg}`;
 
 /**
  * The pet's state channel over the settings store: one JSON document per package, merged
- * shallowly (pet-state.ts owns the pet's facet rules). The server keeps the document whole
- * and never reads inside it — the shape is the plugin's own.
+ * shallowly (pet-state.ts owns the pet's facet rules).
  */
 export function petStateChannel(settings: SettingsStore, pkg: string): PetStateChannel {
   const key = petStateKey(pkg);
@@ -43,7 +36,6 @@ export function petStateChannel(settings: SettingsStore, pkg: string): PetStateC
     try {
       return JSON.parse(raw) as unknown;
     } catch {
-      // A stored document this build cannot parse reads as empty; a merge overwrites it.
       return {};
     }
   };
