@@ -8,12 +8,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  cubismModelRoutes,
-  cubismVendorRoutes,
-  settingsOf,
-  CUBISM_GROUP,
-} from "../src/index.js";
+import { cubismModelRoutes, cubismVendorRoutes, settingsOf, CUBISM_GROUP } from "../src/index.js";
 import { CUBISM_DRIVER_ID, PetCubismWebModule, createFigure } from "../src/web/index.js";
 
 const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
@@ -157,9 +152,9 @@ describe("PetCubismWebModule", () => {
         driver: CUBISM_DRIVER_ID,
       },
     ]);
-    const bind = (
-      PetCubismWebModule as unknown as Record<symbol, { bind: Map<string, string> }>
-    )[FIELDS]!.bind;
+    const bind = (PetCubismWebModule as unknown as Record<symbol, { bind: Map<string, string> }>)[
+      FIELDS
+    ]!.bind;
     expect(bind.get("driver")).toBe("pet-live2d-cubism.driver");
   });
 });

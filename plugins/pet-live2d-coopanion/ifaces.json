@@ -1,94 +1,107 @@
 {
- "hash": "711b176fb95d7106e05e60746e4a522f671f2949396b83c125de327384ef01da",
- "ifaces": {
-  "@penguinharness/pet-live2d-coopanion#CoopanionConfigReader": {
-   "name": "CoopanionConfigReader",
-   "methods": {
-    "get": {
-     "params": [
-      {
-       "data": "string"
-      }
-     ],
-     "returns": {
-      "data": {
-       "$ref": "typescript#Record<string,unknown>"
-      }
-     }
+  "hash": "aeefc0d3d00ded876835e128f21e3bb589f87763c30e9af2e9698128338c6000",
+  "ifaces": {
+    "@penguinharness/pet-live2d-coopanion#CoopanionConfigReader": {
+      "name": "CoopanionConfigReader",
+      "methods": {
+        "get": {
+          "params": [
+            {
+              "data": "string"
+            }
+          ],
+          "returns": {
+            "data": {
+              "$ref": "typescript#Record<string,unknown>"
+            }
+          }
+        }
+      },
+      "slots": {}
+    },
+    "@penguinharness/pet-live2d-coopanion#PetLive2dCoopanion": {
+      "name": "PetLive2dCoopanion",
+      "methods": {},
+      "slots": {}
     }
-   },
-   "slots": {}
   },
-  "@penguinharness/pet-live2d-coopanion#PetLive2dCoopanion": {
-   "name": "PetLive2dCoopanion",
-   "methods": {},
-   "slots": {}
-  }
- },
- "types": {
-  "typescript#Record<string,unknown>": {
-   "[string]": "unknown"
-  }
- },
- "modules": {
-  "PetLive2dCoopanion": {
-   "name": "PetLive2dCoopanion",
-   "kind": "component",
-   "requires": {
-    "config": {
-     "iface": "@penguinharness/pet-live2d-coopanion#CoopanionConfigReader"
+  "types": {
+    "typescript#Record<string,unknown>": {
+      "[string]": "unknown"
     }
-   },
-   "provides": {
-    "PetLive2dCoopanion": "@penguinharness/pet-live2d-coopanion#PetLive2dCoopanion"
-   },
-   "contributes": {
-    "PluginLibraryModule.cards": [
-     {
-      "id": "pet-live2d-coopanion.card",
-      "title": "Pet · Coopanion",
-      "titleZh": "宠物 · Coopanion",
-      "descriptionZh": "用 Coopanion 的形象包画宠物：运行时从本机安装的 Coopanion 加载，本插件不携带、不复制其任何代码或资源。",
-      "shortDescription": "Draw the pet with a Coopanion figure pack from your installation.",
-      "shortDescriptionZh": "用本机安装的 Coopanion 形象包画宠物。",
-      "category": "pet",
-      "icon": "icon.svg",
-      "preinstall": false
-     }
-    ],
-    "PluginConfigProvider.groups": [
-     {
-      "id": "pet-live2d-coopanion",
-      "parent": "pet",
-      "title": "Coopanion",
-      "properties": {
-       "packDir": {
-        "type": "string",
-        "title": "Coopanion figure pack directory",
-        "titleZh": "Coopanion 形象包目录",
-        "description": "An absolute path to the `web/` directory of the cortico-world-desktop-pet package in your Coopanion installation (a directory with figure.json, kit/ and a pack). Loaded at run time from where it is installed — this plugin carries no Coopanion code or assets.",
-        "descriptionZh": "指向你安装的 Coopanion 中 cortico-world-desktop-pet 包的 web/ 目录的绝对路径（一个含 figure.json、kit/ 与形象包的目录）。运行时从安装位置加载——本插件不携带 Coopanion 的任何代码或资源。",
-        "placeholder": "/opt/coopanion/packages/cortico-world-desktop-pet/web"
-       }
-      }
-     }
-    ],
-    "HttpModule.routes": [
-     {
-      "id": "CoopanionPackRoutes.routes",
-      "prefix": "/api/plugins/@penguinharness/pet-live2d-coopanion/pack",
-      "auth": "user",
-      "order": 69
-     }
-    ]
-   },
-   "children": []
+  },
+  "modules": {
+    "PetCoopanionWebModule": {
+      "name": "PetCoopanionWebModule",
+      "kind": "module",
+      "requires": {},
+      "provides": {},
+      "contributes": {
+        "PetWebModule.drivers": [
+          {
+            "id": "pet-live2d-coopanion.driver",
+            "driver": "@penguinharness/pet-live2d-coopanion"
+          }
+        ]
+      },
+      "children": []
+    },
+    "PetLive2dCoopanion": {
+      "name": "PetLive2dCoopanion",
+      "kind": "component",
+      "requires": {
+        "config": {
+          "iface": "@penguinharness/pet-live2d-coopanion#CoopanionConfigReader"
+        }
+      },
+      "provides": {
+        "PetLive2dCoopanion": "@penguinharness/pet-live2d-coopanion#PetLive2dCoopanion"
+      },
+      "contributes": {
+        "PluginLibraryModule.cards": [
+          {
+            "id": "pet-live2d-coopanion.card",
+            "title": "Pet · Coopanion",
+            "titleZh": "宠物 · Coopanion",
+            "descriptionZh": "用 Coopanion 的形象包画宠物：运行时从本机安装的 Coopanion 加载，本插件不携带、不复制其任何代码或资源。",
+            "shortDescription": "Draw the pet with a Coopanion figure pack from your installation.",
+            "shortDescriptionZh": "用本机安装的 Coopanion 形象包画宠物。",
+            "category": "pet",
+            "icon": "icon.svg",
+            "preinstall": false
+          }
+        ],
+        "PluginConfigProvider.groups": [
+          {
+            "id": "pet-live2d-coopanion",
+            "parent": "pet",
+            "title": "Coopanion",
+            "properties": {
+              "packDir": {
+                "type": "string",
+                "title": "Coopanion figure pack directory",
+                "titleZh": "Coopanion 形象包目录",
+                "description": "An absolute path to the `web/` directory of the cortico-world-desktop-pet package in your Coopanion installation (a directory with figure.json, kit/ and a pack). Loaded at run time from where it is installed — this plugin carries no Coopanion code or assets.",
+                "descriptionZh": "指向你安装的 Coopanion 中 cortico-world-desktop-pet 包的 web/ 目录的绝对路径（一个含 figure.json、kit/ 与形象包的目录）。运行时从安装位置加载——本插件不携带 Coopanion 的任何代码或资源。",
+                "placeholder": "/opt/coopanion/packages/cortico-world-desktop-pet/web"
+              }
+            }
+          }
+        ],
+        "HttpModule.routes": [
+          {
+            "id": "CoopanionPackRoutes.routes",
+            "prefix": "/api/plugins/@penguinharness/pet-live2d-coopanion/pack",
+            "auth": "user",
+            "order": 69
+          }
+        ]
+      },
+      "children": []
+    }
+  },
+  "plugin": {
+    "modules": ["PetLive2dCoopanion"],
+    "replaces": []
   }
- },
- "plugin": {
-  "modules": [
-   "PetLive2dCoopanion"
-  ],
-  "replaces": []
- }
 }

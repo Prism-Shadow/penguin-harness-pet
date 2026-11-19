@@ -265,8 +265,7 @@ export function StatusCard({
   onFeed(): void;
 }) {
   const moodText = copy.moods[state.doing] ?? state.doing;
-  const meterTone =
-    state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
+  const meterTone = state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
   return (
     <Card padding="md" className="space-y-3">
       <CardHeader
@@ -278,20 +277,11 @@ export function StatusCard({
           <span className="text-fg-muted">{copy.fullnessLabel}</span>
           <span className="font-mono font-medium text-fg">{state.fullness} / 100</span>
         </div>
-        <ProgressBar
-          value={state.fullness}
-          max={100}
-          tone={meterTone}
-          label={copy.fullnessLabel}
-        />
+        <ProgressBar value={state.fullness} max={100} tone={meterTone} label={copy.fullnessLabel} />
       </div>
       <div className="grid grid-cols-2 gap-3 pt-1">
         <StatTile label={copy.pantryLabel} value={`${state.food} ${copy.pantryUnit}`} />
-        <StatTile
-          label={copy.coinsLabel}
-          value={state.coins.toFixed(2)}
-          detail={copy.coinsHint}
-        />
+        <StatTile label={copy.coinsLabel} value={state.coins.toFixed(2)} detail={copy.coinsHint} />
       </div>
       <div className="flex justify-end pt-1">
         <Button
@@ -385,13 +375,7 @@ export function HabitCard({
   );
 }
 
-export function PetDialog({
-  state,
-  callbacks,
-}: {
-  state: PanelState;
-  callbacks: PanelCallbacks;
-}) {
+export function PetDialog({ state, callbacks }: { state: PanelState; callbacks: PanelCallbacks }) {
   const copy = COPY[state.language] ?? COPY.zh;
   return (
     <Modal
@@ -416,13 +400,7 @@ export function PetDialog({
   );
 }
 
-export function PetMenu({
-  state,
-  callbacks,
-}: {
-  state: PanelState;
-  callbacks: PanelCallbacks;
-}) {
+export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: PanelCallbacks }) {
   const at = state.menuAt;
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);

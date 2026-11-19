@@ -9,11 +9,7 @@ import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coopanionPackRoutes, settingsOf, COOPANION_GROUP } from "../src/index.js";
-import {
-  COOPANION_DRIVER_ID,
-  PetCoopanionWebModule,
-  createFigure,
-} from "../src/web/index.js";
+import { COOPANION_DRIVER_ID, PetCoopanionWebModule, createFigure } from "../src/web/index.js";
 
 const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
 const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");

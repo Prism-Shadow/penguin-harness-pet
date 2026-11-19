@@ -17,7 +17,14 @@ export default defineConfig([
     format: ["esm"],
     target: "es2022",
     platform: "browser",
-    external: ["react", "react-dom", "react/jsx-runtime", "@prismshadow/penguin-ui", "@prismshadow/penguin-core", "@prismshadow/penguin-core/plugin"],
+    external: [
+      "react",
+      "react-dom",
+      "react/jsx-runtime",
+      "@prismshadow/penguin-ui",
+      "@prismshadow/penguin-core",
+      "@prismshadow/penguin-core/plugin",
+    ],
     clean: false,
   },
 ]);

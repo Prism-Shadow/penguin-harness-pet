@@ -102,7 +102,10 @@ function normalizeTalk(raw: unknown): TalkFreq {
   return "normal";
 }
 
-function streakForDoc(checkin: { last?: string; streak?: number } | undefined, today: string): {
+function streakForDoc(
+  checkin: { last?: string; streak?: number } | undefined,
+  today: string,
+): {
   checkedInToday: boolean;
   streak: number;
 } {
@@ -134,8 +137,14 @@ function panelStateFromDoc(
   const today = localDay(new Date());
   const { checkedInToday, streak } = streakForDoc(pet.checkin, today);
   return {
-    name: typeof pet.name === "string" && pet.name.trim() !== "" ? pet.name : ui.language === "zh" ? "宠物" : "Pet",
-    fullness: typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
+    name:
+      typeof pet.name === "string" && pet.name.trim() !== ""
+        ? pet.name
+        : ui.language === "zh"
+          ? "宠物"
+          : "Pet",
+    fullness:
+      typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
     food: typeof pet.food === "number" ? Math.max(0, Math.round(pet.food)) : STARTER_FOOD,
     coins: typeof pet.coins === "number" ? Math.max(0, Math.round(pet.coins * 100) / 100) : 0,
     doing: typeof mood.doing === "string" ? mood.doing : ui.resting ? "sleep" : "idle",
@@ -186,7 +195,11 @@ async function readTotalTokens(): Promise<number | null> {
     };
     let sum = 0;
     for (const p of body.projects ?? []) {
-      if (typeof p.totalTokens === "number" && Number.isFinite(p.totalTokens) && p.totalTokens > 0) {
+      if (
+        typeof p.totalTokens === "number" &&
+        Number.isFinite(p.totalTokens) &&
+        p.totalTokens > 0
+      ) {
         sum += p.totalTokens;
       }
     }
@@ -279,8 +292,7 @@ export function PetStageLayer() {
           pet: {
             gift: true,
             fullness: typeof current.pet?.fullness === "number" ? current.pet.fullness : 80,
-            food:
-              typeof current.pet?.food === "number" ? current.pet.food : STARTER_FOOD,
+            food: typeof current.pet?.food === "number" ? current.pet.food : STARTER_FOOD,
           },
         });
         if (disposed) return;
@@ -471,8 +483,7 @@ export function PetStageLayer() {
         fig.walk?.(targetX, false);
       }
       const talk = normalizeTalk(docRef.current.pet?.talk);
-      const chance =
-        talk === "off" ? 0 : talk === "rare" ? 0.08 : talk === "chatty" ? 0.45 : 0.2;
+      const chance = talk === "off" ? 0 : talk === "rare" ? 0.08 : talk === "chatty" ? 0.45 : 0.2;
       if (Math.random() < chance) {
         const lines = TALK_LINES[detectLanguage()];
         const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
@@ -489,7 +500,9 @@ export function PetStageLayer() {
     const fullness = typeof cur.fullness === "number" ? cur.fullness : 80;
     const lang = detectLanguage();
     if (food < 1) {
-      say(lang === "zh" ? "口粮吃光啦，去商店买点小鱼干吧～" : "Out of food! Grab some in the shop~");
+      say(
+        lang === "zh" ? "口粮吃光啦，去商店买点小鱼干吧～" : "Out of food! Grab some in the shop~",
+      );
       return;
     }
     const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
@@ -555,7 +568,15 @@ export function PetStageLayer() {
       figureRef.current?.stopWalk?.();
       figureRef.current?.do?.(next ? "sleep" : "stand");
       const lang = detectLanguage();
-      say(next ? (lang === "zh" ? "晚安，先咪一会儿…" : "Zzz… resting for a bit.") : lang === "zh" ? "醒来啦，随时待命！" : "Awake and ready!");
+      say(
+        next
+          ? lang === "zh"
+            ? "晚安，先咪一会儿…"
+            : "Zzz… resting for a bit."
+          : lang === "zh"
+            ? "醒来啦，随时待命！"
+            : "Awake and ready!",
+      );
       void applyUpdate({ mood: { doing: next ? "sleep" : "idle" } });
       return next;
     });
@@ -590,11 +611,7 @@ export function PetStageLayer() {
       className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
     >
       {/* The stage root where the figure driver appends its WebGL canvas or sprite tree */}
-      <div
-        ref={stageRootRef}
-        data-pet-stage
-        className="pointer-events-none absolute inset-0"
-      />
+      <div ref={stageRootRef} data-pet-stage className="pointer-events-none absolute inset-0" />
 
       {/* Speech bubble */}
       <div

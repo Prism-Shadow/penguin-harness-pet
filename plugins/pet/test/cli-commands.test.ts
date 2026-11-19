@@ -10,12 +10,7 @@ import { cliCommandKeyFault } from "@prismshadow/penguin-core/cli";
 import { Pet } from "../src/index.js";
 import { registerPetCommands } from "../src/server/cli-commands.js";
 import type { PetStateChannel } from "../src/server/settings.js";
-import {
-  PetPage,
-  PetStageLayer,
-  PetWebModule,
-  type CreatePetFigure,
-} from "../src/web/index.js";
+import { PetPage, PetStageLayer, PetWebModule, type CreatePetFigure } from "../src/web/index.js";
 
 const META = Symbol.for("@prismshadow/penguin-core/kernel:meta");
 const FIELDS = Symbol.for("@prismshadow/penguin-core/kernel:fields");
