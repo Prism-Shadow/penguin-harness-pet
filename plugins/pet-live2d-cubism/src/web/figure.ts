@@ -248,13 +248,15 @@ export class CubismPet {
     if (this.#walk !== null) {
       const speed = (this.#walk.run ? 220 : 130) * dt;
       const rem = this.#walk.to - this.#x;
+      if (rem !== 0) {
+        this.#facing = (Math.sign(rem) || this.#facing) as 1 | -1;
+      }
       if (Math.abs(rem) <= speed) {
         this.#x = this.#walk.to;
         this.#walk = null;
         this.#motion.walkPhase = null;
       } else {
         this.#x += Math.sign(rem) * speed;
-        this.#facing = (Math.sign(rem) || this.#facing) as 1 | -1;
       }
     }
     const b = this.#stage.bounds();

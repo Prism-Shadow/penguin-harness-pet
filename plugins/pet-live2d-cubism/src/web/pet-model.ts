@@ -143,6 +143,7 @@ interface Framework {
   CubismModelSettingJson: new (buffer: ArrayBuffer, size: number) => CubismSetting;
   CubismMoc: {
     create(mocBytes: ArrayBuffer, shouldCheckMocConsistency: boolean): CubismMoc | null;
+    delete?(moc: CubismMoc): void;
   };
   CubismRenderer_WebGL: { new (): CubismRenderer };
   CubismPhysics: { create(buffer: ArrayBuffer, size: number): CubismPhysics | null };
@@ -153,16 +154,21 @@ interface Framework {
 }
 
 let frameworkPromise: Promise<Framework> | null = null;
+let frameworkAttempt = 0;
 
 /** Imports the compiled Framework bundle once per document, after the Core is up. */
 function loadFramework(): Promise<Framework> {
-  const frameworkHref = vendorUrl("framework.js");
-  frameworkPromise ??= loadCore()
-    .then(() => import(/* @vite-ignore */ frameworkHref) as Promise<Framework>)
-    .catch((err) => {
-      frameworkPromise = null;
-      throw err;
-    });
+  if (frameworkPromise === null) {
+    const attempt = frameworkAttempt++;
+    const baseHref = vendorUrl("framework.js");
+    const frameworkHref = attempt === 0 ? baseHref : `${baseHref}?retry=${attempt}`;
+    frameworkPromise = loadCore()
+      .then(() => import(/* @vite-ignore */ frameworkHref) as Promise<Framework>)
+      .catch((err) => {
+        frameworkPromise = null;
+        throw err;
+      });
+  }
   return frameworkPromise;
 }
 
@@ -423,6 +429,7 @@ export class PetModel {
     this.#pose?.release();
     this.#renderer?.release();
     if (this.#moc !== null && this.#model !== null) this.#moc.deleteModel(this.#model);
+    if (this.#moc !== null) this.#framework?.CubismMoc.delete?.(this.#moc);
     this.#model = null;
     this.#moc = null;
     this.#setting = null;

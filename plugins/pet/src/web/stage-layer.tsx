@@ -267,6 +267,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [figureReady, setFigureReady] = useState(false);
+  const unmountedRef = useRef(false);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -277,10 +278,12 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   } | null>(null);
 
   const say = useCallback((text: string, durationMs = 4_200) => {
+    if (unmountedRef.current) return;
     if (bubbleTimerRef.current !== null) clearTimeout(bubbleTimerRef.current);
     setBubbleText(text);
     figureRef.current?.talk?.();
     bubbleTimerRef.current = setTimeout(() => {
+      if (unmountedRef.current) return;
       setBubbleText(null);
       bubbleTimerRef.current = null;
     }, durationMs);
@@ -403,6 +406,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       bounds,
       start: { x: Math.round(b0.W * 0.82), y: b0.floorY },
       emit(kind: string) {
+        if (cancelled || unmountedRef.current) return;
         if (kind === "touch") {
           const lines = TALK_LINES[detectLanguage()];
           const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
@@ -411,6 +415,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }
       },
       talk(text: string) {
+        if (cancelled || unmountedRef.current) return;
         say(text);
       },
     };
@@ -421,9 +426,13 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         dark: isDarkDocument,
       })
       .then((instance) => {
-        if (cancelled) {
-          instance.dispose?.();
+        if (cancelled || unmountedRef.current) {
           mountEl.remove();
+          try {
+            instance.dispose?.();
+          } catch {
+            // ignore third-party driver disposal error
+          }
           return;
         }
         figureRef.current = instance;
@@ -431,22 +440,29 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         setFigureReady(true);
       })
       .catch(() => {
-        if (!cancelled) setFigureReady(false);
         mountEl.remove();
+        if (!cancelled && !unmountedRef.current) setFigureReady(false);
       });
 
     return () => {
       cancelled = true;
-      figureRef.current?.dispose?.();
+      const prev = figureRef.current;
       figureRef.current = null;
       (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
       mountEl.remove();
+      try {
+        prev?.dispose?.();
+      } catch {
+        // ignore third-party driver disposal error
+      }
     };
   }, [initialLoaded, driverConfigKey, drivers, say]);
 
   // Clear pending bubble timer on unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       if (bubbleTimerRef.current !== null) {
         clearTimeout(bubbleTimerRef.current);
         bubbleTimerRef.current = null;

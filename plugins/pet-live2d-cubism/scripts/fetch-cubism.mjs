@@ -88,15 +88,25 @@ if (mode === "--pin") {
 }
 
 async function checkPinned() {
-  const marker = path.join(cubism, ".pinned-sha256");
-  const core = path.join(cubism, "live2dcubismcore.js");
-  const framework = path.join(cubism, "framework.js");
-  if (!existsSync(marker) || !existsSync(core) || !existsSync(framework)) {
-    return {
-      ok: false,
-      reason: "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
-    };
+  const required = [
+    ".pinned-sha256",
+    "live2dcubismcore.js",
+    "framework.js",
+    "shaders",
+    "Core-LICENSE.md",
+    "Framework-LICENSE.md",
+    "NOTICE.md",
+  ];
+  for (const entry of required) {
+    if (!existsSync(path.join(cubism, entry))) {
+      return {
+        ok: false,
+        reason:
+          "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
+      };
+    }
   }
+  const marker = path.join(cubism, ".pinned-sha256");
   const recorded = (await readFile(marker, "utf8")).trim();
   if (recorded !== PIN.sha256) {
     return { ok: false, reason: `vendor is ${recorded}, the pin says ${PIN.sha256} — refetch` };
