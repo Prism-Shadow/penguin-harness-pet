@@ -38,15 +38,17 @@
   },
   "files": [
     "dist",
+    "vendor/cubism",
     "README.md",
     "icon.svg",
     "ifaces.json"
   ],
   "scripts": {
+    "fetch:cubism": "node scripts/fetch-cubism.mjs",
     "gen:ifaces": "node ${PENGUIN_HARNESS:-../../../penguin-harness}/scripts/gen-ifaces.mjs --project tsconfig.json --out ifaces.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build": "pnpm run gen:ifaces && tsup"
+    "build": "node scripts/fetch-cubism.mjs --ensure && pnpm run gen:ifaces && tsup"
   },
   "peerDependencies": {
     "@prismshadow/penguin-core": ">=0.2.14"

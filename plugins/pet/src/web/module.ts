@@ -6,13 +6,12 @@
  * companion modules (`@penguinharness/pet-live2d-cubism`, `@penguinharness/pet-live2d-coopanion`)
  * on `PetWebModule.drivers`.
  */
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 import { Bind, Module, Provide, type ClassCtx } from "@prismshadow/penguin-core/kernel";
 import {
-  listPetFigureDrivers,
+  clearPetFigureDrivers,
   PetFigureDrivers,
   registerPetFigureDriver,
-  resolvePetFigureDriver,
   type CreatePetFigure,
   type PetFigureDriverContribution,
 } from "./contract.js";
@@ -43,16 +42,23 @@ export class PetWebModule {
   @Bind("pet.page") page: ComponentType = PetPage;
 
   setup({ contributions }: ClassCtx) {
+    const instanceDrivers = new Map<string, CreatePetFigure>();
+    clearPetFigureDrivers();
     for (const entry of contributions.drivers ?? []) {
       const data = entry.data as unknown as PetFigureDriverContribution;
       const code = entry.code as CreatePetFigure | undefined;
       if (typeof data?.driver === "string" && typeof code === "function") {
+        instanceDrivers.set(data.driver, code);
         registerPetFigureDriver(data.driver, code);
       }
     }
-    this.drivers = {
-      resolve: (driver: string) => resolvePetFigureDriver(driver),
-      list: () => listPetFigureDrivers(),
+    const drivers: PetFigureDrivers = {
+      resolve: (driver: string) => instanceDrivers.get(driver),
+      list: () => [...instanceDrivers.keys()],
+    };
+    this.drivers = drivers;
+    this.layer = function BoundPetStageLayer() {
+      return createElement(PetStageLayer, { drivers });
     };
   }
 }

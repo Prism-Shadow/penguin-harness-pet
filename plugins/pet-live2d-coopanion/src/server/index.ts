@@ -91,9 +91,9 @@ export function settingsOf(config: Record<string, unknown> | undefined): Coopani
             title: "Coopanion figure pack directory",
             titleZh: "Coopanion 形象包目录",
             description:
-              "An absolute path to the `web/` directory of the cortico-world-desktop-pet package in your Coopanion installation (a directory with figure.json, kit/ and a pack). Loaded at run time from where it is installed — this plugin carries no Coopanion code or assets.",
+              "An absolute path to the `web/` directory of the cortico-world-desktop-pet package in a trusted local Coopanion installation (a directory with figure.json, kit/ and a pack). Loaded at run time as trusted ES modules in the web app — point only at an administrator-controlled directory.",
             descriptionZh:
-              "指向你安装的 Coopanion 中 cortico-world-desktop-pet 包的 web/ 目录的绝对路径（一个含 figure.json、kit/ 与形象包的目录）。运行时从安装位置加载——本插件不携带 Coopanion 的任何代码或资源。",
+              "指向本机受信任的 Coopanion 安装中 cortico-world-desktop-pet 包的 web/ 目录的绝对路径（一个含 figure.json、kit/ 与形象包的目录）。运行时作为受信任的 ES 模块在 Web 应用中加载——仅可指向管理员控制的本地目录。",
             placeholder: "/opt/coopanion/packages/cortico-world-desktop-pet/web",
           },
         },

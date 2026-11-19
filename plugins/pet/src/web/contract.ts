@@ -120,3 +120,8 @@ export function resolvePetFigureDriver(driver: string): CreatePetFigure | undefi
 export function listPetFigureDrivers(): readonly string[] {
   return [...driverRegistry.keys()];
 }
+
+/** Clears the fallback module-level driver registry when a fresh Web App container setups. */
+export function clearPetFigureDrivers(): void {
+  driverRegistry.clear();
+}

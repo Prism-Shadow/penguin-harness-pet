@@ -31,20 +31,27 @@ declare global {
 let corePromise: Promise<void> | null = null;
 
 function loadCore(): Promise<void> {
-  corePromise ??= new Promise((resolve, reject) => {
-    if (window.Live2DCubismCore !== undefined) {
-      resolve();
-      return;
-    }
+  if (window.Live2DCubismCore !== undefined) {
+    return Promise.resolve();
+  }
+  corePromise ??= new Promise<void>((resolve, reject) => {
     const src = vendorUrl("live2dcubismcore.js");
     const script = document.createElement("script");
     script.src = src;
     script.onload = () => {
-      if (window.Live2DCubismCore === undefined)
+      if (window.Live2DCubismCore === undefined) {
+        script.remove();
+        corePromise = null;
         reject(new Error("the Cubism Core script ran but defined no Live2DCubismCore"));
-      else resolve();
+      } else {
+        resolve();
+      }
     };
-    script.onerror = () => reject(new Error(`the Cubism Core script did not load (${src})`));
+    script.onerror = () => {
+      script.remove();
+      corePromise = null;
+      reject(new Error(`the Cubism Core script did not load (${src})`));
+    };
     document.head.appendChild(script);
   });
   return corePromise;
@@ -150,9 +157,12 @@ let frameworkPromise: Promise<Framework> | null = null;
 /** Imports the compiled Framework bundle once per document, after the Core is up. */
 function loadFramework(): Promise<Framework> {
   const frameworkHref = vendorUrl("framework.js");
-  frameworkPromise ??= loadCore().then(
-    () => import(/* @vite-ignore */ frameworkHref) as Promise<Framework>,
-  );
+  frameworkPromise ??= loadCore()
+    .then(() => import(/* @vite-ignore */ frameworkHref) as Promise<Framework>)
+    .catch((err) => {
+      frameworkPromise = null;
+      throw err;
+    });
   return frameworkPromise;
 }
 
@@ -245,63 +255,68 @@ export class PetModel {
 
   /** Loads the vendor, the pack and the renderer; resolves when the first draw can go. */
   async load(): Promise<void> {
-    const framework = await loadFramework();
-    if (this.#disposed) return;
-    this.#framework = framework;
+    try {
+      const framework = await loadFramework();
+      if (this.#disposed) return;
+      this.#framework = framework;
 
-    if (!framework.CubismFramework.isStarted()) {
-      framework.CubismFramework.startUp({
-        logFunction: (message: string) => console.log("[cubism]", message),
-        loggingLevel: framework.LogLevel.LogLevel_Warning,
-      });
+      if (!framework.CubismFramework.isStarted()) {
+        framework.CubismFramework.startUp({
+          logFunction: (message: string) => console.log("[cubism]", message),
+          loggingLevel: framework.LogLevel.LogLevel_Warning,
+        });
+      }
+      if (!framework.CubismFramework.isInitialized()) framework.CubismFramework.initialize();
+
+      const { read, settings, params } = this.#options;
+      const json = encoder.encode(JSON.stringify(settings));
+      const setting = new framework.CubismModelSettingJson(
+        json.buffer.slice(json.byteOffset, json.byteOffset + json.byteLength),
+        json.byteLength,
+      );
+      this.#setting = setting;
+
+      const mocName = (settings.FileReferences as Record<string, unknown> | undefined)?.Moc;
+      if (typeof mocName !== "string" || mocName === "")
+        throw new Error("the pack's settings document names no Moc");
+      const moc = framework.CubismMoc.create(await read(mocName), true);
+      if (moc === null) throw new Error("the pack's Moc would not load (or failed its check)");
+      this.#moc = moc;
+
+      const model = moc.createModel();
+      if (model === null) throw new Error("the pack's Moc produced no model");
+      this.#model = model;
+
+      for (const [name, id] of Object.entries(params)) {
+        const handle = await this.#paramId(id);
+        const index = model.getParameterIndex(handle);
+        if (index < 0) continue;
+        this.#bindings.set(name, {
+          id: handle,
+          min: model.getParameterMinimumValue(index),
+          max: model.getParameterMaximumValue(index),
+        });
+      }
+
+      const gl = this.#gl;
+      const renderer = new framework.CubismRenderer_WebGL();
+      this.#renderer = renderer;
+      renderer.initialize(model);
+      renderer.startUp(gl);
+      renderer.loadShaders(vendorUrl("shaders/"));
+      renderer.setIsPremultipliedAlpha(true);
+
+      await this.#loadTextures(setting);
+      this.#physics = await this.#loadEffect(setting.getPhysicsFileName(), framework.CubismPhysics);
+      this.#pose = await this.#loadEffect(setting.getPoseFileName(), framework.CubismPose);
+      await this.#loadExpressions(setting, framework);
+      this.#measureContent(model);
+      this.#matrix = new framework.CubismMatrix44();
+      this.#resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    } catch (err) {
+      this.dispose();
+      throw err;
     }
-    if (!framework.CubismFramework.isInitialized()) framework.CubismFramework.initialize();
-
-    const { read, settings, params } = this.#options;
-    const json = encoder.encode(JSON.stringify(settings));
-    const setting = new framework.CubismModelSettingJson(
-      json.buffer.slice(json.byteOffset, json.byteOffset + json.byteLength),
-      json.byteLength,
-    );
-    this.#setting = setting;
-
-    const mocName = (settings.FileReferences as Record<string, unknown> | undefined)?.Moc;
-    if (typeof mocName !== "string" || mocName === "")
-      throw new Error("the pack's settings document names no Moc");
-    const moc = framework.CubismMoc.create(await read(mocName), true);
-    if (moc === null) throw new Error("the pack's Moc would not load (or failed its check)");
-    this.#moc = moc;
-
-    const model = moc.createModel();
-    if (model === null) throw new Error("the pack's Moc produced no model");
-    this.#model = model;
-
-    for (const [name, id] of Object.entries(params)) {
-      const handle = await this.#paramId(id);
-      const index = model.getParameterIndex(handle);
-      if (index < 0) continue;
-      this.#bindings.set(name, {
-        id: handle,
-        min: model.getParameterMinimumValue(index),
-        max: model.getParameterMaximumValue(index),
-      });
-    }
-
-    const gl = this.#gl;
-    const renderer = new framework.CubismRenderer_WebGL();
-    renderer.initialize(model);
-    renderer.startUp(gl);
-    renderer.loadShaders(vendorUrl("shaders/"));
-    renderer.setIsPremultipliedAlpha(true);
-    this.#renderer = renderer;
-
-    await this.#loadTextures(setting);
-    this.#physics = await this.#loadEffect(setting.getPhysicsFileName(), framework.CubismPhysics);
-    this.#pose = await this.#loadEffect(setting.getPoseFileName(), framework.CubismPose);
-    await this.#loadExpressions(setting, framework);
-    this.#measureContent(model);
-    this.#matrix = new framework.CubismMatrix44();
-    this.#resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
   }
 
   /**
@@ -470,20 +485,23 @@ export class PetModel {
       if (name === "") continue;
       const bytes = await this.#options.read(name);
       const bitmap = await createImageBitmap(new Blob([bytes]));
-      const texture = gl.createTexture();
-      if (texture === null) throw new Error("a texture would not start for the Cubism figure");
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-      bitmap.close();
-      this.#textures.push(texture);
-      renderer.bindTexture(index, texture);
+      try {
+        const texture = gl.createTexture();
+        if (texture === null) throw new Error("a texture would not start for the Cubism figure");
+        this.#textures.push(texture);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        renderer.bindTexture(index, texture);
+      } finally {
+        bitmap.close();
+      }
     }
   }
 

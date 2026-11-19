@@ -12,6 +12,7 @@ import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
   type CreatePetFigure,
+  type PetFigureDrivers,
   type PetFigureInstance,
   type PetStage,
 } from "./contract.js";
@@ -209,21 +210,34 @@ async function readTotalTokens(): Promise<number | null> {
   }
 }
 
-function resolveDriverForDoc(doc: StoredPetDoc): {
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(rec[k])}`).join(",")}}`;
+}
+
+function resolveDriverForDoc(
+  doc: StoredPetDoc,
+  drivers?: PetFigureDrivers,
+): {
   driverId: string;
   createFigure: CreatePetFigure;
   figureConfig: Record<string, unknown>;
 } | null {
+  const resolve = drivers ? (id: string) => drivers.resolve(id) : resolvePetFigureDriver;
+  const list = drivers ? () => drivers.list() : listPetFigureDrivers;
   const figureBlock = (doc.pet?.figure ?? {}) as Record<string, unknown>;
   const explicit = typeof figureBlock.driver === "string" ? figureBlock.driver : "";
   if (explicit !== "") {
-    const fn = resolvePetFigureDriver(explicit);
+    const fn = resolve(explicit);
     if (fn) return { driverId: explicit, createFigure: fn, figureConfig: figureBlock };
   }
-  const all = listPetFigureDrivers();
+  const all = list();
   if (all.length > 0) {
     const fallbackId = all[0]!;
-    const fn = resolvePetFigureDriver(fallbackId);
+    const fn = resolve(fallbackId);
     if (fn) return { driverId: fallbackId, createFigure: fn, figureConfig: figureBlock };
   }
   return null;
@@ -233,12 +247,11 @@ function resolveDriverForDoc(doc: StoredPetDoc): {
  * The persistent overlay layer mounted once in `WebAppModule.layers`: draws the pet on a stage,
  * positions her hit target and speech bubble, and mounts her right-click menu and settings dialog.
  */
-export function PetStageLayer() {
+export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers } = {}) {
   const stageRootRef = useRef<HTMLDivElement>(null);
   const hitBoxRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const figureRef = useRef<PetFigureInstance | null>(null);
-  const activeDriverKeyRef = useRef<string>("");
 
   const [doc, setDoc] = useState<StoredPetDoc>({
     pet: { fullness: 80, food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
@@ -351,17 +364,20 @@ export function PetStageLayer() {
     return () => clearInterval(id);
   }, [applyUpdate]);
 
-  // Boot or switch the figure driver once initial state has synced
+  // Boot or switch the figure driver once initial state has synced.
+  // Keyed on a stable serialization of the resolved driver + config so periodic state polls
+  // never cancel an in-flight load or restart an unchanged figure.
+  const resolvedDriver = initialLoaded ? resolveDriverForDoc(doc, drivers) : null;
+  const driverConfigKey = resolvedDriver
+    ? stableJson([resolvedDriver.driverId, resolvedDriver.figureConfig])
+    : "";
+
   useEffect(() => {
     if (!initialLoaded) return;
     const stageRoot = stageRootRef.current;
     if (!stageRoot) return;
 
-    const resolved = resolveDriverForDoc(doc);
-    const key = resolved ? JSON.stringify([resolved.driverId, resolved.figureConfig]) : "";
-    if (key === activeDriverKeyRef.current && figureRef.current !== null) return;
-
-    activeDriverKeyRef.current = key;
+    const resolved = resolveDriverForDoc(docRef.current, drivers);
     figureRef.current?.dispose?.();
     figureRef.current = null;
     (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
@@ -370,6 +386,11 @@ export function PetStageLayer() {
     if (!resolved) return;
 
     let cancelled = false;
+    const mountEl = document.createElement("div");
+    mountEl.setAttribute("data-pet-driver-mount", resolved.driverId);
+    mountEl.style.cssText = "position:absolute;inset:0;pointer-events:none;";
+    stageRoot.appendChild(mountEl);
+
     const bounds = () => {
       const W = Math.max(1, window.innerWidth || 800);
       const H = Math.max(1, window.innerHeight || 600);
@@ -378,7 +399,7 @@ export function PetStageLayer() {
     };
     const b0 = bounds();
     const stage: PetStage = {
-      root: stageRoot,
+      root: mountEl,
       bounds,
       start: { x: Math.round(b0.W * 0.82), y: b0.floorY },
       emit(kind: string) {
@@ -402,6 +423,7 @@ export function PetStageLayer() {
       .then((instance) => {
         if (cancelled) {
           instance.dispose?.();
+          mountEl.remove();
           return;
         }
         figureRef.current = instance;
@@ -410,18 +432,25 @@ export function PetStageLayer() {
       })
       .catch(() => {
         if (!cancelled) setFigureReady(false);
+        mountEl.remove();
       });
 
     return () => {
       cancelled = true;
-    };
-  }, [initialLoaded, doc.pet?.figure, say]);
-
-  // Dispose figure on unmount
-  useEffect(() => {
-    return () => {
       figureRef.current?.dispose?.();
       figureRef.current = null;
+      (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
+      mountEl.remove();
+    };
+  }, [initialLoaded, driverConfigKey, drivers, say]);
+
+  // Clear pending bubble timer on unmount
+  useEffect(() => {
+    return () => {
+      if (bubbleTimerRef.current !== null) {
+        clearTimeout(bubbleTimerRef.current);
+        bubbleTimerRef.current = null;
+      }
     };
   }, []);
 

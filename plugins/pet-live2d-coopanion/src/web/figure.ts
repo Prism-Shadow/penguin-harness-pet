@@ -122,21 +122,26 @@ export async function createFigure(
   root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
   stage.root.appendChild(root);
 
-  const body = (await create(new URL(join(pack, ""), base).href, {
-    kit,
-    model,
-    asset: (p: string) => new URL(join(pack, p), base).href,
-    ground: "free",
-    host: {
-      root,
-      bounds: stage.bounds,
-      emit: stage.emit,
-      sound: () => {},
-      start: stage.start,
-    },
-  })) as PackBody;
+  try {
+    const body = (await create(new URL(join(pack, ""), base).href, {
+      kit,
+      model,
+      asset: (p: string) => new URL(join(pack, p), base).href,
+      ground: "free",
+      host: {
+        root,
+        bounds: stage.bounds,
+        emit: stage.emit,
+        sound: () => {},
+        start: stage.start,
+      },
+    })) as PackBody;
 
-  return new CoopanionFigure(body, root);
+    return new CoopanionFigure(body, root);
+  } catch (err) {
+    root.remove();
+    throw err;
+  }
 }
 
 /** `a/b` with exactly one slash, however the parts were written. */

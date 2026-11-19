@@ -174,7 +174,7 @@ export async function createFigure(stage: PetStage, config: PetFigureConfig): Pr
     await pet.load();
     return pet;
   } catch (err) {
-    canvas.remove();
+    pet.dispose();
     throw err;
   }
 }
@@ -208,28 +208,33 @@ export class CubismPet {
 
   /** Loads the SDK, the pack and the renderer; the promise `createFigure` waits on. */
   async load() {
-    const gl =
-      this.#canvas.getContext("webgl2", {
-        alpha: true,
-        premultipliedAlpha: true,
-        antialias: true,
-      }) ??
-      this.#canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
-    if (!gl) throw new Error("WebGL would not start for the Cubism figure");
+    try {
+      const gl =
+        this.#canvas.getContext("webgl2", {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+        }) ??
+        this.#canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
+      if (!gl) throw new Error("WebGL would not start for the Cubism figure");
 
-    const settings = (await (await readPack("pet.model3.json")).json()) as {
-      FileReferences?: Record<string, unknown>;
-    };
-    const refs = settings.FileReferences ?? {};
-    if (!refs.Moc) throw new Error("the pack's pet.model3.json names no Moc");
+      const settings = (await (await readPack("pet.model3.json")).json()) as {
+        FileReferences?: Record<string, unknown>;
+      };
+      const refs = settings.FileReferences ?? {};
+      if (!refs.Moc) throw new Error("the pack's pet.model3.json names no Moc");
 
-    this.#model = new PetModel(gl, {
-      read: (path: string) => readPack(path).then((r) => r.arrayBuffer()),
-      settings,
-      params: PARAMS as Record<string, string>,
-    });
-    await this.#model.load();
-    this.#resize();
+      this.#model = new PetModel(gl, {
+        read: (path: string) => readPack(path).then((r) => r.arrayBuffer()),
+        settings,
+        params: PARAMS as Record<string, string>,
+      });
+      await this.#model.load();
+      this.#resize();
+    } catch (err) {
+      this.dispose();
+      throw err;
+    }
   }
 
   /* ---------- the contract ---------- */
@@ -238,13 +243,14 @@ export class CubismPet {
     if (this.#disposed || !this.#model) return;
     if (this.#walk !== null) {
       const speed = (this.#walk.run ? 220 : 130) * dt;
-      const dx = this.#walk.to - this.#walk.from;
-      const next = this.#x + Math.sign(dx) * Math.min(Math.abs(dx), speed);
-      this.#x = next;
-      this.#facing = (Math.sign(dx) || this.#facing) as 1 | -1;
-      if (next === this.#walk.to) {
+      const rem = this.#walk.to - this.#x;
+      if (Math.abs(rem) <= speed) {
+        this.#x = this.#walk.to;
         this.#walk = null;
         this.#motion.walkPhase = null;
+      } else {
+        this.#x += Math.sign(rem) * speed;
+        this.#facing = (Math.sign(rem) || this.#facing) as 1 | -1;
       }
     }
     const b = this.#stage.bounds();

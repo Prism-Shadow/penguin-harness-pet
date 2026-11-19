@@ -7,8 +7,8 @@ installs from the **Plugins** page.
 | Plugin                                                                 | What it does                                                                                                                                                                        |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@penguinharness/pet`](plugins/pet)                                   | The pet host: `penguin pet` CLI commands, a Web UI Module (`PetWebModule`) that mounts the companion stage layer and `/pet` page, and its state kept in the server's shared store.  |
-| [`@penguinharness/pet-live2d-cubism`](plugins/pet-live2d-cubism)       | A figure driver (`PetLive2dCubism` + `PetCubismWebModule`) that renders Live2D Cubism models. The Cubism SDK is fetched by a script at build time; models are supplied by the user. |
-| [`@penguinharness/pet-live2d-coopanion`](plugins/pet-live2d-coopanion) | A figure driver (`PetLive2dCoopanion` + `PetCoopanionWebModule`) that loads Coopanion figure packs from a local installation directory at run time.                                 |
+| [`@penguinharness/pet-live2d-cubism`](plugins/pet-live2d-cubism)       | A figure driver (`PetLive2dCubism` + `PetCubismWebModule`) that renders Live2D Cubism models. The Cubism SDK is fetched and compiled into `vendor/cubism/` at build time; models are supplied by the user. |
+| [`@penguinharness/pet-live2d-coopanion`](plugins/pet-live2d-coopanion) | A figure driver (`PetLive2dCoopanion` + `PetCoopanionWebModule`) that loads trusted Coopanion figure packs (ES modules and assets) from an administrator-controlled local installation directory at run time. |
 
 ## How it works
 

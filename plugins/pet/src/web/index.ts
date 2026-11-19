@@ -1,5 +1,6 @@
 export {
   PetFigureDrivers,
+  clearPetFigureDrivers,
   listPetFigureDrivers,
   registerPetFigureDriver,
   resolvePetFigureDriver,
