@@ -2,7 +2,7 @@
  * The web module of @penguinharness/pet-live2d-coopanion: registers the Coopanion figure
  * driver on `PetWebModule.drivers`.
  */
-import { Bind, Module } from "@prismshadow/penguin-core/plugin";
+import { Bind, Module } from "@prismshadow/penguin-core/kernel";
 import { createFigure } from "./figure.js";
 
 export { createFigure, CoopanionFigure } from "./figure.js";

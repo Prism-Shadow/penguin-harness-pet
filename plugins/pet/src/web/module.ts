@@ -7,7 +7,7 @@
  * on `PetWebModule.drivers`.
  */
 import type { ComponentType } from "react";
-import { Bind, Module, Provide, type ClassCtx } from "@prismshadow/penguin-core/plugin";
+import { Bind, Module, Provide, type ClassCtx } from "@prismshadow/penguin-core/kernel";
 import {
   listPetFigureDrivers,
   PetFigureDrivers,

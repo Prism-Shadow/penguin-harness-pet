@@ -2,7 +2,7 @@
  * The web module of @penguinharness/pet-live2d-cubism: registers the official Cubism
  * figure driver on `PetWebModule.drivers`.
  */
-import { Bind, Module } from "@prismshadow/penguin-core/plugin";
+import { Bind, Module } from "@prismshadow/penguin-core/kernel";
 import { createFigure, CubismPet } from "./figure.js";
 import { PetModel } from "./pet-model.js";
 

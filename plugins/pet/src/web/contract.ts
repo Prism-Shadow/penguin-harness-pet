@@ -3,7 +3,7 @@
  * `@penguinharness/pet-live2d-coopanion`, or another driver registered on `PetWebModule.drivers`)
  * implements, and what `PetWebModule` calls.
  */
-import { Interface, type Slot } from "@prismshadow/penguin-core/plugin";
+import { Interface, type Slot } from "@prismshadow/penguin-core/kernel";
 
 /** The stage `PetWebModule` hands `createFigure`: the DOM root, bounds, and callbacks. */
 export interface PetStage {
