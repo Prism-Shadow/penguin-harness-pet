@@ -101,8 +101,7 @@ async function checkPinned() {
     if (!existsSync(path.join(cubism, entry))) {
       return {
         ok: false,
-        reason:
-          "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
+        reason: "vendor/cubism is absent or incomplete — run `node scripts/fetch-cubism.mjs` first",
       };
     }
   }
