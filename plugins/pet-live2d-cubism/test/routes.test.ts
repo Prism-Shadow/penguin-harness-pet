@@ -158,3 +158,9 @@ describe("PetCubismWebModule", () => {
     expect(bind.get("driver")).toBe("pet-live2d-cubism.driver");
   });
 });
+
+describe("settingsOf flat group values", () => {
+  it("reads modelDir directly from PluginConfig.get(group)", () => {
+    expect(settingsOf({ modelDir: "/srv/assets" })).toEqual({ modelDir: "/srv/assets" });
+  });
+});

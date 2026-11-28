@@ -50,10 +50,11 @@ export interface CubismSettings {
 
 /** Reads the group's stored values onto the declared defaults. */
 export function settingsOf(config: Record<string, unknown> | undefined): CubismSettings {
-  const stored = config?.[CUBISM_GROUP];
+  const nested = config?.[CUBISM_GROUP];
+  const source = typeof nested === "object" && nested !== null ? nested : config;
   const dir =
-    typeof stored === "object" && stored !== null
-      ? (stored as Record<string, unknown>).modelDir
+    typeof source === "object" && source !== null
+      ? (source as Record<string, unknown>).modelDir
       : undefined;
   return { modelDir: typeof dir === "string" ? dir : "" };
 }

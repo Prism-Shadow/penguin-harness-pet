@@ -166,6 +166,7 @@ export async function createFigure(stage: PetStage, config: PetFigureConfig): Pr
   const figure = (config.figure ?? {}) as Record<string, unknown>;
   const canvas = document.createElement("canvas");
   canvas.className = "pet-figure-cubism";
+  canvas.setAttribute("data-pet-cubism-framing", figure.framing === "full" ? "full" : "bust");
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
   stage.root.appendChild(canvas);
 
@@ -274,13 +275,14 @@ export class CubismPet {
 
   layout() {
     const b = this.#stage.bounds();
-    const scale = this.#scaleOf(b);
+    const visibleH = this.#scaleOf(b);
     const groundY = this.#groundY(b);
     const cx = this.#x;
-    const headY = groundY - scale * 1.55;
+    const isBust = this.#framing() === "bust";
+    const headY = groundY - visibleH * (isBust ? 0.98 : 1.05);
     return {
-      hit: [{ x: cx, y: groundY - scale * 0.9, r: scale * 0.85 }],
-      bubble: { x: cx, y: Math.max(0, headY) },
+      hit: [{ x: cx, y: groundY - visibleH * 0.5, r: visibleH * 0.42 }],
+      bubble: { x: cx, y: Math.max(24, headY) },
     };
   }
 
@@ -349,8 +351,19 @@ export class CubismPet {
 
   /* ---------- internals ---------- */
 
-  #groundY(b: { floorY: number }) {
-    return b.floorY;
+  #framing(): "bust" | "full" {
+    return this.#figure.framing === "full" ? "full" : "bust";
+  }
+
+  #cropRatio(): number {
+    if (this.#framing() === "full") return 1;
+    const custom = Number(this.#figure.cropRatio);
+    return Number.isFinite(custom) && custom >= 0.25 && custom <= 1 ? custom : 0.46;
+  }
+
+  #groundY(b: { H: number; floorY: number }) {
+    // Bust portrait anchors flush to the bottom edge of the viewport so the waist cutoff looks natural.
+    return this.#framing() === "bust" ? b.H : b.floorY;
   }
 
   #resize() {
@@ -360,18 +373,22 @@ export class CubismPet {
     this.#model?.resize(this.#canvas.width, this.#canvas.height);
   }
 
-  #scaleOf(b: { S: number }) {
+  #scaleOf(b: { H: number; S: number }) {
+    if (this.#framing() === "bust") {
+      return Math.round(Math.min(320, Math.max(230, b.H * 0.38)));
+    }
     const unitPx = b.S <= 8 ? b.S * 48 : b.S;
-    return unitPx * 2.2;
+    return unitPx * 3.6;
   }
 
-  #draw(b: { floorY: number; S: number }) {
+  #draw(b: { H: number; floorY: number; S: number }) {
     const scale = this.#scaleOf(b) * devicePixelRatio;
     const groundY = this.#groundY(b) * devicePixelRatio;
     this.#model?.draw(this.#canvas.getContext("webgl2") ?? this.#canvas.getContext("webgl"), {
       x: this.#x * devicePixelRatio,
       groundY,
       scale,
+      cropRatio: this.#cropRatio(),
     });
   }
 }

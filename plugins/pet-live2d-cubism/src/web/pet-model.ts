@@ -312,10 +312,14 @@ export class PetModel {
       renderer.loadShaders(vendorUrl("shaders/"));
       renderer.setIsPremultipliedAlpha(true);
 
-      await this.#loadTextures(setting);
-      this.#physics = await this.#loadEffect(setting.getPhysicsFileName(), framework.CubismPhysics);
-      this.#pose = await this.#loadEffect(setting.getPoseFileName(), framework.CubismPose);
-      await this.#loadExpressions(setting, framework);
+      const [, physics, pose] = await Promise.all([
+        this.#loadTextures(setting),
+        this.#loadEffect(setting.getPhysicsFileName(), framework.CubismPhysics),
+        this.#loadEffect(setting.getPoseFileName(), framework.CubismPose),
+        this.#loadExpressions(setting, framework),
+      ]);
+      this.#physics = physics;
+      this.#pose = pose;
       this.#measureContent(model);
       this.#matrix = new framework.CubismMatrix44();
       this.#resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -372,7 +376,7 @@ export class PetModel {
   /** Draws the model standing on `at.groundY`, centred on `at.x`, mirrored when facing left. */
   draw(
     gl: WebGLRenderingContext | WebGL2RenderingContext | null,
-    at: { x: number; groundY: number; scale: number },
+    at: { x: number; groundY: number; scale: number; cropRatio?: number },
   ): void {
     const context = gl ?? this.#gl;
     const model = this.#model;
@@ -394,12 +398,15 @@ export class PetModel {
     context.enable(context.BLEND);
     context.clear(context.COLOR_BUFFER_BIT);
 
-    const k = at.scale / Math.max(1e-3, this.#contentHeight);
+    const crop = Math.min(1, Math.max(0.25, at.cropRatio ?? 1));
+    const visibleHeight = Math.max(1e-3, this.#contentHeight * crop);
+    const cutBottom = this.#contentBottom + this.#contentHeight * (1 - crop);
+    const k = at.scale / visibleHeight;
     const cx = this.#contentRight - this.#contentWidth / 2;
     const sx = (this.#facing * 2 * k) / W;
     const sy = (2 * k) / H;
     const tx = (2 * at.x - W) / W - (sx * cx) / this.#facing;
-    const ty = (H - 2 * at.groundY) / H - this.#contentBottom * sy;
+    const ty = (H - 2 * at.groundY) / H - cutBottom * sy;
     matrix.setMatrix(new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1]));
     renderer.setMvpMatrix(matrix);
     renderer.drawModel();
@@ -487,12 +494,23 @@ export class PetModel {
     const gl = this.#gl;
     const renderer = this.#renderer!;
     const count = setting.getTextureCount();
+    const jobs: Array<Promise<{ index: number; bitmap: ImageBitmap } | null>> = [];
     for (let index = 0; index < count; index++) {
       const name = setting.getTextureFileName(index);
       if (name === "") continue;
-      const bytes = await this.#options.read(name);
-      const bitmap = await createImageBitmap(new Blob([bytes]));
+      jobs.push(
+        this.#options
+          .read(name)
+          .then((bytes) => createImageBitmap(new Blob([bytes])))
+          .then((bitmap) => ({ index, bitmap })),
+      );
+    }
+    const decoded = await Promise.all(jobs);
+    for (const item of decoded) {
+      if (!item) continue;
+      const { index, bitmap } = item;
       try {
+        if (this.#disposed) continue;
         const texture = gl.createTexture();
         if (texture === null) throw new Error("a texture would not start for the Cubism figure");
         this.#textures.push(texture);
@@ -523,15 +541,21 @@ export class PetModel {
 
   async #loadExpressions(setting: CubismSetting, framework: Framework): Promise<void> {
     const count = setting.getExpressionCount();
-    const entries: Array<{ name: string; motion: object }> = [];
+    const jobs: Array<Promise<{ name: string; motion: object } | null>> = [];
     for (let index = 0; index < count; index++) {
       const name = setting.getExpressionName(index);
       const file = setting.getExpressionFileName(index);
       if (name === "" || file === "") continue;
-      const bytes = await this.#options.read(file);
-      const motion = framework.CubismExpressionMotion.create(bytes, bytes.byteLength);
-      if (motion !== null) entries.push({ name, motion });
+      jobs.push(
+        this.#options.read(file).then((bytes) => {
+          const motion = framework.CubismExpressionMotion.create(bytes, bytes.byteLength);
+          return motion !== null ? { name, motion } : null;
+        }),
+      );
     }
+    const entries = (await Promise.all(jobs)).filter(
+      (e): e is { name: string; motion: object } => e !== null,
+    );
     if (entries.length > 0)
       this.#expressions.attach(new framework.CubismExpressionMotionManager(), entries);
   }
