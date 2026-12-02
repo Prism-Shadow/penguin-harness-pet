@@ -1,19 +1,23 @@
 /**
  * HTTP routes for `@penguinharness/pet` model catalog, on-demand upstream model download,
- * and local model folder inspection.
+ * local model folder inspection, and local-only character thumbnail preview.
  *
  * Mounted at `/api/plugins/@penguinharness/pet/models`:
  *   - GET  `/`             — list built-in downloadable models with local install status
+ *   - GET  `/preview`      — serve a character's local `figure.json`-declared thumbnail (never remote)
  *   - POST `/inspect`      — inspect a user-supplied local folder for Coopanion packs or Cubism `.model3.json`
  *   - POST `/:id/download` — download & extract a built-in model from its official upstream source
  */
 import { Hono } from "hono";
+import { readFile } from "node:fs/promises";
 import {
   BUILTIN_MODEL_RECIPES,
   defaultModelsRoot,
   downloadBuiltinModel,
   inspectLocalModelDir,
   listModelCatalog,
+  localDirForRecipe,
+  resolveCoopanionLocalThumb,
   type DownloadDeps,
   type PetEngineId,
 } from "./model-catalog.js";
@@ -28,6 +32,34 @@ export function petModelRoutes(deps: DownloadDeps = {}): Hono {
       modelsRoot,
       models: listModelCatalog(modelsRoot),
     });
+  });
+
+  app.get("/preview", async (c) => {
+    const modelId = c.req.query("model")?.trim() ?? "";
+    const dir = c.req.query("dir")?.trim() ?? "";
+    const pack = c.req.query("pack")?.trim() ?? "";
+
+    let resolved: { file: string; contentType: string } | null = null;
+    if (modelId) {
+      const recipe = BUILTIN_MODEL_RECIPES.find((r) => r.id === modelId);
+      if (recipe && recipe.engineId === "coopanion") {
+        resolved = await resolveCoopanionLocalThumb(
+          localDirForRecipe(rootOf(), recipe),
+          recipe.pack ?? "",
+        );
+      }
+    } else if (dir) {
+      resolved = await resolveCoopanionLocalThumb(dir, pack);
+    }
+
+    if (!resolved) {
+      return c.json({ error: "not_found" }, 404);
+    }
+
+    const bytes = await readFile(resolved.file);
+    c.header("content-type", resolved.contentType);
+    c.header("cache-control", "no-cache");
+    return c.body(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   });
 
   app.post("/inspect", async (c) => {

@@ -8,13 +8,14 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import {
   copyFile,
   lstat,
   mkdir,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -43,6 +44,7 @@ export interface PetModelRecipe {
   sourceKey: "coopanion-tarball" | "cubism-sdk-zip";
   sourceLabel: string;
   sourceUrl: string;
+  previewPageUrl: string;
   downloadUrl: string;
   sha256?: string;
   licenseNote: string;
@@ -60,8 +62,10 @@ export interface PetModelStatus {
   pack?: string;
   sourceLabel: string;
   sourceUrl: string;
+  previewPageUrl: string;
   licenseNote: string;
   installed: boolean;
+  hasLocalThumb: boolean;
   localDir: string;
 }
 
@@ -71,6 +75,7 @@ export interface DiscoveredCharacter {
   nameZh: string;
   description: string;
   descriptionZh: string;
+  hasLocalThumb: boolean;
 }
 
 export interface ModelDirInspection {
@@ -88,12 +93,14 @@ export interface ModelDirInspection {
 const COOPANION_TAG = "v0.2.27";
 const COOPANION_TARBALL_URL = `https://github.com/Pal-AI-Lab/Coopanion/archive/refs/tags/${COOPANION_TAG}.tar.gz`;
 const COOPANION_SOURCE_URL = "https://github.com/Pal-AI-Lab/Coopanion";
+const COOPANION_WEB_TREE_URL = `https://github.com/Pal-AI-Lab/Coopanion/tree/${COOPANION_TAG}/packages/cortico-world-desktop-pet/web`;
 const COOPANION_LICENSE =
   "Downloaded locally from Pal-AI-Lab/Coopanion (AGPL-3.0 code; character art by original creators). Not bundled with Penguin.";
 
 const CUBISM_SDK_URL = "https://cubism.live2d.com/sdk-web/bin/CubismSdkForWeb-5-r.5.zip";
 const CUBISM_SDK_SHA256 = "67064a7fb1812cf502f5c4a03bfe12cc638c75a621bb4acf06bb28763df06ba0";
 const CUBISM_SOURCE_URL = "https://www.live2d.com/en/sdk/download/web/";
+const CUBISM_SAMPLE_PREVIEW_URL = "https://www.live2d.com/en/learn/sample/";
 const CUBISM_LICENSE =
   "Downloaded locally from the official Live2D Cubism SDK for Web (Live2D Free Material License). Not bundled with Penguin.";
 
@@ -111,6 +118,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "coopanion-tarball",
     sourceLabel: `Pal-AI-Lab/Coopanion (${COOPANION_TAG})`,
     sourceUrl: COOPANION_SOURCE_URL,
+    previewPageUrl: `${COOPANION_WEB_TREE_URL}/whale`,
     downloadUrl: COOPANION_TARBALL_URL,
     licenseNote: COOPANION_LICENSE,
   },
@@ -127,6 +135,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "coopanion-tarball",
     sourceLabel: `Pal-AI-Lab/Coopanion (${COOPANION_TAG})`,
     sourceUrl: COOPANION_SOURCE_URL,
+    previewPageUrl: `${COOPANION_WEB_TREE_URL}/little-gemini`,
     downloadUrl: COOPANION_TARBALL_URL,
     licenseNote: COOPANION_LICENSE,
   },
@@ -143,6 +152,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "coopanion-tarball",
     sourceLabel: `Pal-AI-Lab/Coopanion (${COOPANION_TAG})`,
     sourceUrl: COOPANION_SOURCE_URL,
+    previewPageUrl: `${COOPANION_WEB_TREE_URL}/coo`,
     downloadUrl: COOPANION_TARBALL_URL,
     licenseNote: COOPANION_LICENSE,
   },
@@ -159,6 +169,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "cubism-sdk-zip",
     sourceLabel: "Live2D Cubism SDK 5-r.5",
     sourceUrl: CUBISM_SOURCE_URL,
+    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
     downloadUrl: CUBISM_SDK_URL,
     sha256: CUBISM_SDK_SHA256,
     licenseNote: CUBISM_LICENSE,
@@ -176,6 +187,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "cubism-sdk-zip",
     sourceLabel: "Live2D Cubism SDK 5-r.5",
     sourceUrl: CUBISM_SOURCE_URL,
+    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
     downloadUrl: CUBISM_SDK_URL,
     sha256: CUBISM_SDK_SHA256,
     licenseNote: CUBISM_LICENSE,
@@ -193,6 +205,7 @@ export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
     sourceKey: "cubism-sdk-zip",
     sourceLabel: "Live2D Cubism SDK 5-r.5",
     sourceUrl: CUBISM_SOURCE_URL,
+    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
     downloadUrl: CUBISM_SDK_URL,
     sha256: CUBISM_SDK_SHA256,
     licenseNote: CUBISM_LICENSE,
@@ -226,23 +239,95 @@ export function isRecipeInstalled(modelsRoot: string, recipe: PetModelRecipe): b
   return existsSync(path.join(dir, "pet.model3.json"));
 }
 
+const PREVIEW_IMAGE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+};
+
+function isSafeRelativeThumb(rel: string): boolean {
+  if (!rel || rel.startsWith("/") || rel.includes("\\")) return false;
+  const segs = rel.split("/");
+  if (!segs.every((s) => s !== "" && s !== "." && s !== "..")) return false;
+  return path.extname(rel).toLowerCase() in PREVIEW_IMAGE_TYPES;
+}
+
+/**
+ * Resolves a Coopanion pack's declared `thumb` image inside `packDir` safely (no traversal,
+ * no symlink escape, image extensions only). Returns null if no declared thumbnail exists.
+ */
+export async function resolveCoopanionLocalThumb(
+  baseDir: string,
+  pack: string,
+): Promise<{ file: string; contentType: string } | null> {
+  if (!baseDir.trim()) return null;
+  if (pack && (pack.includes("/") || pack.includes("\\") || pack === "." || pack === "..")) {
+    return null;
+  }
+  let coopDir = path.resolve(baseDir);
+  const nestedWeb = path.join(coopDir, "web");
+  if (!existsSync(path.join(coopDir, "kit")) && existsSync(path.join(nestedWeb, "kit"))) {
+    coopDir = nestedWeb;
+  }
+  const packDir = pack ? path.join(coopDir, pack) : coopDir;
+  const manifestPath = path.join(packDir, "figure.json");
+  if (!existsSync(manifestPath)) return null;
+
+  try {
+    const parsed = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    if (typeof parsed.entry !== "string" || typeof parsed.export !== "string") return null;
+    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
+    if (!isSafeRelativeThumb(relThumb)) return null;
+    const rootReal = await realpath(packDir);
+    const thumbReal = await realpath(path.join(packDir, relThumb));
+    if (!thumbReal.startsWith(rootReal + path.sep)) return null;
+    if (!(await stat(thumbReal)).isFile()) return null;
+    const contentType = PREVIEW_IMAGE_TYPES[path.extname(thumbReal).toLowerCase()];
+    if (!contentType) return null;
+    return { file: thumbReal, contentType };
+  } catch {
+    return null;
+  }
+}
+
+function recipeHasLocalThumbSync(modelsRoot: string, recipe: PetModelRecipe): boolean {
+  if (recipe.engineId !== "coopanion") return false;
+  const dir = localDirForRecipe(modelsRoot, recipe);
+  const packDir = recipe.pack ? path.join(dir, recipe.pack) : dir;
+  const manifestPath = path.join(packDir, "figure.json");
+  if (!existsSync(manifestPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
+    return isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
+  } catch {
+    return false;
+  }
+}
+
 export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetModelStatus[] {
-  return BUILTIN_MODEL_RECIPES.map((recipe) => ({
-    id: recipe.id,
-    name: recipe.name,
-    nameZh: recipe.nameZh,
-    description: recipe.description,
-    descriptionZh: recipe.descriptionZh,
-    engine: recipe.engine,
-    engineId: recipe.engineId,
-    driver: recipe.driver,
-    ...(recipe.pack ? { pack: recipe.pack } : {}),
-    sourceLabel: recipe.sourceLabel,
-    sourceUrl: recipe.sourceUrl,
-    licenseNote: recipe.licenseNote,
-    installed: isRecipeInstalled(modelsRoot, recipe),
-    localDir: localDirForRecipe(modelsRoot, recipe),
-  }));
+  return BUILTIN_MODEL_RECIPES.map((recipe) => {
+    const installed = isRecipeInstalled(modelsRoot, recipe);
+    return {
+      id: recipe.id,
+      name: recipe.name,
+      nameZh: recipe.nameZh,
+      description: recipe.description,
+      descriptionZh: recipe.descriptionZh,
+      engine: recipe.engine,
+      engineId: recipe.engineId,
+      driver: recipe.driver,
+      ...(recipe.pack ? { pack: recipe.pack } : {}),
+      sourceLabel: recipe.sourceLabel,
+      sourceUrl: recipe.sourceUrl,
+      previewPageUrl: recipe.previewPageUrl,
+      licenseNote: recipe.licenseNote,
+      installed,
+      hasLocalThumb: installed && recipeHasLocalThumbSync(modelsRoot, recipe),
+      localDir: localDirForRecipe(modelsRoot, recipe),
+    };
+  });
 }
 
 function localizedText(field: unknown, lang: "en" | "zh", fallback: string): string {
@@ -266,12 +351,17 @@ async function readCoopanionManifest(
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (typeof parsed.entry !== "string" || typeof parsed.export !== "string") return null;
     const id = typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : fallbackId;
+    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
+    const packDir = path.dirname(manifestFile);
+    const hasLocalThumb =
+      isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
     return {
       id,
       name: localizedText(parsed.name, "en", id),
       nameZh: localizedText(parsed.name, "zh", id),
       description: localizedText(parsed.about, "en", ""),
       descriptionZh: localizedText(parsed.about, "zh", ""),
+      hasLocalThumb,
     };
   } catch {
     return null;

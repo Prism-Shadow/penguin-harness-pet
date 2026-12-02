@@ -49,9 +49,9 @@ const TALK_VALUES = {
 
 const AGENT_SETUP_PROMPT =
   "Please help me set up a desktop pet model for @penguinharness/pet. " +
-  "List available built-in models from GET /api/plugins/@penguinharness/pet/models " +
-  "(or help me point to my own Coopanion / Live2D Cubism 5 folder), download or configure the model, " +
-  "enable the matching driver plugin, and update my pet figure state.";
+  "Check available built-in models via GET /api/plugins/@penguinharness/pet/models " +
+  "(or configure my own Coopanion / Live2D Cubism 5 folder), enable the matching driver plugin, " +
+  "and update my pet figure state.";
 
 const form = document.getElementById("setup-form");
 const nameInput = document.getElementById("pet-name");
@@ -62,13 +62,28 @@ const saveBtn = document.getElementById("save-btn");
 const errorEl = document.getElementById("error");
 const modelNoticeEl = document.getElementById("model-notice");
 const refreshModelsBtn = document.getElementById("refresh-models-btn");
-const builtinModelGrid = document.getElementById("builtin-model-grid");
+const modelSelect = document.getElementById("model-select");
 const doneBanner = document.getElementById("done-banner");
 const doneHeading = document.getElementById("done-heading");
 const doneStats = document.getElementById("done-stats");
 const doneSummary = document.getElementById("done-summary");
 
+const previewImg = document.getElementById("preview-img");
+const previewPlaceholder = document.getElementById("preview-placeholder");
+const placeholderEngine = document.getElementById("placeholder-engine");
+const placeholderCaption = document.getElementById("placeholder-caption");
+
+const builtinDetailPanel = document.getElementById("builtin-detail-panel");
+const builtinNameEl = document.getElementById("builtin-name");
+const builtinEngineBadge = document.getElementById("builtin-engine-badge");
+const builtinStatusPill = document.getElementById("builtin-status-pill");
+const builtinDescEl = document.getElementById("builtin-desc");
+const builtinSourceMeta = document.getElementById("builtin-source-meta");
+const builtinDownloadBtn = document.getElementById("builtin-download-btn");
+const builtinPreviewLink = document.getElementById("builtin-preview-link");
+
 const customPanel = document.getElementById("custom-model-panel");
+const customEngineBadge = document.getElementById("custom-engine-badge");
 const customEngineSelect = document.getElementById("custom-engine");
 const customDirLabel = document.getElementById("custom-dir-label");
 const customDirInput = document.getElementById("custom-dir");
@@ -138,6 +153,12 @@ function findBuiltinModel(id) {
   return catalogModels.find((m) => m.id === id) ?? null;
 }
 
+function applyEngineBadge(el, engineId, label) {
+  el.textContent = label;
+  el.className = `engine-badge engine-badge-${engineId || "neutral"}`;
+  el.setAttribute("data-engine-badge", engineId || "neutral");
+}
+
 function selectionSummaryText() {
   if (selectedChoice === "blank") {
     return "No model yet (Agent can configure later)";
@@ -154,38 +175,172 @@ function selectionSummaryText() {
   return "Select a model";
 }
 
-function updatePreview() {
+function updatePreviewLine() {
   const name = nameInput.value.trim() || "Pingu";
   previewLine.textContent = `${name} · ${selectionSummaryText()}`;
 }
 
-function setSelectedChoice(choice) {
-  selectedChoice = choice;
-
-  for (const card of builtinModelGrid.querySelectorAll("[data-model-card]")) {
-    const id = card.getAttribute("data-model-card");
-    const active = id === choice;
-    card.setAttribute("data-selected", active ? "true" : "false");
-    const radio = card.querySelector('input[type="radio"]');
-    if (radio) radio.checked = active;
+function setPreviewImage(url, altText, fallbackEngineId, fallbackEngineLabel, fallbackCaption) {
+  if (url) {
+    previewImg.alt = altText;
+    previewImg.onerror = () => {
+      previewImg.hidden = true;
+      previewPlaceholder.hidden = false;
+      applyEngineBadge(placeholderEngine, fallbackEngineId, fallbackEngineLabel);
+      placeholderCaption.textContent = fallbackCaption;
+    };
+    previewImg.onload = () => {
+      previewImg.hidden = false;
+      previewPlaceholder.hidden = true;
+    };
+    if (previewImg.getAttribute("src") !== url) {
+      previewImg.setAttribute("src", url);
+    } else if (previewImg.complete && previewImg.naturalWidth > 0) {
+      previewImg.hidden = false;
+      previewPlaceholder.hidden = true;
+    }
+    return;
   }
 
-  for (const mode of ["custom", "blank"]) {
-    const card = document.querySelector(`[data-mode-card="${mode}"]`);
-    const radio = document.querySelector(`[data-mode-radio="${mode}"]`);
-    const active = choice === mode;
-    if (card) card.setAttribute("data-selected", active ? "true" : "false");
-    if (radio) radio.checked = active;
+  previewImg.removeAttribute("src");
+  previewImg.hidden = true;
+  previewPlaceholder.hidden = false;
+  applyEngineBadge(placeholderEngine, fallbackEngineId, fallbackEngineLabel);
+  placeholderCaption.textContent = fallbackCaption;
+}
+
+function renderPreviewBox() {
+  if (selectedChoice === "blank") {
+    setPreviewImage(
+      null,
+      "",
+      "neutral",
+      "Optional",
+      "No model attached yet. Ask your Agent anytime.",
+    );
+    return;
   }
 
-  customPanel.hidden = choice !== "custom";
-  blankPanel.hidden = choice !== "blank";
-  updatePreview();
+  if (selectedChoice === "custom") {
+    const eng = ENGINES[customState.engine];
+    if (customState.engine === "coopanion" && customState.valid && customState.dir) {
+      const activePack = customPackInput.value.trim() || customState.pack;
+      const charInfo = customState.characters.find((c) => c.id === activePack);
+      if (charInfo?.hasLocalThumb) {
+        const qs = new URLSearchParams({ dir: customState.dir, pack: activePack });
+        setPreviewImage(
+          `${PET_MODELS_URL}/preview?${qs.toString()}`,
+          charInfo.name || activePack,
+          "coopanion",
+          eng.label,
+          "Local Coopanion character ready.",
+        );
+        return;
+      }
+      setPreviewImage(
+        null,
+        "",
+        "coopanion",
+        eng.label,
+        "Character ready locally — save to view live on stage.",
+      );
+      return;
+    }
+
+    if (customState.engine === "cubism" && customState.valid) {
+      setPreviewImage(
+        null,
+        "",
+        "cubism",
+        eng.label,
+        "Live2D model ready locally — save to view live on stage.",
+      );
+      return;
+    }
+
+    setPreviewImage(
+      null,
+      "",
+      customState.engine,
+      eng.label,
+      "Load a local folder to inspect and preview.",
+    );
+    return;
+  }
+
+  const model = findBuiltinModel(selectedChoice);
+  if (!model) {
+    setPreviewImage(null, "", "neutral", "Pet", "Choose a character model above.");
+    return;
+  }
+
+  if (model.installed && model.hasLocalThumb) {
+    const qs = new URLSearchParams({ model: model.id });
+    setPreviewImage(
+      `${PET_MODELS_URL}/preview?${qs.toString()}`,
+      model.name,
+      model.engineId,
+      model.engine,
+      `${model.name} is ready locally.`,
+    );
+    return;
+  }
+
+  if (model.installed) {
+    setPreviewImage(
+      null,
+      "",
+      model.engineId,
+      model.engine,
+      `${model.name} is ready locally — complete setup to view live.`,
+    );
+    return;
+  }
+
+  setPreviewImage(
+    null,
+    "",
+    model.engineId,
+    model.engine,
+    "Not downloaded yet. Preview loads locally after download, or open the official page.",
+  );
+}
+
+function renderBuiltinDetails() {
+  const model = findBuiltinModel(selectedChoice);
+  if (!model) return;
+
+  const isDownloading = downloadingIds.has(model.id);
+  builtinNameEl.textContent = model.name;
+  applyEngineBadge(builtinEngineBadge, model.engineId, model.engine);
+  builtinDescEl.textContent = model.description;
+  builtinSourceMeta.textContent = `Source: ${model.sourceLabel} · ${model.licenseNote}`;
+  builtinPreviewLink.href = model.previewPageUrl || model.sourceUrl;
+
+  if (isDownloading) {
+    builtinStatusPill.textContent = "Downloading…";
+    builtinStatusPill.setAttribute("data-state", "downloading");
+    builtinDownloadBtn.hidden = false;
+    builtinDownloadBtn.disabled = true;
+    builtinDownloadBtn.textContent = "Downloading…";
+  } else if (model.installed) {
+    builtinStatusPill.textContent = "Ready";
+    builtinStatusPill.setAttribute("data-state", "ready");
+    builtinDownloadBtn.hidden = true;
+    builtinDownloadBtn.disabled = false;
+  } else {
+    builtinStatusPill.textContent = "Not downloaded";
+    builtinStatusPill.setAttribute("data-state", "not-installed");
+    builtinDownloadBtn.hidden = false;
+    builtinDownloadBtn.disabled = false;
+    builtinDownloadBtn.textContent = "Download model";
+  }
 }
 
 function renderCustomPanel() {
   const eng = ENGINES[customState.engine];
   customEngineSelect.value = customState.engine;
+  applyEngineBadge(customEngineBadge, customState.engine, eng.label);
   customDirLabel.textContent = eng.dirLabel;
   customDirInput.placeholder = eng.dirPlaceholder;
   if (document.activeElement !== customDirInput) {
@@ -225,12 +380,14 @@ function renderCustomPanel() {
       btn.setAttribute("data-character-option", ch.id);
       const active = (customPackInput.value.trim() || customState.pack) === ch.id;
       btn.setAttribute("data-active", active ? "true" : "false");
-      btn.textContent = ch.name && ch.name !== ch.id ? `${ch.name} (${ch.id || "root"})` : ch.id || "default";
+      btn.textContent =
+        ch.name && ch.name !== ch.id ? `${ch.name} (${ch.id || "root"})` : ch.id || "default";
       btn.addEventListener("click", () => {
         customState.pack = ch.id;
         customPackInput.value = ch.id;
         renderCustomPanel();
-        updatePreview();
+        renderPreviewBox();
+        updatePreviewLine();
       });
       customCharList.appendChild(btn);
     }
@@ -240,101 +397,55 @@ function renderCustomPanel() {
   }
 }
 
-function renderCatalog() {
-  builtinModelGrid.textContent = "";
-  if (catalogModels.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "wb-muted";
-    empty.textContent = "No built-in model recipes available.";
-    builtinModelGrid.appendChild(empty);
-    return;
-  }
+function renderDropdownOptions() {
+  modelSelect.textContent = "";
 
+  const builtinGroup = document.createElement("optgroup");
+  builtinGroup.label = "Built-in models (download on demand)";
   for (const model of catalogModels) {
-    const article = document.createElement("article");
-    article.className = "model-card";
-    article.setAttribute("data-model-card", model.id);
-    article.setAttribute("data-model-engine", model.engineId);
-    article.setAttribute("data-selected", selectedChoice === model.id ? "true" : "false");
-    article.title = model.licenseNote;
-
-    const top = document.createElement("div");
-    top.className = "card-top";
-
-    const label = document.createElement("label");
-    label.className = "choice-label";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "petModelChoice";
-    radio.value = model.id;
-    radio.checked = selectedChoice === model.id;
-    radio.setAttribute("data-model-radio", model.id);
-    radio.addEventListener("change", () => setSelectedChoice(model.id));
-
-    const title = document.createElement("span");
-    title.className = "card-title";
-    title.textContent = model.name;
-
-    label.append(radio, title);
-
-    const badge = document.createElement("span");
-    badge.className = `engine-badge engine-badge-${model.engineId}`;
-    badge.setAttribute("data-engine-badge", model.engineId);
-    badge.textContent = model.engine;
-
-    top.append(label, badge);
-
-    const desc = document.createElement("p");
-    desc.className = "wb-muted card-desc";
-    desc.textContent = model.description;
-
-    const footer = document.createElement("div");
-    footer.className = "card-footer";
-
-    const isDownloading = downloadingIds.has(model.id);
-    const statusPill = document.createElement("span");
-    statusPill.className = "status-pill";
-    statusPill.setAttribute("data-model-status", model.id);
-    if (isDownloading) {
-      statusPill.textContent = "Downloading…";
-      statusPill.setAttribute("data-state", "downloading");
-    } else if (model.installed) {
-      statusPill.textContent = "Ready";
-      statusPill.setAttribute("data-state", "ready");
-    } else {
-      statusPill.textContent = "Not downloaded";
-      statusPill.setAttribute("data-state", "not-installed");
-    }
-
-    const actionBtn = document.createElement("button");
-    actionBtn.type = "button";
-    actionBtn.className = "wb-secondary mini-btn";
-    actionBtn.setAttribute("data-download-model", model.id);
-    actionBtn.disabled = isDownloading;
-    actionBtn.textContent = isDownloading
-      ? "Downloading…"
+    const opt = document.createElement("option");
+    opt.value = model.id;
+    const statusSuffix = downloadingIds.has(model.id)
+      ? " · Downloading…"
       : model.installed
-        ? "Select"
-        : "Download";
-    actionBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      if (model.installed) {
-        setSelectedChoice(model.id);
-      } else {
-        void downloadAndSelectModel(model.id);
-      }
-    });
-
-    footer.append(statusPill, actionBtn);
-    article.append(top, desc, footer);
-
-    article.addEventListener("click", (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest("button,input,label")) return;
-      setSelectedChoice(model.id);
-    });
-
-    builtinModelGrid.appendChild(article);
+        ? " · Ready"
+        : "";
+    opt.textContent = `${model.name} [${model.engine}]${statusSuffix}`;
+    builtinGroup.appendChild(opt);
   }
+  modelSelect.appendChild(builtinGroup);
+
+  const otherGroup = document.createElement("optgroup");
+  otherGroup.label = "Other options";
+
+  const customOpt = document.createElement("option");
+  customOpt.value = "custom";
+  customOpt.textContent = "Use my own model (local folder)";
+  otherGroup.appendChild(customOpt);
+
+  const blankOpt = document.createElement("option");
+  blankOpt.value = "blank";
+  blankOpt.textContent = "Leave blank / Ask Agent to configure";
+  otherGroup.appendChild(blankOpt);
+
+  modelSelect.appendChild(otherGroup);
+  modelSelect.value = selectedChoice;
+}
+
+function setSelectedChoice(choice) {
+  selectedChoice = choice;
+  if (modelSelect.querySelector(`option[value="${CSS.escape(choice)}"]`)) {
+    modelSelect.value = choice;
+  }
+
+  builtinDetailPanel.hidden = choice === "custom" || choice === "blank";
+  customPanel.hidden = choice !== "custom";
+  blankPanel.hidden = choice !== "blank";
+
+  if (!builtinDetailPanel.hidden) renderBuiltinDetails();
+  if (!customPanel.hidden) renderCustomPanel();
+  renderPreviewBox();
+  updatePreviewLine();
 }
 
 async function resolveProjectId() {
@@ -402,13 +513,13 @@ async function saveEngineDir(engineId, dir) {
   engineStatus[engineId].dir = dir;
 }
 
-async function downloadAndSelectModel(modelId) {
+async function downloadSelectedModel(modelId) {
   clearError();
   const model = findBuiltinModel(modelId);
   if (!model) return;
   downloadingIds.add(modelId);
-  setSelectedChoice(modelId);
-  renderCatalog();
+  renderDropdownOptions();
+  renderBuiltinDetails();
   showNotice(`Downloading ${model.name} from ${model.sourceLabel}…`);
   try {
     const res = await fetch(`${PET_MODELS_URL}/${encodeURIComponent(modelId)}/download`, {
@@ -431,7 +542,8 @@ async function downloadAndSelectModel(modelId) {
     showNotice("");
   } finally {
     downloadingIds.delete(modelId);
-    renderCatalog();
+    renderDropdownOptions();
+    setSelectedChoice(selectedChoice);
   }
 }
 
@@ -447,6 +559,7 @@ async function inspectCustomFolder(saveOnValid) {
     customState.characters = [];
     customState.message = "Please enter an absolute folder path.";
     renderCustomPanel();
+    renderPreviewBox();
     return false;
   }
 
@@ -474,7 +587,12 @@ async function inspectCustomFolder(saveOnValid) {
         customState.characters.length > 0 &&
         !customState.characters.some((c) => c.id === currentPack)
       ) {
-        customState.pack = customState.characters[0].id;
+        // Prefer a character with a local thumbnail (e.g. whale) if present.
+        const preferred =
+          customState.characters.find((c) => c.id === "whale") ??
+          customState.characters.find((c) => c.hasLocalThumb) ??
+          customState.characters[0];
+        customState.pack = preferred.id;
         customPackInput.value = customState.pack;
       }
     } else {
@@ -487,12 +605,14 @@ async function inspectCustomFolder(saveOnValid) {
       await saveEngineDir(engineId, customState.dir);
     }
     renderCustomPanel();
-    updatePreview();
+    renderPreviewBox();
+    updatePreviewLine();
     return customState.valid;
   } catch (err) {
     customState.valid = false;
     customState.message = err instanceof Error ? err.message : String(err);
     renderCustomPanel();
+    renderPreviewBox();
     return false;
   } finally {
     customLoadBtn.disabled = false;
@@ -539,6 +659,8 @@ async function refreshAll(pickInitialChoice = false) {
       engineStatus[engineId] = { installed, dir };
     }
 
+    renderDropdownOptions();
+
     if (pickInitialChoice) {
       const fig = loadedPet?.figure ?? {};
       const savedDriver = typeof fig.driver === "string" ? fig.driver : "";
@@ -564,8 +686,6 @@ async function refreshAll(pickInitialChoice = false) {
           setSelectedChoice(matchingInstalled ? matchingInstalled.id : "custom");
         }
       } else {
-        // Default on first open: prefer an already-downloaded built-in model, else an
-        // already-configured custom folder, else the first built-in model card.
         const readyBuiltin = catalogModels.find((m) => m.installed);
         if (readyBuiltin) {
           setSelectedChoice(readyBuiltin.id);
@@ -585,11 +705,9 @@ async function refreshAll(pickInitialChoice = false) {
           setSelectedChoice("blank");
         }
       }
+    } else {
+      setSelectedChoice(selectedChoice);
     }
-
-    renderCatalog();
-    renderCustomPanel();
-    updatePreview();
   } catch (err) {
     showError(`Could not load model catalog: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -655,17 +773,16 @@ async function loadInitialState() {
   }
 }
 
-for (const mode of ["custom", "blank"]) {
-  const card = document.querySelector(`[data-mode-card="${mode}"]`);
-  const radio = document.querySelector(`[data-mode-radio="${mode}"]`);
-  if (radio) radio.addEventListener("change", () => setSelectedChoice(mode));
-  if (card) {
-    card.addEventListener("click", (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest("input,label,button")) return;
-      setSelectedChoice(mode);
-    });
+modelSelect.addEventListener("change", () => {
+  clearError();
+  setSelectedChoice(modelSelect.value);
+});
+
+builtinDownloadBtn.addEventListener("click", () => {
+  if (selectedChoice !== "custom" && selectedChoice !== "blank") {
+    void downloadSelectedModel(selectedChoice);
   }
-}
+});
 
 customEngineSelect.addEventListener("change", () => {
   const nextEngine = customEngineSelect.value === "cubism" ? "cubism" : "coopanion";
@@ -675,13 +792,15 @@ customEngineSelect.addEventListener("change", () => {
   customState.valid = false;
   customState.message = "";
   renderCustomPanel();
-  updatePreview();
+  renderPreviewBox();
+  updatePreviewLine();
 });
 
 customLoadBtn.addEventListener("click", () => void inspectCustomFolder(true));
 customPackInput.addEventListener("input", () => {
   customState.pack = customPackInput.value.trim();
-  updatePreview();
+  renderPreviewBox();
+  updatePreviewLine();
 });
 
 copyAgentPromptBtn.addEventListener("click", async () => {
@@ -699,7 +818,7 @@ copyAgentPromptBtn.addEventListener("click", async () => {
 });
 
 refreshModelsBtn.addEventListener("click", () => void refreshAll(false));
-nameInput.addEventListener("input", updatePreview);
+nameInput.addEventListener("input", updatePreviewLine);
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -739,7 +858,7 @@ form.addEventListener("submit", async (event) => {
         return;
       }
       if (!model.installed) {
-        await downloadAndSelectModel(model.id);
+        await downloadSelectedModel(model.id);
         const refreshed = findBuiltinModel(model.id);
         if (!refreshed?.installed) {
           return;

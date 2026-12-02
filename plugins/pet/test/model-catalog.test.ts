@@ -197,4 +197,59 @@ describe("pet model catalog & inspector", () => {
     expect(fakeHash).not.toBe(haru.sha256);
     expect(await readFile(path.join(dlBody.localDir, "kit", "body.js"), "utf8")).toBe("export {};");
   });
+
+  it("serves only figure.json-declared local image thumbnails via GET /preview", async () => {
+    const root = await makeTempDir("pet-preview-");
+    const webDir = path.join(root, "coopanion", "web");
+    await mkdir(path.join(webDir, "kit"), { recursive: true });
+    await mkdir(path.join(webDir, "whale", "thumbs"), { recursive: true });
+    await mkdir(path.join(webDir, "evil"), { recursive: true });
+    await writeFile(path.join(webDir, "kit", "body.js"), "export {};");
+    await writeFile(path.join(webDir, "secret.png"), "SECRET");
+    await writeFile(path.join(webDir, "whale", "thumbs", "deepseek.png"), "PNGDATA");
+    await writeFile(
+      path.join(webDir, "whale", "figure.json"),
+      JSON.stringify({
+        api: 2,
+        entry: "figure.js",
+        export: "createWhaleBody",
+        thumb: "thumbs/deepseek.png",
+      }),
+    );
+    await writeFile(
+      path.join(webDir, "evil", "figure.json"),
+      JSON.stringify({
+        api: 2,
+        entry: "figure.js",
+        export: "x",
+        thumb: "../secret.png",
+      }),
+    );
+
+    const app = petModelRoutes({ modelsRoot: root });
+    // Built-in model local thumbnail
+    const okBuiltin = await app.request("/preview?model=coopanion-whale");
+    expect(okBuiltin.status).toBe(200);
+    expect(okBuiltin.headers.get("content-type")).toBe("image/png");
+    expect(await okBuiltin.text()).toBe("PNGDATA");
+
+    // Local custom directory thumbnail
+    const okCustom = await app.request(
+      `/preview?dir=${encodeURIComponent(webDir)}&pack=whale`,
+    );
+    expect(okCustom.status).toBe(200);
+    expect(await okCustom.text()).toBe("PNGDATA");
+
+    // Traversal in figure.json thumb is rejected
+    const badThumb = await app.request(
+      `/preview?dir=${encodeURIComponent(webDir)}&pack=evil`,
+    );
+    expect(badThumb.status).toBe(404);
+
+    // Traversal in pack query param is rejected
+    const badPack = await app.request(
+      `/preview?dir=${encodeURIComponent(webDir)}&pack=..`,
+    );
+    expect(badPack.status).toBe(404);
+  });
 });
