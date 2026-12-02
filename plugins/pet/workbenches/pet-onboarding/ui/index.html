@@ -12,7 +12,7 @@
     <main class="page" data-pet-onboarding>
       <header class="hero">
         <div class="avatar-preview" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="5.5" cy="9.5" r="1.75" />
             <circle cx="9.7" cy="6" r="1.85" />
             <circle cx="14.3" cy="6" r="1.85" />
@@ -20,12 +20,7 @@
             <path d="M12 11c-2.5 0-4.9 2.2-5.1 4.8-.15 1.8 1.25 3.2 3 3.2.85 0 1.45-.35 2.1-.35s1.25.35 2.1.35c1.75 0 3.15-1.4 3-3.2-.2-2.6-2.6-4.8-5.1-4.8Z" />
           </svg>
         </div>
-        <div class="hero-copy">
-          <h1 data-testid="pet-onboarding-title">Set up your Pet</h1>
-          <p class="wb-muted" id="subtitle">
-            Pick a character model to download, load your own local model, or let your Agent configure one later.
-          </p>
-        </div>
+        <h1 data-testid="pet-onboarding-title">Set up your Pet</h1>
       </header>
 
       <p id="error" class="error" role="alert" hidden></p>
@@ -35,18 +30,17 @@
           <h2 id="done-heading">Your pet is ready!</h2>
           <span class="wb-badge" id="done-stats">80/100 · 3 food</span>
         </div>
-        <p class="wb-muted" id="done-summary"></p>
       </section>
 
       <section class="card" data-pet-models-section>
         <div class="section-header">
-          <label for="model-select" class="section-title">Character model</label>
+          <label for="model-select" class="section-title">Model</label>
           <button type="button" id="refresh-models-btn" class="link-btn">Refresh</button>
         </div>
 
         <div class="selector-row">
-          <select id="model-select" data-model-select aria-label="Character model">
-            <option value="blank">Loading model catalog…</option>
+          <select id="model-select" data-model-select aria-label="Model">
+            <option value="blank">Loading…</option>
           </select>
         </div>
 
@@ -54,10 +48,10 @@
 
         <div class="preview-layout">
           <div class="preview-frame" data-preview-box>
-            <img id="preview-img" class="preview-img" alt="Character preview" data-preview-img hidden />
+            <img id="preview-img" class="preview-img" alt="Preview" data-preview-img hidden />
             <div id="preview-placeholder" class="preview-placeholder" data-preview-placeholder>
-              <div class="placeholder-icon" id="placeholder-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <div class="placeholder-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="5.5" cy="9.5" r="1.75" />
                   <circle cx="9.7" cy="6" r="1.85" />
                   <circle cx="14.3" cy="6" r="1.85" />
@@ -66,12 +60,12 @@
                 </svg>
               </div>
               <span class="engine-badge engine-badge-neutral" id="placeholder-engine">Pet</span>
-              <span class="placeholder-caption" id="placeholder-caption">Download to preview locally</span>
+              <span class="placeholder-caption" id="placeholder-caption">No preview</span>
             </div>
           </div>
 
           <div class="preview-details">
-            <!-- Built-in downloadable model details -->
+            <!-- Built-in downloadable model -->
             <div id="builtin-detail-panel" class="detail-panel" data-builtin-detail-panel>
               <div class="detail-header">
                 <div class="detail-title-group">
@@ -86,7 +80,7 @@
 
               <div class="detail-actions">
                 <button type="button" class="wb-secondary" id="builtin-download-btn" data-download-model>
-                  Download model
+                  Download
                 </button>
                 <a
                   id="builtin-preview-link"
@@ -96,17 +90,17 @@
                   rel="noopener noreferrer"
                   data-official-preview-link
                 >
-                  View official preview &#8599;
+                  Official preview &#8599;
                 </a>
               </div>
             </div>
 
-            <!-- Use my own local model -->
+            <!-- Local model -->
             <div id="custom-model-panel" class="detail-panel" data-custom-model-panel hidden>
               <div class="detail-header">
                 <div class="detail-title-group">
-                  <h3>Use my own model</h3>
                   <span class="engine-badge engine-badge-coopanion" id="custom-engine-badge" data-custom-engine-badge>Coopanion</span>
+                  <span id="custom-inspect-msg" class="inspect-msg" hidden></span>
                 </div>
                 <span class="status-pill" id="custom-status-pill" data-state="not-installed">Set folder</span>
               </div>
@@ -120,22 +114,20 @@
                   </select>
                 </div>
                 <div class="field">
-                  <label for="custom-dir" id="custom-dir-label">Coopanion web/ folder</label>
+                  <label for="custom-dir" id="custom-dir-label">Folder</label>
                   <div class="inline-row">
                     <input
                       id="custom-dir"
                       type="text"
-                      placeholder="Absolute path to your model folder"
+                      placeholder="/path/to/model"
                       data-custom-dir
                     />
                     <button type="button" class="wb-secondary" id="custom-load-btn" data-custom-load>
-                      Load folder
+                      Load
                     </button>
                   </div>
                 </div>
               </div>
-
-              <p id="custom-inspect-msg" class="wb-muted inspect-msg" hidden></p>
 
               <div id="custom-character-section" class="character-section" data-custom-character-section hidden>
                 <div class="character-header">
@@ -145,7 +137,7 @@
                 <input
                   id="custom-pack-input"
                   type="text"
-                  placeholder="Character folder name (e.g. whale, little-gemini, coo)"
+                  placeholder="whale"
                   data-custom-pack
                 />
               </div>
@@ -154,20 +146,14 @@
             <!-- Leave blank / Ask Agent -->
             <div id="blank-agent-panel" class="detail-panel" data-blank-agent-panel hidden>
               <div class="detail-header">
-                <div class="detail-title-group">
-                  <h3>Leave blank / Ask Agent</h3>
-                  <span class="engine-badge engine-badge-neutral">Optional</span>
-                </div>
-                <span class="status-pill" data-state="ready">No model required</span>
+                <span class="engine-badge engine-badge-neutral">No model</span>
+                <span class="status-pill" data-state="ready">Optional</span>
               </div>
-              <p class="wb-muted detail-desc">
-                Complete setup now with no model attached. You can pick one here anytime, or copy this prompt for your Agent to configure a model for you.
-              </p>
               <div class="agent-prompt-box">
                 <pre id="agent-prompt-text" data-agent-prompt></pre>
                 <div class="agent-prompt-actions">
                   <button type="button" class="wb-secondary" id="copy-agent-prompt-btn" data-copy-agent-prompt>
-                    Copy prompt for Agent
+                    Copy prompt
                   </button>
                   <span class="wb-muted" id="copy-feedback" role="status"></span>
                 </div>
@@ -214,7 +200,7 @@
 
         <div class="actions">
           <button id="save-btn" type="submit" class="wb-primary">Complete setup</button>
-          <span class="wb-muted" id="preview-line">Pingu · DeepSeek Chan (Coopanion)</span>
+          <span class="wb-muted" id="preview-line">Pingu · DeepSeek Chan</span>
         </div>
       </form>
     </main>

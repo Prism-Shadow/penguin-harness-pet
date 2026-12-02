@@ -197,13 +197,8 @@ p {
 }
 
 .detail-meta {
-  font-size: 0.76rem;
-  line-height: 1.4;
+  font-size: 0.78rem;
   color: var(--wb-muted, #64748b);
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--wb-bg, rgba(148, 163, 184, 0.08));
-  border: 1px solid var(--wb-border);
 }
 
 .detail-actions {
