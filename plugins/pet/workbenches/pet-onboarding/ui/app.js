@@ -32,12 +32,7 @@ const DRIVER_TO_ENGINE = {
   "@penguinharness/pet-live2d-cubism": "cubism",
 };
 
-const AREA_LABELS = {
-  page: "Whole page",
-  lower: "Lower half",
-  dock: "Bottom edge",
-  spot: "Stay in place",
-};
+const VALID_AREAS = new Set(["page", "lower", "dock", "spot"]);
 
 const TALK_VALUES = {
   quiet: "off",
@@ -54,7 +49,6 @@ const form = document.getElementById("setup-form");
 const nameInput = document.getElementById("pet-name");
 const areaSelect = document.getElementById("pet-area");
 const talkSelect = document.getElementById("pet-talk");
-const previewLine = document.getElementById("preview-line");
 const saveBtn = document.getElementById("save-btn");
 const errorEl = document.getElementById("error");
 const modelNoticeEl = document.getElementById("model-notice");
@@ -78,7 +72,6 @@ const builtinDownloadBtn = document.getElementById("builtin-download-btn");
 const builtinPreviewLink = document.getElementById("builtin-preview-link");
 
 const customPanel = document.getElementById("custom-model-panel");
-const customEngineBadge = document.getElementById("custom-engine-badge");
 const customEngineSelect = document.getElementById("custom-engine");
 const customDirLabel = document.getElementById("custom-dir-label");
 const customDirInput = document.getElementById("custom-dir");
@@ -149,25 +142,8 @@ function findBuiltinModel(id) {
 
 function applyEngineBadge(el, engineId, label) {
   el.textContent = label;
-  el.className = `engine-badge engine-badge-${engineId || "neutral"}`;
-  el.setAttribute("data-engine-badge", engineId || "neutral");
-}
-
-function selectionSummaryText() {
-  if (selectedChoice === "blank") return "No model";
-  if (selectedChoice === "custom") {
-    const eng = ENGINES[customState.engine];
-    const pack = customState.engine === "coopanion" ? customPackInput.value.trim() : "";
-    return pack ? `${pack} · ${eng.label}` : eng.label;
-  }
-  const model = findBuiltinModel(selectedChoice);
-  return model ? `${model.name} · ${model.engine}` : "";
-}
-
-function updatePreviewLine() {
-  const name = nameInput.value.trim() || "Pingu";
-  const summary = selectionSummaryText();
-  previewLine.textContent = summary ? `${name} · ${summary}` : name;
+  el.className = `engine-badge engine-badge-${engineId}`;
+  el.setAttribute("data-engine-badge", engineId);
 }
 
 function setPreviewImage(url, altText, fallbackCaption) {
@@ -286,7 +262,6 @@ function renderBuiltinDetails() {
 function renderCustomPanel() {
   const eng = ENGINES[customState.engine];
   customEngineSelect.value = customState.engine;
-  applyEngineBadge(customEngineBadge, customState.engine, eng.label);
   customDirLabel.textContent = eng.dirLabel;
   customDirInput.placeholder = eng.dirPlaceholder;
   if (document.activeElement !== customDirInput) {
@@ -333,7 +308,6 @@ function renderCustomPanel() {
         customPackInput.value = ch.id;
         renderCustomPanel();
         renderPreviewBox();
-        updatePreviewLine();
       });
       customCharList.appendChild(btn);
     }
@@ -391,7 +365,6 @@ function setSelectedChoice(choice) {
   if (!builtinDetailPanel.hidden) renderBuiltinDetails();
   if (!customPanel.hidden) renderCustomPanel();
   renderPreviewBox();
-  updatePreviewLine();
 }
 
 async function resolveProjectId() {
@@ -551,7 +524,6 @@ async function inspectCustomFolder(saveOnValid) {
     }
     renderCustomPanel();
     renderPreviewBox();
-    updatePreviewLine();
     return customState.valid;
   } catch (err) {
     customState.valid = false;
@@ -677,7 +649,7 @@ async function loadInitialState() {
       const pet = data?.state?.pet ?? {};
       loadedPet = pet;
       nameInput.value = typeof pet.name === "string" && pet.name.trim() ? pet.name.trim() : "Pingu";
-      if (typeof pet.area === "string" && AREA_LABELS[pet.area]) {
+      if (typeof pet.area === "string" && VALID_AREAS.has(pet.area)) {
         areaSelect.value = pet.area;
       }
       if (typeof pet.talk === "string") {
@@ -718,14 +690,12 @@ customEngineSelect.addEventListener("change", () => {
   customState.message = "";
   renderCustomPanel();
   renderPreviewBox();
-  updatePreviewLine();
 });
 
 customLoadBtn.addEventListener("click", () => void inspectCustomFolder(true));
 customPackInput.addEventListener("input", () => {
   customState.pack = customPackInput.value.trim();
   renderPreviewBox();
-  updatePreviewLine();
 });
 
 copyAgentPromptBtn.addEventListener("click", async () => {
@@ -743,7 +713,6 @@ copyAgentPromptBtn.addEventListener("click", async () => {
 });
 
 refreshModelsBtn.addEventListener("click", () => void refreshAll(false));
-nameInput.addEventListener("input", updatePreviewLine);
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

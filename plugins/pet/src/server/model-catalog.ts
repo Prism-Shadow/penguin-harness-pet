@@ -1,9 +1,8 @@
 /**
  * Built-in downloadable model recipes and local model directory inspection for `@penguinharness/pet`.
  *
- * No third-party model assets or AGPL code are bundled with this package. Each built-in entry is a
- * pure metadata + official upstream download recipe fetched on demand onto the user's own machine
- * into a local user-owned models directory (`~/.penguin/pet-models` by default, or
+ * No third-party model assets or AGPL code are bundled with this package. Built-in entries are
+ * official upstream download recipes fetched on demand into `~/.penguin/pet-models` (or
  * `PENGUIN_PET_MODELS_DIR`).
  */
 import { execFile } from "node:child_process";
@@ -29,16 +28,22 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 export type PetEngineId = "coopanion" | "cubism";
+export type PetDriverId =
+  | "@penguinharness/pet-live2d-coopanion"
+  | "@penguinharness/pet-live2d-cubism";
+
+const DRIVER_BY_ENGINE: Record<PetEngineId, PetDriverId> = {
+  coopanion: "@penguinharness/pet-live2d-coopanion",
+  cubism: "@penguinharness/pet-live2d-cubism",
+};
 
 export interface PetModelRecipe {
   id: string;
   name: string;
-  nameZh: string;
   description: string;
-  descriptionZh: string;
   engine: "Coopanion" | "Live2D Cubism 5";
   engineId: PetEngineId;
-  driver: "@penguinharness/pet-live2d-coopanion" | "@penguinharness/pet-live2d-cubism";
+  driver: PetDriverId;
   pack?: string;
   sampleDir?: string;
   sourceKey: "coopanion-tarball" | "cubism-sdk-zip";
@@ -53,12 +58,10 @@ export interface PetModelRecipe {
 export interface PetModelStatus {
   id: string;
   name: string;
-  nameZh: string;
   description: string;
-  descriptionZh: string;
   engine: "Coopanion" | "Live2D Cubism 5";
   engineId: PetEngineId;
-  driver: "@penguinharness/pet-live2d-coopanion" | "@penguinharness/pet-live2d-cubism";
+  driver: PetDriverId;
   pack?: string;
   sourceLabel: string;
   sourceUrl: string;
@@ -72,16 +75,14 @@ export interface PetModelStatus {
 export interface DiscoveredCharacter {
   id: string;
   name: string;
-  nameZh: string;
   description: string;
-  descriptionZh: string;
   hasLocalThumb: boolean;
 }
 
 export interface ModelDirInspection {
   valid: boolean;
   engine: PetEngineId;
-  driver: "@penguinharness/pet-live2d-coopanion" | "@penguinharness/pet-live2d-cubism";
+  driver: PetDriverId;
   dir: string;
   characters?: DiscoveredCharacter[];
   entryFile?: string;
@@ -102,126 +103,62 @@ const CUBISM_SOURCE_URL = "https://www.live2d.com/en/sdk/download/web/";
 const CUBISM_SAMPLE_PREVIEW_URL = "https://www.live2d.com/en/learn/sample/";
 const CUBISM_LICENSE = "Live2D Free Material License";
 
+function coopanionRecipe(id: string, name: string, description: string, pack: string): PetModelRecipe {
+  return {
+    id,
+    name,
+    description,
+    engine: "Coopanion",
+    engineId: "coopanion",
+    driver: DRIVER_BY_ENGINE.coopanion,
+    pack,
+    sourceKey: "coopanion-tarball",
+    sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
+    sourceUrl: COOPANION_SOURCE_URL,
+    previewPageUrl: `${COOPANION_WEB_TREE_URL}/${pack}`,
+    downloadUrl: COOPANION_TARBALL_URL,
+    licenseNote: COOPANION_LICENSE,
+  };
+}
+
+function cubismRecipe(id: string, name: string, sampleDir: string): PetModelRecipe {
+  return {
+    id,
+    name,
+    description: "Live2D official sample",
+    engine: "Live2D Cubism 5",
+    engineId: "cubism",
+    driver: DRIVER_BY_ENGINE.cubism,
+    sampleDir,
+    sourceKey: "cubism-sdk-zip",
+    sourceLabel: "Live2D SDK 5-r.5",
+    sourceUrl: CUBISM_SOURCE_URL,
+    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
+    downloadUrl: CUBISM_SDK_URL,
+    sha256: CUBISM_SDK_SHA256,
+    licenseNote: CUBISM_LICENSE,
+  };
+}
+
 export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
-  {
-    id: "coopanion-whale",
-    name: "DeepSeek Chan",
-    nameZh: "DeepSeek 大肥鱼",
-    description: "Chibi whale girl",
-    descriptionZh: "Q 版鲸鱼娘",
-    engine: "Coopanion",
-    engineId: "coopanion",
-    driver: "@penguinharness/pet-live2d-coopanion",
-    pack: "whale",
-    sourceKey: "coopanion-tarball",
-    sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
-    sourceUrl: COOPANION_SOURCE_URL,
-    previewPageUrl: `${COOPANION_WEB_TREE_URL}/whale`,
-    downloadUrl: COOPANION_TARBALL_URL,
-    licenseNote: COOPANION_LICENSE,
-  },
-  {
-    id: "coopanion-little-gemini",
-    name: "Little Gemini",
-    nameZh: "小哈基米",
-    description: "Chibi cat girl",
-    descriptionZh: "Q 版猫娘",
-    engine: "Coopanion",
-    engineId: "coopanion",
-    driver: "@penguinharness/pet-live2d-coopanion",
-    pack: "little-gemini",
-    sourceKey: "coopanion-tarball",
-    sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
-    sourceUrl: COOPANION_SOURCE_URL,
-    previewPageUrl: `${COOPANION_WEB_TREE_URL}/little-gemini`,
-    downloadUrl: COOPANION_TARBALL_URL,
-    licenseNote: COOPANION_LICENSE,
-  },
-  {
-    id: "coopanion-coo",
-    name: "Coo",
-    nameZh: "Coo",
-    description: "Minimalist C-shaped pet",
-    descriptionZh: "简约 C 形小桌宠",
-    engine: "Coopanion",
-    engineId: "coopanion",
-    driver: "@penguinharness/pet-live2d-coopanion",
-    pack: "coo",
-    sourceKey: "coopanion-tarball",
-    sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
-    sourceUrl: COOPANION_SOURCE_URL,
-    previewPageUrl: `${COOPANION_WEB_TREE_URL}/coo`,
-    downloadUrl: COOPANION_TARBALL_URL,
-    licenseNote: COOPANION_LICENSE,
-  },
-  {
-    id: "cubism-haru",
-    name: "Haru",
-    nameZh: "Haru",
-    description: "Live2D official sample",
-    descriptionZh: "Live2D 官方示例",
-    engine: "Live2D Cubism 5",
-    engineId: "cubism",
-    driver: "@penguinharness/pet-live2d-cubism",
-    sampleDir: "Haru",
-    sourceKey: "cubism-sdk-zip",
-    sourceLabel: "Live2D SDK 5-r.5",
-    sourceUrl: CUBISM_SOURCE_URL,
-    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
-    downloadUrl: CUBISM_SDK_URL,
-    sha256: CUBISM_SDK_SHA256,
-    licenseNote: CUBISM_LICENSE,
-  },
-  {
-    id: "cubism-hiyori",
-    name: "Hiyori",
-    nameZh: "Hiyori",
-    description: "Live2D official sample",
-    descriptionZh: "Live2D 官方示例",
-    engine: "Live2D Cubism 5",
-    engineId: "cubism",
-    driver: "@penguinharness/pet-live2d-cubism",
-    sampleDir: "Hiyori",
-    sourceKey: "cubism-sdk-zip",
-    sourceLabel: "Live2D SDK 5-r.5",
-    sourceUrl: CUBISM_SOURCE_URL,
-    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
-    downloadUrl: CUBISM_SDK_URL,
-    sha256: CUBISM_SDK_SHA256,
-    licenseNote: CUBISM_LICENSE,
-  },
-  {
-    id: "cubism-mao",
-    name: "Mao",
-    nameZh: "Mao",
-    description: "Live2D official sample",
-    descriptionZh: "Live2D 官方示例",
-    engine: "Live2D Cubism 5",
-    engineId: "cubism",
-    driver: "@penguinharness/pet-live2d-cubism",
-    sampleDir: "Mao",
-    sourceKey: "cubism-sdk-zip",
-    sourceLabel: "Live2D SDK 5-r.5",
-    sourceUrl: CUBISM_SOURCE_URL,
-    previewPageUrl: CUBISM_SAMPLE_PREVIEW_URL,
-    downloadUrl: CUBISM_SDK_URL,
-    sha256: CUBISM_SDK_SHA256,
-    licenseNote: CUBISM_LICENSE,
-  },
+  coopanionRecipe("coopanion-whale", "DeepSeek Chan", "Chibi whale girl", "whale"),
+  coopanionRecipe("coopanion-little-gemini", "Little Gemini", "Chibi cat girl", "little-gemini"),
+  coopanionRecipe("coopanion-coo", "Coo", "Minimalist C-shaped pet", "coo"),
+  cubismRecipe("cubism-haru", "Haru", "Haru"),
+  cubismRecipe("cubism-hiyori", "Hiyori", "Hiyori"),
+  cubismRecipe("cubism-mao", "Mao", "Mao"),
 ];
 
 export function defaultModelsRoot(): string {
   const fromEnv = process.env.PENGUIN_PET_MODELS_DIR?.trim();
-  if (fromEnv) return path.resolve(fromEnv);
-  return path.join(os.homedir(), ".penguin", "pet-models");
+  return fromEnv ? path.resolve(fromEnv) : path.join(os.homedir(), ".penguin", "pet-models");
 }
 
 export function localDirForRecipe(modelsRoot: string, recipe: PetModelRecipe): string {
   if (recipe.engineId === "coopanion") {
     return path.join(modelsRoot, "coopanion", "web");
   }
-  const slug = (recipe.sampleDir ?? recipe.id).toLowerCase();
-  return path.join(modelsRoot, "cubism", slug);
+  return path.join(modelsRoot, "cubism", (recipe.sampleDir ?? recipe.id).toLowerCase());
 }
 
 export function isRecipeInstalled(modelsRoot: string, recipe: PetModelRecipe): boolean {
@@ -231,7 +168,7 @@ export function isRecipeInstalled(modelsRoot: string, recipe: PetModelRecipe): b
     const pack = recipe.pack ?? "";
     return (
       existsSync(path.join(dir, "kit", "body.js")) &&
-      (pack === "" ? existsSync(path.join(dir, "figure.json")) : existsSync(path.join(dir, pack, "figure.json")))
+      existsSync(pack ? path.join(dir, pack, "figure.json") : path.join(dir, "figure.json"))
     );
   }
   return existsSync(path.join(dir, "pet.model3.json"));
@@ -251,6 +188,34 @@ function isSafeRelativeThumb(rel: string): boolean {
   return path.extname(rel).toLowerCase() in PREVIEW_IMAGE_TYPES;
 }
 
+function resolveCoopanionWebDir(baseDir: string): string {
+  const resolved = path.resolve(baseDir);
+  const nestedWeb = path.join(resolved, "web");
+  if (!existsSync(path.join(resolved, "kit")) && existsSync(path.join(nestedWeb, "kit"))) {
+    return nestedWeb;
+  }
+  return resolved;
+}
+
+function readCoopanionFigure(packDir: string): {
+  raw: Record<string, unknown>;
+  relThumb: string;
+  hasLocalThumb: boolean;
+} | null {
+  const manifestPath = path.join(packDir, "figure.json");
+  if (!existsSync(manifestPath)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+    if (typeof raw.entry !== "string" || typeof raw.export !== "string") return null;
+    const relThumb = typeof raw.thumb === "string" ? raw.thumb.trim() : "";
+    const hasLocalThumb =
+      isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
+    return { raw, relThumb, hasLocalThumb };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves a Coopanion pack's declared `thumb` image inside `packDir` safely (no traversal,
  * no symlink escape, image extensions only). Returns null if no declared thumbnail exists.
@@ -263,56 +228,35 @@ export async function resolveCoopanionLocalThumb(
   if (pack && (pack.includes("/") || pack.includes("\\") || pack === "." || pack === "..")) {
     return null;
   }
-  let coopDir = path.resolve(baseDir);
-  const nestedWeb = path.join(coopDir, "web");
-  if (!existsSync(path.join(coopDir, "kit")) && existsSync(path.join(nestedWeb, "kit"))) {
-    coopDir = nestedWeb;
-  }
+  const coopDir = resolveCoopanionWebDir(baseDir);
   const packDir = pack ? path.join(coopDir, pack) : coopDir;
-  const manifestPath = path.join(packDir, "figure.json");
-  if (!existsSync(manifestPath)) return null;
+  const figure = readCoopanionFigure(packDir);
+  if (!figure?.hasLocalThumb) return null;
 
   try {
-    const parsed = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
-    if (typeof parsed.entry !== "string" || typeof parsed.export !== "string") return null;
-    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
-    if (!isSafeRelativeThumb(relThumb)) return null;
     const rootReal = await realpath(packDir);
-    const thumbReal = await realpath(path.join(packDir, relThumb));
+    const thumbReal = await realpath(path.join(packDir, figure.relThumb));
     if (!thumbReal.startsWith(rootReal + path.sep)) return null;
     if (!(await stat(thumbReal)).isFile()) return null;
     const contentType = PREVIEW_IMAGE_TYPES[path.extname(thumbReal).toLowerCase()];
-    if (!contentType) return null;
-    return { file: thumbReal, contentType };
+    return contentType ? { file: thumbReal, contentType } : null;
   } catch {
     return null;
   }
 }
 
-function recipeHasLocalThumbSync(modelsRoot: string, recipe: PetModelRecipe): boolean {
-  if (recipe.engineId !== "coopanion") return false;
-  const dir = localDirForRecipe(modelsRoot, recipe);
-  const packDir = recipe.pack ? path.join(dir, recipe.pack) : dir;
-  const manifestPath = path.join(packDir, "figure.json");
-  if (!existsSync(manifestPath)) return false;
-  try {
-    const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
-    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
-    return isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
-  } catch {
-    return false;
-  }
-}
-
 export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetModelStatus[] {
   return BUILTIN_MODEL_RECIPES.map((recipe) => {
+    const localDir = localDirForRecipe(modelsRoot, recipe);
     const installed = isRecipeInstalled(modelsRoot, recipe);
+    const hasLocalThumb =
+      installed &&
+      recipe.engineId === "coopanion" &&
+      Boolean(readCoopanionFigure(recipe.pack ? path.join(localDir, recipe.pack) : localDir)?.hasLocalThumb);
     return {
       id: recipe.id,
       name: recipe.name,
-      nameZh: recipe.nameZh,
       description: recipe.description,
-      descriptionZh: recipe.descriptionZh,
       engine: recipe.engine,
       engineId: recipe.engineId,
       driver: recipe.driver,
@@ -322,48 +266,34 @@ export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetM
       previewPageUrl: recipe.previewPageUrl,
       licenseNote: recipe.licenseNote,
       installed,
-      hasLocalThumb: installed && recipeHasLocalThumbSync(modelsRoot, recipe),
-      localDir: localDirForRecipe(modelsRoot, recipe),
+      hasLocalThumb,
+      localDir,
     };
   });
 }
 
-function localizedText(field: unknown, lang: "en" | "zh", fallback: string): string {
+function displayText(field: unknown, fallback: string): string {
   if (typeof field === "string" && field.trim()) return field.trim();
   if (typeof field === "object" && field !== null) {
     const rec = field as Record<string, unknown>;
-    const preferred = rec[lang];
-    if (typeof preferred === "string" && preferred.trim()) return preferred.trim();
-    const other = rec[lang === "zh" ? "en" : "zh"];
-    if (typeof other === "string" && other.trim()) return other.trim();
+    for (const key of ["en", "zh"] as const) {
+      if (typeof rec[key] === "string" && rec[key].trim()) return rec[key].trim();
+    }
   }
   return fallback;
 }
 
-async function readCoopanionManifest(
-  manifestFile: string,
-  fallbackId: string,
-): Promise<DiscoveredCharacter | null> {
-  try {
-    const raw = await readFile(manifestFile, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (typeof parsed.entry !== "string" || typeof parsed.export !== "string") return null;
-    const id = typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : fallbackId;
-    const relThumb = typeof parsed.thumb === "string" ? parsed.thumb.trim() : "";
-    const packDir = path.dirname(manifestFile);
-    const hasLocalThumb =
-      isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
-    return {
-      id,
-      name: localizedText(parsed.name, "en", id),
-      nameZh: localizedText(parsed.name, "zh", id),
-      description: localizedText(parsed.about, "en", ""),
-      descriptionZh: localizedText(parsed.about, "zh", ""),
-      hasLocalThumb,
-    };
-  } catch {
-    return null;
-  }
+function discoverCharacter(packDir: string, id: string, fallbackName: string): DiscoveredCharacter | null {
+  const figure = readCoopanionFigure(packDir);
+  if (!figure) return null;
+  const nameFallback =
+    typeof figure.raw.id === "string" && figure.raw.id.trim() ? figure.raw.id.trim() : fallbackName;
+  return {
+    id,
+    name: displayText(figure.raw.name, nameFallback),
+    description: displayText(figure.raw.about, ""),
+    hasLocalThumb: figure.hasLocalThumb,
+  };
 }
 
 /**
@@ -374,52 +304,41 @@ export async function inspectLocalModelDir(
   rawDir: string,
   engine?: PetEngineId,
 ): Promise<ModelDirInspection> {
-  const trimmed = rawDir.trim();
-  const fallbackEngine: PetEngineId = engine ?? "coopanion";
-  const driverOf = (e: PetEngineId) =>
-    e === "coopanion"
-      ? ("@penguinharness/pet-live2d-coopanion" as const)
-      : ("@penguinharness/pet-live2d-cubism" as const);
+  const fail = (
+    eng: PetEngineId,
+    dir: string,
+    message: string,
+    extra: Partial<ModelDirInspection> = {},
+  ): ModelDirInspection => ({
+    valid: false,
+    engine: eng,
+    driver: DRIVER_BY_ENGINE[eng],
+    dir,
+    message,
+    ...extra,
+  });
 
-  if (!trimmed) {
-    return {
-      valid: false,
-      engine: fallbackEngine,
-      driver: driverOf(fallbackEngine),
-      dir: "",
-      message: "Please enter a local folder path.",
-    };
-  }
+  const fallbackEngine: PetEngineId = engine ?? "coopanion";
+  const trimmed = rawDir.trim();
+  if (!trimmed) return fail(fallbackEngine, "", "Please enter a local folder path.");
 
   const resolved = path.resolve(trimmed);
   let dirStat;
   try {
     dirStat = await stat(resolved);
   } catch {
-    return {
-      valid: false,
-      engine: fallbackEngine,
-      driver: driverOf(fallbackEngine),
-      dir: resolved,
-      message: `Folder does not exist: ${resolved}`,
-    };
+    return fail(fallbackEngine, resolved, `Folder does not exist: ${resolved}`);
   }
   if (!dirStat.isDirectory()) {
-    return {
-      valid: false,
-      engine: fallbackEngine,
-      driver: driverOf(fallbackEngine),
-      dir: resolved,
-      message: `Path is not a directory: ${resolved}`,
-    };
+    return fail(fallbackEngine, resolved, `Path is not a directory: ${resolved}`);
   }
 
-  // Auto-detect engine when omitted: look for *.model3.json first, then figure.json / web/kit.
   let effectiveEngine: PetEngineId = fallbackEngine;
   if (!engine) {
     const entries = await readdir(resolved, { withFileTypes: true }).catch(() => []);
-    const hasCubism = entries.some((e) => e.isFile() && e.name.endsWith(".model3.json"));
-    effectiveEngine = hasCubism ? "cubism" : "coopanion";
+    effectiveEngine = entries.some((e) => e.isFile() && e.name.endsWith(".model3.json"))
+      ? "cubism"
+      : "coopanion";
   }
 
   if (effectiveEngine === "cubism") {
@@ -431,96 +350,58 @@ export async function inspectLocalModelDir(
     const hasPetModelJson = modelFiles.includes("pet.model3.json");
     const entryFile = hasPetModelJson ? "pet.model3.json" : modelFiles[0];
     if (!entryFile) {
-      return {
-        valid: false,
-        engine: "cubism",
-        driver: "@penguinharness/pet-live2d-cubism",
-        dir: resolved,
-        message: "No .model3.json file found in this folder.",
-      };
+      return fail("cubism", resolved, "No .model3.json file found in this folder.");
     }
     try {
       const parsed = JSON.parse(await readFile(path.join(resolved, entryFile), "utf8")) as {
         FileReferences?: { Moc?: unknown };
       };
       if (typeof parsed.FileReferences?.Moc !== "string" || !parsed.FileReferences.Moc) {
-        return {
-          valid: false,
-          engine: "cubism",
-          driver: "@penguinharness/pet-live2d-cubism",
-          dir: resolved,
+        return fail("cubism", resolved, `${entryFile} is missing FileReferences.Moc.`, {
           entryFile,
           hasPetModelJson,
-          message: `${entryFile} is missing FileReferences.Moc.`,
-        };
+        });
       }
     } catch {
-      return {
-        valid: false,
-        engine: "cubism",
-        driver: "@penguinharness/pet-live2d-cubism",
-        dir: resolved,
+      return fail("cubism", resolved, `Could not parse ${entryFile} as JSON.`, {
         entryFile,
         hasPetModelJson,
-        message: `Could not parse ${entryFile} as JSON.`,
-      };
+      });
     }
-    const modelName = entryFile.replace(/\.model3\.json$/i, "") || path.basename(resolved);
     return {
       valid: true,
       engine: "cubism",
-      driver: "@penguinharness/pet-live2d-cubism",
+      driver: DRIVER_BY_ENGINE.cubism,
       dir: resolved,
       entryFile,
-      modelName,
+      modelName: entryFile.replace(/\.model3\.json$/i, "") || path.basename(resolved),
       hasPetModelJson,
       message: `Found Live2D model (${entryFile}).`,
     };
   }
 
-  // Coopanion: if user pointed at parent `cortico-world-desktop-pet`, descend into `web/`.
-  let coopDir = resolved;
-  const nestedWeb = path.join(resolved, "web");
-  if (!existsSync(path.join(resolved, "kit")) && existsSync(path.join(nestedWeb, "kit"))) {
-    coopDir = nestedWeb;
-  }
-
+  const coopDir = resolveCoopanionWebDir(resolved);
   const characters: DiscoveredCharacter[] = [];
-  const rootManifest = await readCoopanionManifest(
-    path.join(coopDir, "figure.json"),
-    path.basename(coopDir),
-  );
-  if (rootManifest) {
-    characters.push({ ...rootManifest, id: "" });
-  }
+  const rootChar = discoverCharacter(coopDir, "", path.basename(coopDir));
+  if (rootChar) characters.push(rootChar);
 
-  const entries = await readdir(coopDir, { withFileTypes: true });
-  for (const entry of entries) {
+  for (const entry of await readdir(coopDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const manifestPath = path.join(coopDir, entry.name, "figure.json");
-    if (!existsSync(manifestPath)) continue;
-    const found = await readCoopanionManifest(manifestPath, entry.name);
-    if (found) {
-      characters.push({ ...found, id: entry.name });
-    }
+    const found = discoverCharacter(path.join(coopDir, entry.name), entry.name, entry.name);
+    if (found) characters.push(found);
   }
   characters.sort((a, b) => a.id.localeCompare(b.id));
 
   if (characters.length === 0) {
-    return {
-      valid: false,
-      engine: "coopanion",
-      driver: "@penguinharness/pet-live2d-coopanion",
-      dir: coopDir,
+    return fail("coopanion", coopDir, "No Coopanion character pack (figure.json) found in this folder.", {
       characters: [],
-      message: "No Coopanion character pack (figure.json) found in this folder.",
-    };
+    });
   }
 
   return {
     valid: true,
     engine: "coopanion",
-    driver: "@penguinharness/pet-live2d-coopanion",
+    driver: DRIVER_BY_ENGINE.coopanion,
     dir: coopDir,
     characters,
     message: `Found ${characters.length} character${characters.length === 1 ? "" : "s"}.`,
@@ -542,8 +423,6 @@ export async function defaultDownloadArchive(url: string, destFile: string): Pro
       process.env.http_proxy,
   );
   if (hasProxyEnv && process.env.NODE_USE_ENV_PROXY !== "1") {
-    // System curl automatically honors HTTP_PROXY / HTTPS_PROXY even when Node was launched
-    // without NODE_USE_ENV_PROXY=1.
     const curlBin = process.platform === "win32" ? "curl.exe" : "curl";
     await execFileAsync(curlBin, ["-fsSL", "--retry", "2", "-o", destFile, url], {
       maxBuffer: 10 * 1024 * 1024,
@@ -559,7 +438,7 @@ export async function defaultDownloadArchive(url: string, destFile: string): Pro
   await pipeline(readable, createWriteStream(destFile));
 }
 
-/** Extracts a `.tar.gz` or `.zip` archive using system tools (same pattern as fetch-cubism.mjs). */
+/** Extracts a `.tar.gz` or `.zip` archive using system tools. */
 export async function defaultExtractArchive(
   archiveFile: string,
   format: "tar.gz" | "zip",
@@ -569,32 +448,20 @@ export async function defaultExtractArchive(
   const cwd = path.dirname(archiveFile);
   const archiveName = path.basename(archiveFile);
   const targetName = path.relative(cwd, destDir) || ".";
+  const opts = { cwd, maxBuffer: 20 * 1024 * 1024 };
   if (format === "tar.gz") {
-    await execFileAsync("tar", ["-xzf", archiveName, "-C", targetName], {
-      cwd,
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    return;
-  }
-  if (process.platform === "win32") {
-    // Windows ships bsdtar (`tar.exe`), which extracts zip archives directly.
-    await execFileAsync("tar", ["-xf", archiveName, "-C", targetName], {
-      cwd,
-      maxBuffer: 20 * 1024 * 1024,
-    });
+    await execFileAsync("tar", ["-xzf", archiveName, "-C", targetName], opts);
+  } else if (process.platform === "win32") {
+    await execFileAsync("tar", ["-xf", archiveName, "-C", targetName], opts);
   } else {
-    await execFileAsync("unzip", ["-q", archiveName, "-d", targetName], {
-      cwd,
-      maxBuffer: 20 * 1024 * 1024,
-    });
+    await execFileAsync("unzip", ["-q", archiveName, "-d", targetName], opts);
   }
 }
 
-/** Copies a regular file tree safely while skipping symlinks so archives cannot escape targetDir. */
+/** Copies regular files while skipping symlinks so archives cannot escape `destDir`. */
 async function copyRegularTree(srcDir: string, destDir: string): Promise<void> {
   await mkdir(destDir, { recursive: true });
-  const entries = await readdir(srcDir);
-  for (const name of entries) {
+  for (const name of await readdir(srcDir)) {
     const srcPath = path.join(srcDir, name);
     const destPath = path.join(destDir, name);
     const info = await lstat(srcPath);
@@ -611,9 +478,7 @@ async function replaceDirSafely(stagingDir: string, targetDir: string): Promise<
   await mkdir(path.dirname(targetDir), { recursive: true });
   const backupDir = `${targetDir}.old-${Date.now()}`;
   const hadExisting = existsSync(targetDir);
-  if (hadExisting) {
-    await rename(targetDir, backupDir);
-  }
+  if (hadExisting) await rename(targetDir, backupDir);
   try {
     await rename(stagingDir, targetDir);
   } catch (err) {
@@ -634,8 +499,7 @@ async function findFirstMatchingDir(
 ): Promise<string | null> {
   if (predicate(root)) return root;
   if (maxDepth <= 0) return null;
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries) {
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory()) continue;
     const found = await findFirstMatchingDir(path.join(root, entry.name), predicate, maxDepth - 1);
     if (found) return found;
@@ -652,21 +516,22 @@ async function installSourceArchive(
 ): Promise<void> {
   const download = deps.downloadArchive ?? defaultDownloadArchive;
   const extract = deps.extractArchive ?? defaultExtractArchive;
+  const format = recipe.sourceKey === "coopanion-tarball" ? "tar.gz" : "zip";
 
-  const workDir = path.join(modelsRoot, ".tmp", `${recipe.sourceKey}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  const extractDir = path.join(workDir, "extracted");
-  const archiveFile = path.join(
-    workDir,
-    recipe.sourceKey === "coopanion-tarball" ? "archive.tar.gz" : "archive.zip",
+  const workDir = path.join(
+    modelsRoot,
+    ".tmp",
+    `${recipe.sourceKey}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
+  const extractDir = path.join(workDir, "extracted");
+  const archiveFile = path.join(workDir, `archive.${format}`);
   await mkdir(workDir, { recursive: true });
 
   try {
     await download(recipe.downloadUrl, archiveFile);
 
     if (recipe.sha256) {
-      const bytes = await readFile(archiveFile);
-      const actual = createHash("sha256").update(bytes).digest("hex");
+      const actual = createHash("sha256").update(await readFile(archiveFile)).digest("hex");
       if (actual !== recipe.sha256) {
         throw new Error(
           `Archive checksum mismatch for ${recipe.sourceLabel}: expected ${recipe.sha256}, got ${actual}`,
@@ -674,11 +539,7 @@ async function installSourceArchive(
       }
     }
 
-    await extract(
-      archiveFile,
-      recipe.sourceKey === "coopanion-tarball" ? "tar.gz" : "zip",
-      extractDir,
-    );
+    await extract(archiveFile, format, extractDir);
 
     if (recipe.sourceKey === "coopanion-tarball") {
       const webDir = await findFirstMatchingDir(
@@ -698,7 +559,6 @@ async function installSourceArchive(
       return;
     }
 
-    // Cubism SDK zip: install all built-in sample models present under Samples/Resources/.
     const resourcesDir = await findFirstMatchingDir(
       extractDir,
       (d) =>
@@ -710,23 +570,19 @@ async function installSourceArchive(
       throw new Error("Downloaded Cubism SDK archive did not contain Samples/Resources/.");
     }
 
-    const cubismRecipes = BUILTIN_MODEL_RECIPES.filter((r) => r.sourceKey === "cubism-sdk-zip");
-    for (const item of cubismRecipes) {
-      const sampleName = item.sampleDir;
-      if (!sampleName) continue;
-      const srcModelDir = path.join(resourcesDir, sampleName);
+    for (const item of BUILTIN_MODEL_RECIPES) {
+      if (item.sourceKey !== "cubism-sdk-zip" || !item.sampleDir) continue;
+      const srcModelDir = path.join(resourcesDir, item.sampleDir);
       if (!existsSync(srcModelDir)) continue;
-      const staging = path.join(workDir, `stage-${sampleName.toLowerCase()}`);
+      const staging = path.join(workDir, `stage-${item.sampleDir.toLowerCase()}`);
       await copyRegularTree(srcModelDir, staging);
       const petModelJson = path.join(staging, "pet.model3.json");
       if (!existsSync(petModelJson)) {
         const entries = await readdir(staging);
         const primary =
-          entries.find((f) => f === `${sampleName}.model3.json`) ??
+          entries.find((f) => f === `${item.sampleDir}.model3.json`) ??
           entries.find((f) => f.endsWith(".model3.json"));
-        if (primary) {
-          await copyFile(path.join(staging, primary), petModelJson);
-        }
+        if (primary) await copyFile(path.join(staging, primary), petModelJson);
       }
       await replaceDirSafely(staging, localDirForRecipe(modelsRoot, item));
     }
@@ -740,9 +596,7 @@ export async function downloadBuiltinModel(
   deps: DownloadDeps = {},
 ): Promise<PetModelStatus> {
   const recipe = BUILTIN_MODEL_RECIPES.find((r) => r.id === modelId);
-  if (!recipe) {
-    throw new Error(`Unknown model id: ${modelId}`);
-  }
+  if (!recipe) throw new Error(`Unknown model id: ${modelId}`);
   const modelsRoot = deps.modelsRoot ?? defaultModelsRoot();
 
   const lockKey = `${modelsRoot}::${recipe.sourceKey}`;

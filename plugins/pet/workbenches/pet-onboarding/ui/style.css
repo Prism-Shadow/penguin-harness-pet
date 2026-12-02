@@ -33,12 +33,6 @@ body {
   justify-content: center;
 }
 
-.hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 h1 {
   margin: 0;
   font-size: 1.32rem;
@@ -226,11 +220,6 @@ p {
 .engine-badge-cubism {
   background: rgba(168, 85, 247, 0.12);
   color: #7e22ce;
-}
-
-.engine-badge-neutral {
-  background: rgba(148, 163, 184, 0.16);
-  color: var(--wb-muted, #475569);
 }
 
 .status-pill {
