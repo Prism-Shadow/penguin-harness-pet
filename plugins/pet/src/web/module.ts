@@ -19,6 +19,7 @@ import { PetPage, PetStageLayer } from "./stage-layer.js";
 
 @Module({
   contributes: {
+    "WebAppModule.serverModules": [{ id: "pet.server", module: "Pet" }],
     "WebAppModule.layers": [{ id: "pet.layer", order: 30 }],
     "WebAppModule.pages": [
       {
@@ -63,4 +64,3 @@ export class PetWebModule {
   }
 }
 
-export default PetWebModule;

@@ -180,12 +180,12 @@ export function CheckInCard({
   );
 }
 
-const HEAT_CELL_CLASS: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
-  0: "bg-surface-subtle",
-  1: "bg-accent/25",
-  2: "bg-accent/50",
-  3: "bg-accent/75",
-  4: "bg-accent",
+const HEAT_CELL_BG: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
+  0: "color-mix(in srgb, var(--ui-fg, #111827) 8%, transparent)",
+  1: "color-mix(in srgb, var(--ui-accent, #111827) 25%, transparent)",
+  2: "color-mix(in srgb, var(--ui-accent, #111827) 50%, transparent)",
+  3: "color-mix(in srgb, var(--ui-accent, #111827) 75%, transparent)",
+  4: "var(--ui-accent, #111827)",
 };
 
 const USAGE_WEEKS = 24;
@@ -205,30 +205,71 @@ export function UsageGraph({ days, copy }: { days: readonly DayUsage[]; copy: Co
         actions={<Badge tone="neutral">{copy.usageTotal(formatTokens(total))}</Badge>}
       />
       <div
-        className="grid gap-1"
-        style={{ gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(0, 1fr))` }}
+        data-pet-usage-heatmap
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(0, 1fr))`,
+          gap: "4px",
+        }}
       >
         {weeks.map((week, wi) => (
-          <div key={week[0]?.day ?? wi} className="grid grid-rows-7 gap-1">
+          <div
+            key={week[0]?.day ?? wi}
+            style={{
+              display: "grid",
+              gridTemplateRows: "repeat(7, minmax(0, 1fr))",
+              gap: "4px",
+            }}
+          >
             {Array.from({ length: 7 }, (_, di) => {
               const entry = week[di];
-              if (!entry) return <span key={di} className="aspect-square rounded-[2px]" />;
+              if (!entry) {
+                return (
+                  <span
+                    key={di}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      aspectRatio: "1 / 1",
+                      borderRadius: "2px",
+                    }}
+                  />
+                );
+              }
               const level = heatLevel(entry.tokens, busiest);
               return (
                 <span
                   key={entry.day}
                   title={`${entry.day}: ${formatTokens(entry.tokens)}`}
-                  className={`aspect-square rounded-[2px] ${HEAT_CELL_CLASS[level]}`}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    aspectRatio: "1 / 1",
+                    borderRadius: "2px",
+                    backgroundColor: HEAT_CELL_BG[level],
+                  }}
                 />
               );
             })}
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-end gap-1.5 text-[11px] text-fg-muted">
+      <div
+        className="flex items-center justify-end gap-1.5 text-fg-muted"
+        style={{ fontSize: "11px" }}
+      >
         <span>{copy.usageLess}</span>
         {([0, 1, 2, 3, 4] as const).map((level) => (
-          <span key={level} className={`h-2.5 w-2.5 rounded-[2px] ${HEAT_CELL_CLASS[level]}`} />
+          <span
+            key={level}
+            style={{
+              display: "inline-block",
+              width: "10px",
+              height: "10px",
+              borderRadius: "2px",
+              backgroundColor: HEAT_CELL_BG[level],
+            }}
+          />
         ))}
         <span>{copy.usageMore}</span>
       </div>
@@ -310,10 +351,15 @@ export function ShopCard({
   return (
     <Card padding="md" className="space-y-3">
       <CardHeader title={copy.shopTitle} description={copy.shopSub} />
-      <div className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface-subtle px-3 py-2.5">
+      <div
+        className="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2.5"
+        style={{ backgroundColor: "var(--ui-inset)" }}
+      >
         <div className="min-w-0">
           <div className="text-xs font-medium text-fg">{copy.kibbleTitle}</div>
-          <div className="text-[11px] text-fg-muted">{copy.kibbleDesc}</div>
+          <div className="text-fg-muted" style={{ fontSize: "11px" }}>
+            {copy.kibbleDesc}
+          </div>
         </div>
         <Button variant="secondary" size="sm" disabled={!canBuy} onClick={onBuyFood}>
           {canBuy ? copy.buyBtn : copy.buyShort}

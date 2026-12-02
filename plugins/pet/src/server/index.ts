@@ -39,6 +39,14 @@ export const PET_PACKAGE = "@penguinharness/pet";
         category: "pet",
         icon: "icon.svg",
         preinstall: false,
+        onboarding: "pet-onboarding",
+      },
+    ],
+    "PluginLibraryModule.workbenches": [
+      {
+        id: "pet.workbench.pet-onboarding",
+        name: "pet-onboarding",
+        path: "workbenches/pet-onboarding",
       },
     ],
     "PluginCliCommandsProvider.commands": [

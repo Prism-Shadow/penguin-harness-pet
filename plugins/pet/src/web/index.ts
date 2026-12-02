@@ -15,7 +15,8 @@ export type {
   PetFigureLayout,
   PetStage,
 } from "./contract.js";
-export { PetWebModule, default } from "./module.js";
+import { PetWebModule } from "./module.js";
+export { PetWebModule };
 export {
   CheckInCard,
   HabitCard,
@@ -39,3 +40,5 @@ export {
   weekStart,
 } from "./usage.js";
 export type { DayUsage } from "./usage.js";
+
+export default { modules: [PetWebModule] } as const;

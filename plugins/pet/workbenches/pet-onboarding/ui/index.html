@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pet Setup</title>
+    <link rel="stylesheet" href="/workbench-ui.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main class="page" data-pet-onboarding>
+      <header class="hero">
+        <div class="avatar-preview" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="5.5" cy="9.5" r="1.75" />
+            <circle cx="9.7" cy="6" r="1.85" />
+            <circle cx="14.3" cy="6" r="1.85" />
+            <circle cx="18.5" cy="9.5" r="1.75" />
+            <path d="M12 11c-2.5 0-4.9 2.2-5.1 4.8-.15 1.8 1.25 3.2 3 3.2.85 0 1.45-.35 2.1-.35s1.25.35 2.1.35c1.75 0 3.15-1.4 3-3.2-.2-2.6-2.6-4.8-5.1-4.8Z" />
+          </svg>
+        </div>
+        <div class="hero-copy">
+          <h1 data-testid="pet-onboarding-title">Set up your Pet</h1>
+          <p class="wb-muted" id="subtitle">
+            Pick a look and give your companion a name.
+          </p>
+        </div>
+      </header>
+
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <section id="done-banner" class="done-card" data-pet-onboarding-done hidden>
+        <div class="done-header">
+          <h2 id="done-heading">Your pet is ready!</h2>
+          <span class="wb-badge" id="done-stats">80/100 · 3 food</span>
+        </div>
+        <p class="wb-muted" id="done-summary"></p>
+      </section>
+
+      <section class="card" data-pet-drivers-section>
+        <div class="section-header">
+          <h2>Choose a style</h2>
+          <button type="button" id="refresh-drivers-btn" class="link-btn">Refresh</button>
+        </div>
+
+        <p id="driver-notice" class="notice" role="status" hidden></p>
+
+        <div class="driver-grid">
+          <article
+            class="driver-card"
+            data-driver-card="@penguinharness/pet-live2d-coopanion"
+            title="@penguinharness/pet-live2d-coopanion"
+          >
+            <div class="driver-card-top">
+              <label class="driver-choice">
+                <input
+                  type="radio"
+                  name="petDriver"
+                  value="@penguinharness/pet-live2d-coopanion"
+                  data-driver-radio="@penguinharness/pet-live2d-coopanion"
+                />
+                <span class="driver-title">Coopanion</span>
+                <span class="driver-tag">Chibi 2D</span>
+              </label>
+              <span class="status-pill" data-driver-status="@penguinharness/pet-live2d-coopanion">Checking…</span>
+            </div>
+            <p class="wb-muted driver-desc">Playful 2D companion with moods &amp; outfits.</p>
+
+            <div class="driver-install-hint" data-driver-install="@penguinharness/pet-live2d-coopanion">
+              <button
+                type="button"
+                class="wb-secondary"
+                data-install-driver="@penguinharness/pet-live2d-coopanion"
+              >
+                Enable Coopanion
+              </button>
+            </div>
+
+            <div class="driver-ready-row" data-driver-ready="@penguinharness/pet-live2d-coopanion" hidden>
+              <span class="ready-path" data-driver-path-summary="@penguinharness/pet-live2d-coopanion"></span>
+              <button type="button" class="link-btn" data-edit-dir="@penguinharness/pet-live2d-coopanion">
+                Change folder
+              </button>
+            </div>
+
+            <div class="driver-config" data-driver-config="@penguinharness/pet-live2d-coopanion" hidden>
+              <div class="field">
+                <label for="coopanion-pack-dir">Assets folder</label>
+                <div class="inline-row">
+                  <input
+                    id="coopanion-pack-dir"
+                    type="text"
+                    placeholder="Path to Coopanion web folder"
+                    data-driver-dir="@penguinharness/pet-live2d-coopanion"
+                  />
+                  <button
+                    type="button"
+                    class="wb-secondary"
+                    data-save-dir="@penguinharness/pet-live2d-coopanion"
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+              <div class="field compact-field">
+                <label for="coopanion-pack-name">Character</label>
+                <input
+                  id="coopanion-pack-name"
+                  type="text"
+                  value="whale"
+                  placeholder="whale"
+                  data-coopanion-pack
+                />
+              </div>
+            </div>
+          </article>
+
+          <article
+            class="driver-card"
+            data-driver-card="@penguinharness/pet-live2d-cubism"
+            title="@penguinharness/pet-live2d-cubism"
+          >
+            <div class="driver-card-top">
+              <label class="driver-choice">
+                <input
+                  type="radio"
+                  name="petDriver"
+                  value="@penguinharness/pet-live2d-cubism"
+                  data-driver-radio="@penguinharness/pet-live2d-cubism"
+                />
+                <span class="driver-title">Live2D</span>
+                <span class="driver-tag">Cubism 5</span>
+              </label>
+              <span class="status-pill" data-driver-status="@penguinharness/pet-live2d-cubism">Checking…</span>
+            </div>
+            <p class="wb-muted driver-desc">Expressive Live2D bust portrait in WebGL.</p>
+
+            <div class="driver-install-hint" data-driver-install="@penguinharness/pet-live2d-cubism">
+              <button
+                type="button"
+                class="wb-secondary"
+                data-install-driver="@penguinharness/pet-live2d-cubism"
+              >
+                Enable Live2D
+              </button>
+            </div>
+
+            <div class="driver-ready-row" data-driver-ready="@penguinharness/pet-live2d-cubism" hidden>
+              <span class="ready-path" data-driver-path-summary="@penguinharness/pet-live2d-cubism"></span>
+              <button type="button" class="link-btn" data-edit-dir="@penguinharness/pet-live2d-cubism">
+                Change folder
+              </button>
+            </div>
+
+            <div class="driver-config" data-driver-config="@penguinharness/pet-live2d-cubism" hidden>
+              <div class="field">
+                <label for="cubism-model-dir">Model folder</label>
+                <div class="inline-row">
+                  <input
+                    id="cubism-model-dir"
+                    type="text"
+                    placeholder="Path to Live2D model folder"
+                    data-driver-dir="@penguinharness/pet-live2d-cubism"
+                  />
+                  <button
+                    type="button"
+                    class="wb-secondary"
+                    data-save-dir="@penguinharness/pet-live2d-cubism"
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <form id="setup-form" class="card">
+        <div class="field-row">
+          <div class="field">
+            <label for="pet-name">Pet name</label>
+            <input
+              id="pet-name"
+              name="petName"
+              type="text"
+              maxlength="40"
+              placeholder="Mochi"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="pet-area">Roam area</label>
+            <select id="pet-area" name="area">
+              <option value="page">Whole page</option>
+              <option value="lower">Lower half</option>
+              <option value="dock">Bottom edge</option>
+              <option value="spot">Stay in place</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="pet-talk">Chatter</label>
+            <select id="pet-talk" name="talk">
+              <option value="normal">Normal</option>
+              <option value="quiet">Quiet</option>
+              <option value="rare">Rare</option>
+              <option value="chatty">Chatty</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="save-btn" type="submit" class="wb-primary">Complete setup</button>
+          <span class="wb-muted" id="preview-line">Pingu · Coopanion</span>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

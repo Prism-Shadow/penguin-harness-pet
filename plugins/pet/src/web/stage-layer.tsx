@@ -348,9 +348,17 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     };
 
     void syncOnce(true);
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && typeof ev.data === "object" && (ev.data as { type?: unknown }).type === "pet:state-updated") {
+        void syncOnce(false);
+      }
+    };
+    window.addEventListener("message", onMessage);
     const pollId = setInterval(() => void syncOnce(false), POLL_MS);
     return () => {
       disposed = true;
+      window.removeEventListener("message", onMessage);
       clearInterval(pollId);
     };
   }, [say]);
@@ -439,7 +447,8 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = instance;
         setFigureReady(true);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("[pet] figure driver failed:", resolved.driverId, err);
         mountEl.remove();
         if (!cancelled && !unmountedRef.current) setFigureReady(false);
       });
@@ -710,14 +719,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           top: 0,
           width: "120px",
           height: "140px",
-          pointerEvents: "auto",
+          pointerEvents: figureReady ? "auto" : "none",
           zIndex: 30,
           cursor: "grab",
           touchAction: "none",
           borderRadius: "9999px",
           transform: "translate3d(calc(82vw - 60px), calc(100vh - 160px), 0)",
         }}
-        className="pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing"
+        className={figureReady ? "pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing" : "pointer-events-none absolute z-30 rounded-full"}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
