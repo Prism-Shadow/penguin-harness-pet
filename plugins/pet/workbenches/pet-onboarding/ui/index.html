@@ -23,7 +23,7 @@
         <div class="hero-copy">
           <h1 data-testid="pet-onboarding-title">Set up your Pet</h1>
           <p class="wb-muted" id="subtitle">
-            Pick a look and give your companion a name.
+            Choose a character model to download, bring your own local model, or leave it blank for your Agent to configure.
           </p>
         </div>
       </header>
@@ -38,142 +38,122 @@
         <p class="wb-muted" id="done-summary"></p>
       </section>
 
-      <section class="card" data-pet-drivers-section>
+      <section class="card" data-pet-models-section>
         <div class="section-header">
-          <h2>Choose a style</h2>
-          <button type="button" id="refresh-drivers-btn" class="link-btn">Refresh</button>
+          <div>
+            <h2>Choose a character model</h2>
+            <p class="wb-muted section-hint">
+              Built-in recipes download directly from their official upstream source onto your machine — nothing is bundled.
+            </p>
+          </div>
+          <button type="button" id="refresh-models-btn" class="link-btn">Refresh</button>
         </div>
 
-        <p id="driver-notice" class="notice" role="status" hidden></p>
+        <p id="model-notice" class="notice" role="status" hidden></p>
 
-        <div class="driver-grid">
-          <article
-            class="driver-card"
-            data-driver-card="@penguinharness/pet-live2d-coopanion"
-            title="@penguinharness/pet-live2d-coopanion"
-          >
-            <div class="driver-card-top">
-              <label class="driver-choice">
+        <div id="builtin-model-grid" class="model-grid" data-model-grid>
+          <p class="wb-muted">Loading model catalog…</p>
+        </div>
+
+        <div class="option-grid">
+          <article class="option-card" data-mode-card="custom" data-selected="false">
+            <div class="card-top">
+              <label class="choice-label">
                 <input
                   type="radio"
-                  name="petDriver"
-                  value="@penguinharness/pet-live2d-coopanion"
-                  data-driver-radio="@penguinharness/pet-live2d-coopanion"
+                  name="petModelChoice"
+                  value="custom"
+                  data-mode-radio="custom"
                 />
-                <span class="driver-title">Coopanion</span>
-                <span class="driver-tag">Chibi 2D</span>
+                <span class="card-title">Use my own model</span>
               </label>
-              <span class="status-pill" data-driver-status="@penguinharness/pet-live2d-coopanion">Checking…</span>
+              <span class="engine-badge engine-badge-neutral">Local folder</span>
             </div>
-            <p class="wb-muted driver-desc">Playful 2D companion with moods &amp; outfits.</p>
+            <p class="wb-muted card-desc">
+              Point to your own Coopanion or Live2D Cubism 5 folder on this machine.
+            </p>
+          </article>
 
-            <div class="driver-install-hint" data-driver-install="@penguinharness/pet-live2d-coopanion">
-              <button
-                type="button"
-                class="wb-secondary"
-                data-install-driver="@penguinharness/pet-live2d-coopanion"
-              >
-                Enable Coopanion
-              </button>
-            </div>
-
-            <div class="driver-ready-row" data-driver-ready="@penguinharness/pet-live2d-coopanion" hidden>
-              <span class="ready-path" data-driver-path-summary="@penguinharness/pet-live2d-coopanion"></span>
-              <button type="button" class="link-btn" data-edit-dir="@penguinharness/pet-live2d-coopanion">
-                Change folder
-              </button>
-            </div>
-
-            <div class="driver-config" data-driver-config="@penguinharness/pet-live2d-coopanion" hidden>
-              <div class="field">
-                <label for="coopanion-pack-dir">Assets folder</label>
-                <div class="inline-row">
-                  <input
-                    id="coopanion-pack-dir"
-                    type="text"
-                    placeholder="Path to Coopanion web folder"
-                    data-driver-dir="@penguinharness/pet-live2d-coopanion"
-                  />
-                  <button
-                    type="button"
-                    class="wb-secondary"
-                    data-save-dir="@penguinharness/pet-live2d-coopanion"
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-              <div class="field compact-field">
-                <label for="coopanion-pack-name">Character</label>
+          <article class="option-card" data-mode-card="blank" data-selected="false">
+            <div class="card-top">
+              <label class="choice-label">
                 <input
-                  id="coopanion-pack-name"
+                  type="radio"
+                  name="petModelChoice"
+                  value="blank"
+                  data-mode-radio="blank"
+                />
+                <span class="card-title">Leave blank / Ask Agent</span>
+              </label>
+              <span class="engine-badge engine-badge-neutral">Optional</span>
+            </div>
+            <p class="wb-muted card-desc">
+              Finish setup without a model for now, or hand off setup to your Agent.
+            </p>
+          </article>
+        </div>
+
+        <div id="custom-model-panel" class="sub-panel" data-custom-model-panel hidden>
+          <div class="sub-panel-header">
+            <h3>Local model settings</h3>
+            <span class="status-pill" id="custom-status-pill" data-state="not-installed">Not configured</span>
+          </div>
+
+          <div class="field-row-two">
+            <div class="field">
+              <label for="custom-engine">Engine</label>
+              <select id="custom-engine" data-custom-engine>
+                <option value="coopanion">Coopanion</option>
+                <option value="cubism">Live2D Cubism 5</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="custom-dir" id="custom-dir-label">Assets folder</label>
+              <div class="inline-row">
+                <input
+                  id="custom-dir"
                   type="text"
-                  value="whale"
-                  placeholder="whale"
-                  data-coopanion-pack
+                  placeholder="Absolute path to your model folder"
+                  data-custom-dir
                 />
+                <button type="button" class="wb-secondary" id="custom-load-btn" data-custom-load>
+                  Load folder
+                </button>
               </div>
             </div>
-          </article>
+          </div>
 
-          <article
-            class="driver-card"
-            data-driver-card="@penguinharness/pet-live2d-cubism"
-            title="@penguinharness/pet-live2d-cubism"
-          >
-            <div class="driver-card-top">
-              <label class="driver-choice">
-                <input
-                  type="radio"
-                  name="petDriver"
-                  value="@penguinharness/pet-live2d-cubism"
-                  data-driver-radio="@penguinharness/pet-live2d-cubism"
-                />
-                <span class="driver-title">Live2D</span>
-                <span class="driver-tag">Cubism 5</span>
-              </label>
-              <span class="status-pill" data-driver-status="@penguinharness/pet-live2d-cubism">Checking…</span>
-            </div>
-            <p class="wb-muted driver-desc">Expressive Live2D bust portrait in WebGL.</p>
+          <p id="custom-inspect-msg" class="wb-muted inspect-msg" hidden></p>
 
-            <div class="driver-install-hint" data-driver-install="@penguinharness/pet-live2d-cubism">
-              <button
-                type="button"
-                class="wb-secondary"
-                data-install-driver="@penguinharness/pet-live2d-cubism"
-              >
-                Enable Live2D
+          <div id="custom-character-section" class="character-section" data-custom-character-section hidden>
+            <label for="custom-pack-input">Character</label>
+            <div id="custom-character-list" class="character-pills" data-character-list></div>
+            <input
+              id="custom-pack-input"
+              type="text"
+              placeholder="Character folder name (e.g. whale, little-gemini, coo)"
+              data-custom-pack
+            />
+          </div>
+        </div>
+
+        <div id="blank-agent-panel" class="sub-panel" data-blank-agent-panel hidden>
+          <div class="sub-panel-header">
+            <h3>Configure later with your Agent</h3>
+            <span class="engine-badge engine-badge-neutral">No model required</span>
+          </div>
+          <p class="wb-muted card-desc">
+            You can complete setup now with no model attached — the stage stays quietly hidden until you pick a model or ask your Agent to configure one.
+          </p>
+          <div class="agent-prompt-box">
+            <pre id="agent-prompt-text" data-agent-prompt></pre>
+            <div class="agent-prompt-actions">
+              <button type="button" class="wb-secondary" id="copy-agent-prompt-btn" data-copy-agent-prompt>
+                Copy prompt for Agent
               </button>
+              <span class="wb-muted" id="copy-feedback" role="status"></span>
             </div>
-
-            <div class="driver-ready-row" data-driver-ready="@penguinharness/pet-live2d-cubism" hidden>
-              <span class="ready-path" data-driver-path-summary="@penguinharness/pet-live2d-cubism"></span>
-              <button type="button" class="link-btn" data-edit-dir="@penguinharness/pet-live2d-cubism">
-                Change folder
-              </button>
-            </div>
-
-            <div class="driver-config" data-driver-config="@penguinharness/pet-live2d-cubism" hidden>
-              <div class="field">
-                <label for="cubism-model-dir">Model folder</label>
-                <div class="inline-row">
-                  <input
-                    id="cubism-model-dir"
-                    type="text"
-                    placeholder="Path to Live2D model folder"
-                    data-driver-dir="@penguinharness/pet-live2d-cubism"
-                  />
-                  <button
-                    type="button"
-                    class="wb-secondary"
-                    data-save-dir="@penguinharness/pet-live2d-cubism"
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
-          </article>
+          </div>
         </div>
       </section>
 
@@ -214,7 +194,7 @@
 
         <div class="actions">
           <button id="save-btn" type="submit" class="wb-primary">Complete setup</button>
-          <span class="wb-muted" id="preview-line">Pingu · Coopanion</span>
+          <span class="wb-muted" id="preview-line">Pingu · Select a model</span>
         </div>
       </form>
     </main>

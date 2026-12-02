@@ -229,7 +229,11 @@ function resolveDriverForDoc(
   const resolve = drivers ? (id: string) => drivers.resolve(id) : resolvePetFigureDriver;
   const list = drivers ? () => drivers.list() : listPetFigureDrivers;
   const figureBlock = (doc.pet?.figure ?? {}) as Record<string, unknown>;
-  const explicit = typeof figureBlock.driver === "string" ? figureBlock.driver : "";
+  const hasExplicitDriver = "driver" in figureBlock && typeof figureBlock.driver === "string";
+  const explicit = hasExplicitDriver ? (figureBlock.driver as string).trim() : "";
+  if (explicit === "none" || (hasExplicitDriver && explicit === "")) {
+    return null;
+  }
   if (explicit !== "") {
     const fn = resolve(explicit);
     if (fn) return { driverId: explicit, createFigure: fn, figureConfig: figureBlock };

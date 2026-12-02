@@ -103,10 +103,16 @@ describe("the data half", () => {
     });
 
     const routes = meta.contributes["HttpModule.routes"] as Array<Record<string, unknown>>;
-    expect(routes).toHaveLength(1);
+    expect(routes).toHaveLength(2);
     expect(routes[0]).toMatchObject({
       id: "PetStateRoutes.routes",
       prefix: "/api/plugins/@penguinharness/pet/state",
+      auth: "user",
+      order: 69,
+    });
+    expect(routes[1]).toMatchObject({
+      id: "PetModelRoutes.routes",
+      prefix: "/api/plugins/@penguinharness/pet/models",
       auth: "user",
       order: 69,
     });
@@ -114,6 +120,7 @@ describe("the data half", () => {
     const bind = (Pet as unknown as Record<symbol, { bind: Map<string, string> }>)[FIELDS]!.bind;
     expect(bind.get("pet")).toBe("pet.cmd");
     expect(bind.get("routes")).toBe("PetStateRoutes.routes");
+    expect(bind.get("modelRoutes")).toBe("PetModelRoutes.routes");
   });
 
   it("PetWebModule contributes the stage layer and /pet page to WebAppModule, and collects figure drivers", () => {
