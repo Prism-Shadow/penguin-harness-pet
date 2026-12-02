@@ -160,35 +160,25 @@ describe("pet full features and load-time performance (headful Electron)", () =>
 
         await waitForActive(instance, "@penguinharness/pet", { timeoutMs: 20_000 });
 
-        // Enable both Coopanion and Cubism right in onboarding so we can test live driver switching!
-        await frame.locator('[data-install-driver="@penguinharness/pet-live2d-coopanion"]').click();
-        await waitForActive(instance, "@penguinharness/pet-live2d-coopanion", { timeoutMs: 30_000 });
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-coopanion"]'),
-        ).toHaveText("Set folder", { timeout: 15_000 });
-        await frame
-          .locator('[data-driver-dir="@penguinharness/pet-live2d-coopanion"]')
-          .fill(coopanionPackDir);
-        await frame.locator('[data-save-dir="@penguinharness/pet-live2d-coopanion"]').click();
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-coopanion"]'),
-        ).toHaveText("Ready", { timeout: 15_000 });
+        // Enable & configure both Cubism and Coopanion via "Use my own model" so we can test live driver switching!
+        await frame.locator('[data-mode-radio="custom"]').check();
+        await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
 
-        await frame.locator('[data-install-driver="@penguinharness/pet-live2d-cubism"]').click();
+        // First load Cubism folder (enables @penguinharness/pet-live2d-cubism & saves modelDir).
+        await frame.locator("[data-custom-engine]").selectOption("cubism");
+        await frame.locator("[data-custom-dir]").fill(cubismModelDir);
+        await frame.locator("[data-custom-load]").click();
         await waitForActive(instance, "@penguinharness/pet-live2d-cubism", { timeoutMs: 30_000 });
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Set folder", { timeout: 15_000 });
-        await frame
-          .locator('[data-driver-dir="@penguinharness/pet-live2d-cubism"]')
-          .fill(cubismModelDir);
-        await frame.locator('[data-save-dir="@penguinharness/pet-live2d-cubism"]').click();
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Ready", { timeout: 15_000 });
+        await expect(frame.locator("#custom-status-pill")).toHaveText("Ready", { timeout: 15_000 });
 
-        // Select Coopanion first and measure cold ready latency (with instant postMessage sync!)
-        await frame.locator('[data-driver-radio="@penguinharness/pet-live2d-coopanion"]').check();
+        // Then load Coopanion folder (enables @penguinharness/pet-live2d-coopanion & saves packDir) and select whale.
+        await frame.locator("[data-custom-engine]").selectOption("coopanion");
+        await frame.locator("[data-custom-dir]").fill(coopanionPackDir);
+        await frame.locator("[data-custom-load]").click();
+        await waitForActive(instance, "@penguinharness/pet-live2d-coopanion", { timeoutMs: 30_000 });
+        await expect(frame.locator("#custom-status-pill")).toHaveText("Ready", { timeout: 15_000 });
+        await frame.locator('[data-character-option="whale"]').click();
+
         await frame.getByLabel("Pet name").fill("Mochi");
 
         const tCoopCold = performance.now();

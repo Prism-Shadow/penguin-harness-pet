@@ -129,15 +129,32 @@ describe("pet plugin install and onboarding workbench (headful Electron)", () =>
         });
         expect(postStateRes.status).toBe(200);
 
-        // 3. The onboarding workbench iframe renders the setup UI.
+        // 3. The onboarding workbench iframe renders the model-centric setup UI with engine badges.
         const onboardingFrame = window.frameLocator('iframe[title="Pet Setup"]');
         await expect(
           onboardingFrame.getByRole("heading", { name: "Set up your Pet" }),
         ).toBeVisible({ timeout: 20_000 });
+        await expect(
+          onboardingFrame.locator('[data-model-card="coopanion-whale"] [data-engine-badge="coopanion"]'),
+        ).toHaveText("Coopanion", { timeout: 15_000 });
+        await expect(
+          onboardingFrame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
+        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
+        await expect(onboardingFrame.locator('[data-mode-card="custom"]')).toBeVisible();
+        await expect(onboardingFrame.locator('[data-mode-card="blank"]')).toBeVisible();
 
-        await window.screenshot({ path: path.join(outDir, "pet-onboarding-workbench.png") });
+        await window.screenshot({ path: path.join(outDir, "pet-onboarding-models.png") });
 
-        // 4. Complete pet setup inside the onboarding workbench.
+        // 4. Choose "Leave blank / Ask Agent", verify Agent prompt panel, and complete setup without a model.
+        await onboardingFrame.locator('[data-mode-radio="blank"]').check();
+        await expect(onboardingFrame.locator("[data-blank-agent-panel]")).toBeVisible();
+        await expect(onboardingFrame.locator("[data-agent-prompt]")).toContainText(
+          "@penguinharness/pet",
+        );
+        await expect(onboardingFrame.locator("[data-copy-agent-prompt]")).toBeVisible();
+
+        await window.screenshot({ path: path.join(outDir, "pet-onboarding-blank-agent.png") });
+
         await onboardingFrame.getByLabel("Pet name").fill("Mochi");
         await onboardingFrame.getByLabel("Roam area").selectOption("lower");
         await onboardingFrame.getByLabel("Chatter").selectOption("chatty");
@@ -148,18 +165,30 @@ describe("pet plugin install and onboarding workbench (headful Electron)", () =>
         ).toBeVisible({ timeout: 10_000 });
         await expect(onboardingFrame.locator("[data-pet-onboarding-done]")).toBeVisible();
 
-        // 5. Verify saved pet state on the server.
+        // 5. Verify saved pet state on the server (explicitly blank driver = "none").
         const saved = (await fetch(`${base}/api/plugins/@penguinharness/pet/state`, {
           headers: authHeaders,
         }).then((r) => r.json())) as {
           state?: {
-            pet?: { name?: string; area?: string; talk?: string; onboarded?: boolean };
+            pet?: {
+              name?: string;
+              area?: string;
+              talk?: string;
+              onboarded?: boolean;
+              figure?: { driver?: string };
+            };
           };
         };
         expect(saved.state?.pet?.name).toBe("Mochi");
         expect(saved.state?.pet?.area).toBe("lower");
         expect(saved.state?.pet?.talk).toBe("chatty");
         expect(saved.state?.pet?.onboarded).toBe(true);
+        expect(saved.state?.pet?.figure?.driver).toBe("none");
+
+        // No figure is mounted when left blank.
+        await expect(
+          window.locator('[data-pet-stage][data-pet-figure-ready="true"]'),
+        ).toHaveCount(0);
 
         await window.screenshot({ path: path.join(outDir, "pet-onboarding-completed.png") });
       } finally {

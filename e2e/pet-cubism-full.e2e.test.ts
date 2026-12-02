@@ -102,26 +102,21 @@ describe("pet + Live2D Cubism full E2E (headful Electron)", () => {
           timeout: 20_000,
         });
 
-        // --- 3. ENABLE & CONFIGURE CUBISM IN ONBOARDING ---
+        // --- 3. USE MY OWN MODEL -> LOAD CUBISM 5 MODEL FOLDER ---
         await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Not installed", { timeout: 10_000 });
+          frame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
+        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
 
-        await frame.locator('[data-install-driver="@penguinharness/pet-live2d-cubism"]').click();
+        await frame.locator('[data-mode-radio="custom"]').check();
+        await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
+        await frame.locator("[data-custom-engine]").selectOption("cubism");
+        await frame.locator("[data-custom-dir]").fill(cubismModelDir);
+        await frame.locator("[data-custom-load]").click();
+
         await waitForActive(instance, "@penguinharness/pet-live2d-cubism", {
           timeoutMs: 30_000,
         });
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Set folder", { timeout: 20_000 });
-
-        await frame
-          .locator('[data-driver-dir="@penguinharness/pet-live2d-cubism"]')
-          .fill(cubismModelDir);
-        await frame.locator('[data-save-dir="@penguinharness/pet-live2d-cubism"]').click();
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Ready", { timeout: 15_000 });
+        await expect(frame.locator("#custom-status-pill")).toHaveText("Ready", { timeout: 15_000 });
 
         await frame.getByLabel("Pet name").fill("Haru");
         await frame.getByLabel("Roam area").selectOption("lower");

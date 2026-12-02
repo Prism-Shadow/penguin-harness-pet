@@ -107,35 +107,32 @@ describe("pet + Coopanion Live2D full E2E (headful Electron)", () => {
           timeout: 20_000,
         });
 
-        // --- 3. ONBOARDING PROMPTS LIVE2D DRIVERS ---
+        // --- 3. MODEL-CENTRIC CATALOG SHOWS MODELS WITH ENGINE BADGES ---
         await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-coopanion"]'),
-        ).toHaveText("Not installed", { timeout: 10_000 });
+          frame.locator('[data-model-card="coopanion-whale"] [data-engine-badge="coopanion"]'),
+        ).toHaveText("Coopanion", { timeout: 15_000 });
         await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-cubism"]'),
-        ).toHaveText("Not installed", { timeout: 10_000 });
-        await expect(frame.locator("#driver-notice")).toContainText(/Enable a style/i);
+          frame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
+        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
 
         await window.screenshot({ path: path.join(outDir, "pet-coopanion-onboarding-prompt.png") });
 
-        // --- 4. ENABLE & CONFIGURE COOPANION IN ONBOARDING ---
-        await frame
-          .locator('[data-install-driver="@penguinharness/pet-live2d-coopanion"]')
-          .click();
+        // --- 4. USE MY OWN MODEL -> LOAD COOPANION FOLDER & PICK CHARACTER ---
+        await frame.locator('[data-mode-radio="custom"]').check();
+        await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
+        await frame.locator("[data-custom-engine]").selectOption("coopanion");
+        await frame.locator("[data-custom-dir]").fill(coopanionPackDir);
+        await frame.locator("[data-custom-load]").click();
+
         await waitForActive(instance, "@penguinharness/pet-live2d-coopanion", {
           timeoutMs: 30_000,
         });
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-coopanion"]'),
-        ).toHaveText("Set folder", { timeout: 20_000 });
-
-        await frame
-          .locator('[data-driver-dir="@penguinharness/pet-live2d-coopanion"]')
-          .fill(coopanionPackDir);
-        await frame.locator('[data-save-dir="@penguinharness/pet-live2d-coopanion"]').click();
-        await expect(
-          frame.locator('[data-driver-status="@penguinharness/pet-live2d-coopanion"]'),
-        ).toHaveText("Ready", { timeout: 15_000 });
+        await expect(frame.locator("#custom-status-pill")).toHaveText("Ready", { timeout: 15_000 });
+        // Character discovery pills appear for whale & coo; select whale explicitly.
+        await expect(frame.locator('[data-character-option="whale"]')).toBeVisible({
+          timeout: 10_000,
+        });
+        await frame.locator('[data-character-option="whale"]').click();
 
         await frame.getByLabel("Pet name").fill("Mochi");
         await frame.getByLabel("Roam area").selectOption("lower");
