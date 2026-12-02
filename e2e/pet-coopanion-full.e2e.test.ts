@@ -107,18 +107,17 @@ describe("pet + Coopanion Live2D full E2E (headful Electron)", () => {
           timeout: 20_000,
         });
 
-        // --- 3. MODEL-CENTRIC CATALOG SHOWS MODELS WITH ENGINE BADGES ---
-        await expect(
-          frame.locator('[data-model-card="coopanion-whale"] [data-engine-badge="coopanion"]'),
-        ).toHaveText("Coopanion", { timeout: 15_000 });
-        await expect(
-          frame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
-        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
+        // --- 3. MODEL DROPDOWN + ENGINE BADGE ---
+        const modelSelect = frame.locator("[data-model-select]");
+        await expect(modelSelect).toBeVisible({ timeout: 15_000 });
+        await expect(frame.locator("[data-selected-engine-badge]")).toHaveText("Coopanion", {
+          timeout: 15_000,
+        });
 
         await window.screenshot({ path: path.join(outDir, "pet-coopanion-onboarding-prompt.png") });
 
-        // --- 4. USE MY OWN MODEL -> LOAD COOPANION FOLDER & PICK CHARACTER ---
-        await frame.locator('[data-mode-radio="custom"]').check();
+        // --- 4. USE MY OWN MODEL -> LOAD COOPANION FOLDER, VERIFY LOCAL PREVIEW & CHARACTER ---
+        await modelSelect.selectOption("custom");
         await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
         await frame.locator("[data-custom-engine]").selectOption("coopanion");
         await frame.locator("[data-custom-dir]").fill(coopanionPackDir);
@@ -128,11 +127,17 @@ describe("pet + Coopanion Live2D full E2E (headful Electron)", () => {
           timeoutMs: 30_000,
         });
         await expect(frame.locator("#custom-status-pill")).toHaveText("Ready", { timeout: 15_000 });
-        // Character discovery pills appear for whale & coo; select whale explicitly.
+        // Character discovery pills appear for whale & coo; select whale and verify local thumbnail preview loads.
         await expect(frame.locator('[data-character-option="whale"]')).toBeVisible({
           timeout: 10_000,
         });
         await frame.locator('[data-character-option="whale"]').click();
+        const previewImg = frame.locator("[data-preview-img]");
+        await expect(previewImg).toBeVisible({ timeout: 10_000 });
+        const previewWidth = await previewImg.evaluate(
+          (img: HTMLImageElement) => img.naturalWidth,
+        );
+        expect(previewWidth).toBeGreaterThan(0);
 
         await frame.getByLabel("Pet name").fill("Mochi");
         await frame.getByLabel("Roam area").selectOption("lower");

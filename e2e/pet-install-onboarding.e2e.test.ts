@@ -129,24 +129,31 @@ describe("pet plugin install and onboarding workbench (headful Electron)", () =>
         });
         expect(postStateRes.status).toBe(200);
 
-        // 3. The onboarding workbench iframe renders the model-centric setup UI with engine badges.
+        // 3. The onboarding workbench iframe renders the dropdown + preview model-centric UI.
         const onboardingFrame = window.frameLocator('iframe[title="Pet Setup"]');
         await expect(
           onboardingFrame.getByRole("heading", { name: "Set up your Pet" }),
         ).toBeVisible({ timeout: 20_000 });
-        await expect(
-          onboardingFrame.locator('[data-model-card="coopanion-whale"] [data-engine-badge="coopanion"]'),
-        ).toHaveText("Coopanion", { timeout: 15_000 });
-        await expect(
-          onboardingFrame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
-        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
-        await expect(onboardingFrame.locator('[data-mode-card="custom"]')).toBeVisible();
-        await expect(onboardingFrame.locator('[data-mode-card="blank"]')).toBeVisible();
+
+        const modelSelect = onboardingFrame.locator("[data-model-select]");
+        await expect(modelSelect).toBeVisible({ timeout: 15_000 });
+        await expect(onboardingFrame.locator("[data-selected-engine-badge]")).toHaveText(
+          "Coopanion",
+          { timeout: 15_000 },
+        );
+        await expect(onboardingFrame.locator("[data-official-preview-link]")).toBeVisible();
+        await expect(onboardingFrame.locator("[data-preview-box]")).toBeVisible();
 
         await window.screenshot({ path: path.join(outDir, "pet-onboarding-models.png") });
 
+        // Switch dropdown to a Live2D Cubism 5 model and confirm engine badge updates.
+        await modelSelect.selectOption("cubism-haru");
+        await expect(onboardingFrame.locator("[data-selected-engine-badge]")).toHaveText(
+          "Live2D Cubism 5",
+        );
+
         // 4. Choose "Leave blank / Ask Agent", verify Agent prompt panel, and complete setup without a model.
-        await onboardingFrame.locator('[data-mode-radio="blank"]').check();
+        await modelSelect.selectOption("blank");
         await expect(onboardingFrame.locator("[data-blank-agent-panel]")).toBeVisible();
         await expect(onboardingFrame.locator("[data-agent-prompt]")).toContainText(
           "@penguinharness/pet",

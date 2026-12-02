@@ -161,7 +161,7 @@ describe("pet full features and load-time performance (headful Electron)", () =>
         await waitForActive(instance, "@penguinharness/pet", { timeoutMs: 20_000 });
 
         // Enable & configure both Cubism and Coopanion via "Use my own model" so we can test live driver switching!
-        await frame.locator('[data-mode-radio="custom"]').check();
+        await frame.locator("[data-model-select]").selectOption("custom");
         await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
 
         // First load Cubism folder (enables @penguinharness/pet-live2d-cubism & saves modelDir).

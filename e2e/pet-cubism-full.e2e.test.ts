@@ -103,11 +103,9 @@ describe("pet + Live2D Cubism full E2E (headful Electron)", () => {
         });
 
         // --- 3. USE MY OWN MODEL -> LOAD CUBISM 5 MODEL FOLDER ---
-        await expect(
-          frame.locator('[data-model-card="cubism-haru"] [data-engine-badge="cubism"]'),
-        ).toHaveText("Live2D Cubism 5", { timeout: 15_000 });
-
-        await frame.locator('[data-mode-radio="custom"]').check();
+        const modelSelect = frame.locator("[data-model-select]");
+        await expect(modelSelect).toBeVisible({ timeout: 15_000 });
+        await modelSelect.selectOption("custom");
         await expect(frame.locator("[data-custom-model-panel]")).toBeVisible();
         await frame.locator("[data-custom-engine]").selectOption("cubism");
         await frame.locator("[data-custom-dir]").fill(cubismModelDir);
