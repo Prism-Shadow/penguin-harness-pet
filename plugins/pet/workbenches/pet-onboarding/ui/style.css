@@ -144,30 +144,16 @@ p {
 
 .preview-placeholder {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 8px;
   color: var(--wb-muted, #64748b);
-  padding: 8px;
-}
-
-.placeholder-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  border: 1px solid var(--wb-border);
-  background: var(--wb-surface);
-  color: var(--wb-fg, #0f172a);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 12px;
 }
 
 .placeholder-caption {
-  font-size: 0.76rem;
-  line-height: 1.35;
+  font-size: 0.78rem;
+  line-height: 1.4;
 }
 
 .preview-details {

@@ -66,7 +66,6 @@ const doneStats = document.getElementById("done-stats");
 
 const previewImg = document.getElementById("preview-img");
 const previewPlaceholder = document.getElementById("preview-placeholder");
-const placeholderEngine = document.getElementById("placeholder-engine");
 const placeholderCaption = document.getElementById("placeholder-caption");
 
 const builtinDetailPanel = document.getElementById("builtin-detail-panel");
@@ -171,13 +170,12 @@ function updatePreviewLine() {
   previewLine.textContent = summary ? `${name} · ${summary}` : name;
 }
 
-function setPreviewImage(url, altText, fallbackEngineId, fallbackEngineLabel, fallbackCaption) {
+function setPreviewImage(url, altText, fallbackCaption) {
   if (url) {
     previewImg.alt = altText;
     previewImg.onerror = () => {
       previewImg.hidden = true;
       previewPlaceholder.hidden = false;
-      applyEngineBadge(placeholderEngine, fallbackEngineId, fallbackEngineLabel);
       placeholderCaption.textContent = fallbackCaption;
     };
     previewImg.onload = () => {
@@ -196,18 +194,16 @@ function setPreviewImage(url, altText, fallbackEngineId, fallbackEngineLabel, fa
   previewImg.removeAttribute("src");
   previewImg.hidden = true;
   previewPlaceholder.hidden = false;
-  applyEngineBadge(placeholderEngine, fallbackEngineId, fallbackEngineLabel);
   placeholderCaption.textContent = fallbackCaption;
 }
 
 function renderPreviewBox() {
   if (selectedChoice === "blank") {
-    setPreviewImage(null, "", "neutral", "Optional", "No model");
+    setPreviewImage(null, "", "No preview.");
     return;
   }
 
   if (selectedChoice === "custom") {
-    const eng = ENGINES[customState.engine];
     if (customState.engine === "coopanion" && customState.valid && customState.dir) {
       const activePack = customPackInput.value.trim() || customState.pack;
       const charInfo = customState.characters.find((c) => c.id === activePack);
@@ -216,28 +212,26 @@ function renderPreviewBox() {
         setPreviewImage(
           `${PET_MODELS_URL}/preview?${qs.toString()}`,
           charInfo.name || activePack,
-          "coopanion",
-          eng.label,
-          "Ready",
+          "No preview image.",
         );
         return;
       }
-      setPreviewImage(null, "", "coopanion", eng.label, "Ready");
+      setPreviewImage(null, "", "No preview image.");
       return;
     }
 
     if (customState.engine === "cubism" && customState.valid) {
-      setPreviewImage(null, "", "cubism", eng.label, "Ready");
+      setPreviewImage(null, "", "No preview image.");
       return;
     }
 
-    setPreviewImage(null, "", customState.engine, eng.label, "Local folder");
+    setPreviewImage(null, "", "Preview is not available until loaded.");
     return;
   }
 
   const model = findBuiltinModel(selectedChoice);
   if (!model) {
-    setPreviewImage(null, "", "neutral", "Pet", "");
+    setPreviewImage(null, "", "No preview.");
     return;
   }
 
@@ -246,9 +240,7 @@ function renderPreviewBox() {
     setPreviewImage(
       `${PET_MODELS_URL}/preview?${qs.toString()}`,
       model.name,
-      model.engineId,
-      model.engine,
-      "Ready",
+      "No preview image.",
     );
     return;
   }
@@ -256,9 +248,7 @@ function renderPreviewBox() {
   setPreviewImage(
     null,
     "",
-    model.engineId,
-    model.engine,
-    model.installed ? "Ready" : "Not downloaded",
+    model.installed ? "No preview image." : "Preview is not available until download.",
   );
 }
 
