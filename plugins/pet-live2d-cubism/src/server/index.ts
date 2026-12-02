@@ -26,7 +26,7 @@ import { Bind, Component, Interface, Use } from "@prismshadow/penguin-core/plugi
 import type { Plugin } from "@prismshadow/penguin-core/plugin";
 import { Hono } from "hono";
 import { existsSync } from "node:fs";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -155,9 +155,30 @@ export function cubismModelRoutes(deps: { settings: () => CubismSettings }): Hon
     const dir = deps.settings().modelDir;
     if (dir === "") return c.json({ error: "no_model" }, 404);
     const raw = c.req.path.split("/model/")[1] ?? "";
+    if (raw === "pet.model3.json") {
+      const direct = await containedFile(dir, raw);
+      if (direct === null) {
+        const fallback = await findFallbackModelJson(dir);
+        if (fallback !== null) return serveContainedFile(c, dir, fallback);
+      }
+    }
     return serveContainedFile(c, dir, raw);
   });
   return app;
+}
+
+/** Falls back to the first `*.model3.json` in `dir` when `pet.model3.json` is absent. */
+async function findFallbackModelJson(dir: string): Promise<string | null> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    const match = entries
+      .filter((e) => e.isFile() && e.name.endsWith(".model3.json"))
+      .map((e) => e.name)
+      .sort()[0];
+    return match ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
