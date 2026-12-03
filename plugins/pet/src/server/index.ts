@@ -60,6 +60,11 @@ export const PET_PACKAGE = "@penguinharness/pet";
     ],
     "PluginLibraryModule.workbenches": [
       {
+        id: "pet.workbench.pet",
+        name: "pet",
+        path: "workbenches/pet",
+      },
+      {
         id: "pet.workbench.pet-onboarding",
         name: "pet-onboarding",
         path: "workbenches/pet-onboarding",

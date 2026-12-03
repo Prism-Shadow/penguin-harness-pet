@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pet Settings</title>
+    <link rel="stylesheet" href="/workbench-ui.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main class="page" data-pet-workbench>
+      <header class="hero">
+        <div class="avatar-preview" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="5.5" cy="9.5" r="1.75" />
+            <circle cx="9.7" cy="6" r="1.85" />
+            <circle cx="14.3" cy="6" r="1.85" />
+            <circle cx="18.5" cy="9.5" r="1.75" />
+            <path d="M12 11c-2.5 0-4.9 2.2-5.1 4.8-.15 1.8 1.25 3.2 3 3.2.85 0 1.45-.35 2.1-.35s1.25.35 2.1.35c1.75 0 3.15-1.4 3-3.2-.2-2.6-2.6-4.8-5.1-4.8Z" />
+          </svg>
+        </div>
+        <div class="hero-text">
+          <h1 id="page-title">Pet Settings</h1>
+          <div class="hero-badges">
+            <span class="meta-pill" id="hero-agent-pill" data-active-agent>Agent: —</span>
+            <span class="meta-pill" id="hero-stats-pill">—</span>
+          </div>
+        </div>
+      </header>
+
+      <p id="error" class="error" role="alert" hidden></p>
+      <p id="status-banner" class="notice" role="status" hidden></p>
+
+      <!-- Live2D / Figure Appearance -->
+      <section class="card" data-pet-models-section>
+        <div class="section-header">
+          <div class="section-title-group">
+            <span id="model-select-label" class="section-title">Live2D Model</span>
+            <span id="model-counter" class="model-counter" data-model-counter hidden></span>
+          </div>
+          <button type="button" id="refresh-models-btn" class="link-btn">Refresh</button>
+        </div>
+
+        <div class="selector-row">
+          <button
+            type="button"
+            id="model-prev-btn"
+            class="step-btn"
+            data-model-prev
+            aria-label="Previous model"
+            title="Previous model"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 3.5L5.5 8 10 12.5" />
+            </svg>
+          </button>
+          <div id="model-dropdown" class="model-dropdown" data-open="false">
+            <button
+              type="button"
+              id="model-trigger"
+              class="model-trigger"
+              data-model-select
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-labelledby="model-select-label"
+            >
+              <span id="model-trigger-content" class="model-trigger-content">Loading…</span>
+              <svg class="model-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              id="model-menu"
+              class="model-menu"
+              role="listbox"
+              aria-labelledby="model-select-label"
+              hidden
+            ></div>
+          </div>
+          <button
+            type="button"
+            id="model-next-btn"
+            class="step-btn"
+            data-model-next
+            aria-label="Next model"
+            title="Next model"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3.5L10.5 8 6 12.5" />
+            </svg>
+          </button>
+        </div>
+
+        <p id="model-notice" class="notice" role="status" hidden></p>
+
+        <div class="preview-layout">
+          <div class="preview-frame" data-preview-box>
+            <img id="preview-img" class="preview-img" alt="Preview" data-preview-img hidden />
+            <div id="preview-placeholder" class="preview-placeholder" data-preview-placeholder>
+              <span class="placeholder-caption" id="placeholder-caption">Preview is not available until download.</span>
+            </div>
+          </div>
+
+          <div class="preview-details">
+            <div id="builtin-detail-panel" class="detail-panel" data-builtin-detail-panel>
+              <div class="detail-header">
+                <div class="detail-title-group">
+                  <h3 id="builtin-name" data-selected-model-name>DeepSeek Chan</h3>
+                  <span class="engine-badge engine-badge-coopanion" id="builtin-engine-badge">Coopanion</span>
+                </div>
+                <span class="status-pill" id="builtin-status-pill" data-state="not-installed">Not downloaded</span>
+              </div>
+
+              <p class="wb-muted detail-desc" id="builtin-desc"></p>
+              <p class="detail-meta" id="builtin-source-meta"></p>
+
+              <div class="detail-actions">
+                <button type="button" class="wb-primary" id="builtin-apply-btn" data-apply-model>
+                  Apply model
+                </button>
+                <a
+                  id="builtin-preview-link"
+                  class="ext-link"
+                  href="https://github.com/Pal-AI-Lab/Coopanion"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Official preview &#8599;
+                </a>
+              </div>
+            </div>
+
+            <div id="custom-model-panel" class="detail-panel" data-custom-model-panel hidden>
+              <div class="detail-header">
+                <span id="custom-inspect-msg" class="inspect-msg" hidden></span>
+                <span class="status-pill" id="custom-status-pill" data-state="not-installed">Set folder</span>
+              </div>
+
+              <div class="custom-grid">
+                <div class="field">
+                  <label for="custom-engine">Engine</label>
+                  <select id="custom-engine" data-custom-engine>
+                    <option value="coopanion">Coopanion</option>
+                    <option value="cubism">Live2D Cubism 5</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="custom-dir" id="custom-dir-label">Folder</label>
+                  <div class="inline-row">
+                    <input
+                      id="custom-dir"
+                      type="text"
+                      placeholder="/path/to/model"
+                      data-custom-dir
+                    />
+                    <button type="button" class="wb-secondary" id="custom-browse-btn" data-custom-browse>
+                      Browse…
+                    </button>
+                    <button type="button" class="wb-secondary" id="custom-load-btn" data-custom-load>
+                      Load
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="custom-character-section" class="character-section" hidden>
+                <div class="character-header">
+                  <label for="custom-pack-input">Character</label>
+                  <div id="custom-character-list" class="character-pills"></div>
+                </div>
+                <input id="custom-pack-input" type="text" placeholder="whale" />
+              </div>
+
+              <div class="detail-actions">
+                <button type="button" class="wb-primary" id="custom-apply-btn">Apply local model</button>
+              </div>
+            </div>
+
+            <div id="none-model-panel" class="detail-panel" hidden>
+              <p class="wb-muted detail-desc">Hide the desktop pet figure while keeping settings and history.</p>
+              <div class="detail-actions">
+                <button type="button" class="wb-secondary" id="none-apply-btn">Hide figure</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Agent Binding -->
+      <section class="card" data-pet-agent-section>
+        <div class="section-header">
+          <span class="section-title">Chat Agent</span>
+          <span class="status-pill" id="agent-active-badge" data-state="ready" data-agent-badge>—</span>
+        </div>
+        <div class="agent-row">
+          <div class="field">
+            <label for="pet-agent-select">Agent powering pet conversation</label>
+            <select id="pet-agent-select" data-pet-agent-select>
+              <option value="">Loading…</option>
+            </select>
+          </div>
+          <button type="button" id="agent-save-btn" class="wb-secondary">Use agent</button>
+        </div>
+      </section>
+
+      <!-- Companion Care & Status -->
+      <section class="card" data-pet-care-section>
+        <div class="section-header">
+          <span class="section-title">Companion Care</span>
+          <span class="wb-muted care-streak" id="care-streak"></span>
+        </div>
+        <div class="care-grid">
+          <div class="stat-tile">
+            <span class="stat-label">Fullness</span>
+            <span class="stat-value" id="stat-fullness">—</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">Treats</span>
+            <span class="stat-value" id="stat-food">—</span>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-label">Coins</span>
+            <span class="stat-value" id="stat-coins">—</span>
+          </div>
+        </div>
+        <div class="care-actions">
+          <button type="button" id="care-feed-btn" class="wb-secondary">Feed (+20)</button>
+          <button type="button" id="care-checkin-btn" class="wb-secondary">Daily check-in (+1)</button>
+          <button type="button" id="care-buy-btn" class="wb-secondary">Buy 2 treats (1 coin)</button>
+        </div>
+      </section>
+
+      <!-- General & Habits -->
+      <form id="settings-form" class="card">
+        <div class="section-header">
+          <span class="section-title">General &amp; Habits</span>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="pet-name">Pet name</label>
+            <input id="pet-name" name="petName" type="text" maxlength="40" placeholder="Pingu" required />
+          </div>
+          <div class="field">
+            <label for="pet-area">Roam area</label>
+            <select id="pet-area" name="area">
+              <option value="page">Whole page</option>
+              <option value="lower">Lower half</option>
+              <option value="dock">Bottom edge</option>
+              <option value="spot">Stay in place</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pet-talk">Chatter</label>
+            <select id="pet-talk" name="talk">
+              <option value="normal">Normal</option>
+              <option value="quiet">Quiet</option>
+              <option value="rare">Rare</option>
+              <option value="chatty">Chatty</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="save-btn" type="submit" class="wb-primary">Save settings</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- Server-side folder picker dialog -->
+    <div id="folder-picker-backdrop" class="picker-backdrop" data-folder-picker hidden>
+      <div class="picker-modal" role="dialog" aria-modal="true" aria-labelledby="folder-picker-title">
+        <div class="picker-header">
+          <h2 id="folder-picker-title">Choose model folder</h2>
+          <button type="button" id="folder-picker-close" class="picker-icon-btn" aria-label="Close">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <div id="folder-picker-places" class="picker-places" hidden></div>
+        <div class="picker-nav">
+          <button type="button" id="folder-picker-up" class="wb-secondary picker-up-btn">Up</button>
+          <input type="text" id="folder-picker-path" class="picker-path-input" aria-label="Current folder path" />
+          <button type="button" id="folder-picker-go" class="wb-secondary picker-go-btn">Go</button>
+        </div>
+        <p id="folder-picker-error" class="picker-error" role="alert" hidden></p>
+        <div id="folder-picker-list" class="picker-list" role="listbox" aria-label="Folders"></div>
+        <div class="picker-footer">
+          <label class="picker-hidden-toggle">
+            <input type="checkbox" id="folder-picker-show-hidden" />
+            <span>Show hidden</span>
+          </label>
+          <div class="picker-footer-actions">
+            <button type="button" id="folder-picker-cancel" class="wb-secondary">Cancel</button>
+            <button type="button" id="folder-picker-select" class="wb-primary" data-folder-picker-select>
+              Select this folder
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

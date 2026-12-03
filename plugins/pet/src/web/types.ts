@@ -7,6 +7,15 @@ export type RoamArea = "page" | "lower" | "dock" | "spot";
 export type TalkFreq = "off" | "rare" | "normal" | "chatty";
 export type PetLanguage = "zh" | "en";
 
+export interface PanelFigureState {
+  driver?: string;
+  modelId?: string;
+  pack?: string;
+  characterName?: string;
+  characterAbout?: string;
+  [key: string]: unknown;
+}
+
 /** Snapshot of everything the dialog and the context menu read. */
 export interface PanelState {
   name: string;
@@ -18,6 +27,11 @@ export interface PanelState {
   area: RoamArea;
   talk: TalkFreq;
   language: PetLanguage;
+  /** Project + Agent currently bound to pet dialogue (absent = auto-discovered). */
+  projectId?: string;
+  agentId?: string;
+  /** Active Live2D / figure configuration. */
+  figure?: PanelFigureState;
   /** Whether today's sign-in reward has already been taken. */
   checkedInToday: boolean;
   /** Consecutive days signed in (including today once taken, or the streak that continues today). */
@@ -35,6 +49,8 @@ export interface PanelCallbacks {
   onToggleRest(): void;
   onAreaChange(area: RoamArea): void;
   onTalkChange(talk: TalkFreq): void;
+  onFigureChange(figure: Record<string, unknown>): void;
+  onAgentChange(projectId: string, agentId: string): void;
   onOpenSettings(): void;
   onCloseDialog(): void;
   onCloseMenu(): void;

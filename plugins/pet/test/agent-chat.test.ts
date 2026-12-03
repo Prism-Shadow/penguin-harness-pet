@@ -4,6 +4,8 @@ import {
   buildPetPrompt,
   describeActiveCharacter,
   figureIdentityKey,
+  formatPetChatError,
+  PetAgentError,
   resolvePetAgent,
   type PetChatDoc,
 } from "../src/web/agent-chat.js";
@@ -216,5 +218,37 @@ describe("pet agent-chat persona & identity", () => {
     expect(postedPrompts[0]).toContain("你是谁？");
     expect(deltas).toContain("喵~");
     expect(result.text).toBe("喵~ 我是小哈基米！");
+  });
+
+  it("surfaces no_default_model session errors with a clear localized message", async () => {
+    const fakeFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "no_default_model",
+            message: "This Project has no default model.",
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await askPetAgent({
+        doc: { pet: { projectId: "default_project", agentId: "pet" } },
+        userMessage: "hi",
+        lang: "zh",
+        fetchImpl: fakeFetch as unknown as typeof fetch,
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(PetAgentError);
+    expect((caught as PetAgentError).code).toBe("no_default_model");
+    expect((caught as PetAgentError).status).toBe(400);
+    expect(formatPetChatError(caught, "zh")).toContain("默认模型");
+    expect(formatPetChatError(caught, "en")).toContain("default model");
   });
 });

@@ -8,7 +8,9 @@
  * pointer events.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { askPetAgent, type PetChatDoc } from "./agent-chat.js";
+import { toastError } from "@prismshadow/penguin-ui";
+import { askPetAgent, formatPetChatError, type PetChatDoc } from "./agent-chat.js";
+import { AgentCard, AppearanceCard } from "./settings-cards.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -133,6 +135,9 @@ function panelStateFromDoc(
     area: normalizeArea(pet.area),
     talk: normalizeTalk(pet.talk),
     language: ui.language,
+    ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
+    ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
+    ...(pet.figure ? { figure: pet.figure } : {}),
     checkedInToday,
     streak,
     dialogOpen: ui.dialogOpen,
@@ -249,6 +254,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
@@ -295,6 +301,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       if (chatBusyRef.current) return;
       const lang = detectLanguage();
       setLanguage(lang);
+      setChatError(null);
       chatBusyRef.current = true;
       setChatBusy(true);
       const ac = new AbortController();
@@ -321,13 +328,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }
       } catch (err) {
         if (!unmountedRef.current && !ac.signal.aborted) {
-          const detail = err instanceof Error ? err.message : String(err);
-          say(
-            lang === "zh"
-              ? `现在联系不上 Agent（${detail}）`
-              : `Couldn't reach the agent (${detail})`,
-            5_500,
-          );
+          if (bubbleTimerRef.current !== null) {
+            clearTimeout(bubbleTimerRef.current);
+            bubbleTimerRef.current = null;
+          }
+          setBubbleText(null);
+          const msg = formatPetChatError(err, lang);
+          setChatError(msg);
+          toastError(msg);
         }
       } finally {
         if (chatAbortRef.current === ac) chatAbortRef.current = null;
@@ -720,6 +728,10 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     onToggleRest: handleToggleRest,
     onAreaChange: (area) => void applyUpdate({ pet: { area } }),
     onTalkChange: (talk) => void applyUpdate({ pet: { talk } }),
+    onFigureChange: (figure) =>
+      void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } }),
+    onAgentChange: (projectId, agentId) =>
+      void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } }),
     onOpenSettings: () => {
       setLanguage(detectLanguage());
       setDialogOpen(true);
@@ -852,52 +864,74 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             position: "absolute",
             left: 0,
             top: 0,
-            width: "268px",
+            width: "284px",
             pointerEvents: "auto",
             zIndex: 45,
             transform: "translate3d(80vw, calc(100vh - 24px), 0) translate(-50%, -100%)",
           }}
-          className="pointer-events-auto absolute z-45 flex items-center gap-1.5 rounded-xl border border-line bg-overlay p-1.5 shadow-xl"
+          className="pointer-events-auto absolute z-45 flex flex-col gap-1.5 rounded-xl border border-line bg-overlay p-2 shadow-xl"
           onSubmit={(e) => {
             e.preventDefault();
             const text = chatDraft.trim();
             if (!text || chatBusy) return;
             setChatDraft("");
+            setChatError(null);
             void sendToAgent(text);
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();
               setChatOpen(false);
+              setChatError(null);
             }
           }}
         >
-          <input
-            ref={chatInputRef}
-            type="text"
-            value={chatDraft}
-            disabled={chatBusy}
-            onChange={(e) => setChatDraft(e.target.value)}
-            placeholder={
-              language === "zh" ? `和 ${panelState.name} 说点什么…` : `Say something to ${panelState.name}…`
-            }
-            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
-          />
-          <button
-            type="submit"
-            disabled={chatBusy || !chatDraft.trim()}
-            className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-45"
-          >
-            {chatBusy ? "…" : language === "zh" ? "发送" : "Send"}
-          </button>
-          <button
-            type="button"
-            aria-label={language === "zh" ? "关闭对话" : "Close chat"}
-            onClick={() => setChatOpen(false)}
-            className="shrink-0 rounded-lg px-1.5 py-1 text-xs text-fg-muted hover:text-fg"
-          >
-            ×
-          </button>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={chatInputRef}
+              type="text"
+              value={chatDraft}
+              disabled={chatBusy}
+              onChange={(e) => {
+                setChatDraft(e.target.value);
+                if (chatError) setChatError(null);
+              }}
+              placeholder={
+                language === "zh"
+                  ? `和 ${panelState.name} 说点什么…`
+                  : `Say something to ${panelState.name}…`
+              }
+              className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
+            />
+            <button
+              type="submit"
+              disabled={chatBusy || !chatDraft.trim()}
+              className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-45"
+            >
+              {chatBusy ? "…" : language === "zh" ? "发送" : "Send"}
+            </button>
+            <button
+              type="button"
+              aria-label={language === "zh" ? "关闭对话" : "Close chat"}
+              onClick={() => {
+                setChatOpen(false);
+                setChatError(null);
+              }}
+              className="shrink-0 rounded-lg px-1.5 py-1 text-xs text-fg-muted hover:text-fg"
+            >
+              ×
+            </button>
+          </div>
+          {chatError && (
+            <p
+              role="alert"
+              data-pet-chat-error
+              style={{ color: "var(--ui-danger, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
+              className="px-1"
+            >
+              {chatError}
+            </p>
+          )}
         </form>
       )}
 
@@ -949,6 +983,20 @@ export function PetPage() {
         <h1 className="text-lg font-semibold text-fg">{state.name}</h1>
         <p className="text-xs text-fg-muted">{copy.dialogSubtitle}</p>
       </div>
+      <AppearanceCard
+        state={state}
+        open={true}
+        onFigureChange={(figure) =>
+          void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
+        }
+      />
+      <AgentCard
+        state={state}
+        open={true}
+        onAgentChange={(projectId, agentId) =>
+          void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
+        }
+      />
       <CheckInCard
         state={state}
         copy={copy}

@@ -240,6 +240,38 @@ export interface AskPetAgentResult {
   figureKey: string;
 }
 
+export class PetAgentError extends Error {
+  readonly status?: number;
+  readonly code?: string;
+  constructor(message: string, opts?: { status?: number; code?: string }) {
+    super(message);
+    this.name = "PetAgentError";
+    if (opts?.status !== undefined) this.status = opts.status;
+    if (opts?.code !== undefined) this.code = opts.code;
+  }
+}
+
+/** Formats an Agent chat failure into a concise user-facing message. */
+export function formatPetChatError(err: unknown, lang: PetLanguage): string {
+  const code = err instanceof PetAgentError ? err.code : undefined;
+  const status = err instanceof PetAgentError ? err.status : undefined;
+  if (code === "no_default_model") {
+    return lang === "zh"
+      ? "当前项目未配置默认模型，请先到「模型」页面配置默认模型。"
+      : "No default model is configured for this project. Set a default model on the Models page first.";
+  }
+  if (code === "unauthorized" || status === 401) {
+    return lang === "zh" ? "登录状态已失效，请重新登录。" : "Session expired. Please sign in again.";
+  }
+  const detail = err instanceof Error && err.message ? err.message : "";
+  if (detail) {
+    return lang === "zh" ? `对话失败：${detail}` : `Chat failed: ${detail}`;
+  }
+  return lang === "zh"
+    ? "对话失败，请检查 Agent 与模型配置。"
+    : "Chat failed. Check the agent and model configuration.";
+}
+
 async function createAgentSession(
   target: PetAgentTarget,
   fetchImpl: typeof fetch,
@@ -255,12 +287,13 @@ async function createAgentSession(
   );
   const body = (await res.json().catch(() => ({}))) as {
     session?: { sessionId?: string };
-    error?: { message?: string };
+    error?: { code?: string; message?: string };
     message?: string;
   };
   if (!res.ok || !body.session?.sessionId) {
-    throw new Error(
+    throw new PetAgentError(
       body.error?.message || body.message || `Could not start agent session (${res.status})`,
+      { status: res.status, code: body.error?.code },
     );
   }
   return body.session.sessionId;
@@ -336,6 +369,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     let partialText = "";
     let finalText = "";
     let errorMessage = "";
+    let errorCode: string | undefined;
     let sawRunning = false;
     let settled = false;
 
@@ -373,6 +407,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
             event_type?: string;
             text?: string;
             status?: string;
+            error_code?: string;
             error_message?: string;
           };
         };
@@ -397,15 +432,17 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
           }
         } else if (rec.type === "event_msg") {
           if (rec.payload?.type === "request_end") {
-            if (
-              (rec.payload.status === "fatal" || rec.payload.status === "retryable") &&
-              typeof rec.payload.error_message === "string"
-            ) {
-              errorMessage = rec.payload.error_message;
+            if (rec.payload.status === "fatal" || rec.payload.status === "retryable") {
+              if (typeof rec.payload.error_message === "string") {
+                errorMessage = rec.payload.error_message;
+              }
+              if (typeof rec.payload.error_code === "string") {
+                errorCode = rec.payload.error_code;
+              }
             }
           } else if (rec.payload?.type === "task_end") {
             if (!finalText && !partialText && errorMessage) {
-              finish(new Error(errorMessage));
+              finish(new PetAgentError(errorMessage, { code: errorCode }));
             } else {
               finish();
             }
@@ -421,7 +458,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
               sawRunning = true;
             } else if (data.state === "idle" && sawRunning) {
               if (!finalText && !partialText && errorMessage) {
-                finish(new Error(errorMessage));
+                finish(new PetAgentError(errorMessage, { code: errorCode }));
               } else {
                 finish();
               }
@@ -454,11 +491,10 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
         error?: { code?: string; message?: string };
         message?: string;
       };
-      const err = new Error(
+      throw new PetAgentError(
         errBody.error?.message || errBody.message || `Agent request failed (${postRes.status})`,
-      ) as Error & { status?: number };
-      err.status = postRes.status;
-      throw err;
+        { status: postRes.status, code: errBody.error?.code },
+      );
     }
 
     let reply = await donePromise;
@@ -466,7 +502,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       reply = await readLatestAssistantText(sid, fetchImpl);
     }
     if (!reply) {
-      throw new Error(errorMessage || "Agent returned an empty reply");
+      throw new PetAgentError(errorMessage || "Agent returned an empty reply", { code: errorCode });
     }
     return reply;
   };

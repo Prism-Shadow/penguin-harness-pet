@@ -1,0 +1,26 @@
+{
+  "name": "pet",
+  "version": "1.0.0",
+  "description": "Pet companion settings, Live2D appearance, agent binding, and care",
+  "penguin": {
+    "workbench": {
+      "entry": "index.ts",
+      "title": "Pet",
+      "titleZh": "宠物",
+      "appCenter": {
+        "show": true,
+        "icon": "ui/icon.svg"
+      },
+      "ui": {
+        "tabs": [
+          {
+            "id": "settings",
+            "title": "Settings",
+            "titleZh": "设置",
+            "path": "ui/index.html"
+          }
+        ]
+      }
+    }
+  }
+}

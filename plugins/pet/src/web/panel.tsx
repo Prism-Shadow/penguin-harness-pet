@@ -19,6 +19,7 @@ import {
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
 import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { AgentCard, AppearanceCard } from "./settings-cards.js";
 import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
 
 /* ---------- copy ---------- */
@@ -431,6 +432,16 @@ export function PetDialog({ state, callbacks }: { state: PanelState; callbacks: 
       widthClass="sm:max-w-lg"
     >
       <div className="space-y-3">
+        <AppearanceCard
+          state={state}
+          open={state.dialogOpen}
+          onFigureChange={callbacks.onFigureChange}
+        />
+        <AgentCard
+          state={state}
+          open={state.dialogOpen}
+          onAgentChange={callbacks.onAgentChange}
+        />
         <CheckInCard state={state} copy={copy} onCheckIn={callbacks.onCheckIn} />
         <UsageCard open={state.dialogOpen} copy={copy} />
         <StatusCard state={state} copy={copy} onFeed={callbacks.onFeed} />
