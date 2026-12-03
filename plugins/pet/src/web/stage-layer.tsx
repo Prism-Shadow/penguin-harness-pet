@@ -8,6 +8,7 @@
  * pointer events.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askPetAgent, type PetChatDoc } from "./agent-chat.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -40,35 +41,14 @@ const TOKENS_PER_COIN = 1_000_000;
 const FOOD_PER_COIN = 2;
 const STARTER_FOOD = 3;
 
-const TALK_LINES: Record<PetLanguage, readonly string[]> = {
-  zh: [
-    "今天也在认真写代码呀～",
-    "摸摸头，给你加满灵感！",
-    "累了的话记得喝口水休息一下～",
-    "Token 正在努力变成小鱼干！",
-    "我在这儿陪着你呢。",
-  ],
-  en: [
-    "Shipping good code today~",
-    "Headpats received! +10 inspiration.",
-    "Remember to grab some water!",
-    "Turning Tokens into fish kibble…",
-    "Right here with you.",
-  ],
-};
-
-interface StoredPetDoc {
-  pet?: {
-    name?: string;
-    fullness?: number;
-    food?: number;
+interface StoredPetDoc extends PetChatDoc {
+  pet?: NonNullable<PetChatDoc["pet"]> & {
     coins?: number;
     mined?: number;
     gift?: boolean;
     talk?: string;
     area?: string;
     checkin?: { last?: string; streak?: number };
-    figure?: { driver?: string; [key: string]: unknown };
   };
   mood?: {
     doing?: string;
@@ -266,6 +246,9 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
 
   const [resting, setResting] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
@@ -273,6 +256,10 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   const [figureReady, setFigureReady] = useState(false);
   const unmountedRef = useRef(false);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const chatBusyRef = useRef(false);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatBoxRef = useRef<HTMLFormElement>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -281,16 +268,20 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     lastX: number;
   } | null>(null);
 
-  const say = useCallback((text: string, durationMs = 4_200) => {
+  const say = useCallback((text: string, durationMs = 5_000) => {
     if (unmountedRef.current) return;
     if (bubbleTimerRef.current !== null) clearTimeout(bubbleTimerRef.current);
     setBubbleText(text);
     figureRef.current?.talk?.();
-    bubbleTimerRef.current = setTimeout(() => {
-      if (unmountedRef.current) return;
-      setBubbleText(null);
+    if (durationMs > 0) {
+      bubbleTimerRef.current = setTimeout(() => {
+        if (unmountedRef.current) return;
+        setBubbleText(null);
+        bubbleTimerRef.current = null;
+      }, durationMs);
+    } else {
       bubbleTimerRef.current = null;
-    }, durationMs);
+    }
   }, []);
 
   const applyUpdate = useCallback(async (update: Record<string, unknown>) => {
@@ -298,6 +289,54 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     if (next !== null) setDoc(next);
     return next;
   }, []);
+
+  const sendToAgent = useCallback(
+    async (userMessage: string) => {
+      if (chatBusyRef.current) return;
+      const lang = detectLanguage();
+      setLanguage(lang);
+      chatBusyRef.current = true;
+      setChatBusy(true);
+      const ac = new AbortController();
+      chatAbortRef.current = ac;
+      say("…", 0);
+      try {
+        const result = await askPetAgent({
+          doc: docRef.current,
+          userMessage,
+          lang,
+          signal: ac.signal,
+          onDelta: (partial) => {
+            if (!unmountedRef.current) say(partial, 0);
+          },
+          onSessionReady: (sessionId, figureKey) => {
+            void applyUpdate({
+              pet: { chatSessionId: sessionId, chatFigureKey: figureKey },
+            });
+          },
+        });
+        if (!unmountedRef.current) {
+          figureRef.current?.cue?.("bounce");
+          say(result.text, 7_000);
+        }
+      } catch (err) {
+        if (!unmountedRef.current && !ac.signal.aborted) {
+          const detail = err instanceof Error ? err.message : String(err);
+          say(
+            lang === "zh"
+              ? `现在联系不上 Agent（${detail}）`
+              : `Couldn't reach the agent (${detail})`,
+            5_500,
+          );
+        }
+      } finally {
+        if (chatAbortRef.current === ac) chatAbortRef.current = null;
+        chatBusyRef.current = false;
+        if (!unmountedRef.current) setChatBusy(false);
+      }
+    },
+    [applyUpdate, say],
+  );
 
   // Initial load + starter gift + periodic state poll & token mining
   useEffect(() => {
@@ -417,13 +456,27 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       root: mountEl,
       bounds,
       start: { x: Math.round(b0.W * 0.82), y: b0.floorY },
-      emit(kind: string) {
+      emit(kind: string, detail?: unknown) {
         if (cancelled || unmountedRef.current) return;
         if (kind === "touch") {
-          const lines = TALK_LINES[detectLanguage()];
-          const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-          say(pick);
+          const touchKind =
+            detail && typeof detail === "object" && "kind" in detail
+              ? (detail as { kind?: unknown }).kind
+              : undefined;
+          if (touchKind !== undefined && touchKind !== "poke" && touchKind !== "pet") {
+            return;
+          }
           figureRef.current?.cue?.("bounce");
+          const lang = detectLanguage();
+          void sendToAgent(
+            lang === "zh"
+              ? touchKind === "pet"
+                ? "（用户温柔地摸了摸你，请用当前角色身份简短回应一句）"
+                : "（用户轻轻戳了你一下，请用当前角色身份自然地打个招呼或回应一句）"
+              : touchKind === "pet"
+                ? "(The user gently petted you. React briefly in character.)"
+                : "(The user gently poked you. Greet or react briefly in character.)",
+          );
         }
       },
       talk(text: string) {
@@ -469,13 +522,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         // ignore third-party driver disposal error
       }
     };
-  }, [initialLoaded, driverConfigKey, drivers, say]);
+  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent]);
 
-  // Clear pending bubble timer on unmount
+  // Clear pending bubble timer and in-flight agent chat on unmount
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      chatAbortRef.current?.abort();
       if (bubbleTimerRef.current !== null) {
         clearTimeout(bubbleTimerRef.current);
         bubbleTimerRef.current = null;
@@ -483,18 +537,25 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
+  // Focus the inline chat input whenever opened
+  useEffect(() => {
+    if (chatOpen) {
+      requestAnimationFrame(() => chatInputRef.current?.focus());
+    }
+  }, [chatOpen]);
+
   // Sync conditions into the figure
   useEffect(() => {
     const fig = figureRef.current;
     if (!fig) return;
     const area = normalizeArea(doc.pet?.area);
     fig.set?.({
-      roam: area === "spot" || resting ? "off" : "free",
-      dialogOpen,
+      roam: area === "spot" || resting || chatOpen ? "off" : "free",
+      dialogOpen: dialogOpen || chatOpen,
       state: resting ? "sleep" : (doc.mood?.doing ?? "idle"),
       dark: isDarkDocument(),
     });
-  }, [doc.pet?.area, doc.mood?.doing, resting, dialogOpen, figureReady]);
+  }, [doc.pet?.area, doc.mood?.doing, resting, dialogOpen, chatOpen, figureReady]);
 
   // Animation loop: steps the figure and positions hitBox & speech bubble
   useEffect(() => {
@@ -518,9 +579,15 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }
         const bubbleEl = bubbleRef.current;
         if (bubbleEl && layout.bubble) {
-          const bx = Math.max(70, Math.min((window.innerWidth || 800) - 70, layout.bubble.x));
+          const bx = Math.max(90, Math.min((window.innerWidth || 800) - 90, layout.bubble.x));
           const by = Math.max(44, layout.bubble.y);
           bubbleEl.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
+        }
+        const chatEl = chatBoxRef.current;
+        if (chatEl && layout.bubble) {
+          const cx = Math.max(150, Math.min((window.innerWidth || 800) - 150, layout.bubble.x));
+          const cy = Math.min((window.innerHeight || 600) - 18, Math.max(92, (hit?.y ?? layout.bubble.y) + (hit?.r ?? 60) + 12));
+          chatEl.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translate(-50%, -100%)`;
         }
       }
       rafId = requestAnimationFrame(frame);
@@ -535,10 +602,10 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
-  // Periodic roam & chatter habits
+  // Periodic roam habit (chatter is driven by the Agent on interaction rather than hardcoded lines)
   useEffect(() => {
     const id = setInterval(() => {
-      if (resting || dialogOpen) return;
+      if (resting || dialogOpen || chatOpen) return;
       const fig = figureRef.current;
       if (!fig) return;
       const area = normalizeArea(docRef.current.pet?.area);
@@ -548,16 +615,9 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         const targetX = margin + Math.random() * Math.max(80, W - margin * 2);
         fig.walk?.(targetX, false);
       }
-      const talk = normalizeTalk(docRef.current.pet?.talk);
-      const chance = talk === "off" ? 0 : talk === "rare" ? 0.08 : talk === "chatty" ? 0.45 : 0.2;
-      if (Math.random() < chance) {
-        const lines = TALK_LINES[detectLanguage()];
-        const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-        say(pick);
-      }
     }, 10_000);
     return () => clearInterval(id);
-  }, [resting, dialogOpen, say]);
+  }, [resting, dialogOpen, chatOpen]);
 
   // Actions
   const handleFeed = useCallback(() => {
@@ -567,14 +627,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     const lang = detectLanguage();
     if (food < 1) {
       say(
-        lang === "zh" ? "口粮吃光啦，去商店买点小鱼干吧～" : "Out of food! Grab some in the shop~",
+        lang === "zh" ? "口粮吃光啦，去商店补一点吧～" : "Out of treats! Grab some in the shop~",
       );
       return;
     }
     const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
     figureRef.current?.cue?.("cheer");
     figureRef.current?.do?.("excited");
-    say(lang === "zh" ? "阿姆阿姆，真香！(+20)" : "Nom nom, delicious! (+20)");
+    say(lang === "zh" ? "好吃！(+20)" : "Yum! (+20)");
     void applyUpdate({
       pet: { fullness: nextFullness, food: food - 1 },
       mood: { doing: "eat" },
@@ -588,7 +648,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     if (coins < 1) return;
     figureRef.current?.cue?.("cheer");
     const lang = detectLanguage();
-    say(lang === "zh" ? "耶！粮仓又满起来啦～" : "Yay! Pantry restocked~");
+    say(lang === "zh" ? "耶！口粮补满啦～" : "Yay! Pantry restocked~");
     void applyUpdate({
       pet: {
         coins: Math.max(0, Math.round((coins - 1) * 100) / 100),
@@ -609,8 +669,8 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     const lang = detectLanguage();
     say(
       lang === "zh"
-        ? `签到成功！连续 ${nextStreak} 天，获得 1 份小鱼干～`
-        : `Checked in! ${nextStreak}-day streak, +1 portion of food~`,
+        ? `签到成功！连续 ${nextStreak} 天，获得 1 份口粮～`
+        : `Checked in! ${nextStreak}-day streak, +1 portion of treats~`,
     );
     void applyUpdate({
       pet: {
@@ -621,12 +681,9 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   }, [applyUpdate, say]);
 
   const handleChat = useCallback(() => {
-    const lang = detectLanguage();
-    const lines = TALK_LINES[lang];
-    const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-    figureRef.current?.cue?.("bounce");
-    say(pick);
-  }, [say]);
+    setLanguage(detectLanguage());
+    setChatOpen(true);
+  }, []);
 
   const handleToggleRest = useCallback(() => {
     setResting((prev) => {
@@ -785,6 +842,64 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           setMenuAt({ x: e.clientX, y: e.clientY });
         }}
       />
+
+      {/* Inline quick-chat composer backed by the Pet Agent */}
+      {chatOpen && (
+        <form
+          ref={chatBoxRef}
+          data-pet-chat-box
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: "268px",
+            pointerEvents: "auto",
+            zIndex: 45,
+            transform: "translate3d(80vw, calc(100vh - 24px), 0) translate(-50%, -100%)",
+          }}
+          className="pointer-events-auto absolute z-45 flex items-center gap-1.5 rounded-xl border border-line bg-overlay p-1.5 shadow-xl"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const text = chatDraft.trim();
+            if (!text || chatBusy) return;
+            setChatDraft("");
+            void sendToAgent(text);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setChatOpen(false);
+            }
+          }}
+        >
+          <input
+            ref={chatInputRef}
+            type="text"
+            value={chatDraft}
+            disabled={chatBusy}
+            onChange={(e) => setChatDraft(e.target.value)}
+            placeholder={
+              language === "zh" ? `和 ${panelState.name} 说点什么…` : `Say something to ${panelState.name}…`
+            }
+            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={chatBusy || !chatDraft.trim()}
+            className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-45"
+          >
+            {chatBusy ? "…" : language === "zh" ? "发送" : "Send"}
+          </button>
+          <button
+            type="button"
+            aria-label={language === "zh" ? "关闭对话" : "Close chat"}
+            onClick={() => setChatOpen(false)}
+            className="shrink-0 rounded-lg px-1.5 py-1 text-xs text-fg-muted hover:text-fg"
+          >
+            ×
+          </button>
+        </form>
+      )}
 
       {/* Right-click context menu & Settings dialog */}
       <PetMenu state={panelState} callbacks={callbacks} />

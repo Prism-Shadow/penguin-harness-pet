@@ -31,6 +31,13 @@ export interface PetState {
     area?: string;
     /** The last day she was signed in for, and how many days in a row. */
     checkin?: { last?: string; streak?: number };
+    /** Project + Agent owning the pet's live conversation session. */
+    projectId?: string;
+    agentId?: string;
+    /** Active Agent session id used by the pet's desktop speech bubble. */
+    chatSessionId?: string;
+    /** Persona key (`driver|modelId|pack|characterName|name`) that `chatSessionId` was started for. */
+    chatFigureKey?: string;
     /**
      * The pet's figure, as her driver reads it (`src/web/contract.ts`):
      * `driver` is the package of the plugin whose web module draws her

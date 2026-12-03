@@ -1,0 +1,488 @@
+/**
+ * Agent-driven dialogue for `@penguinharness/pet`.
+ *
+ * Keeps the desktop pet's conversation powered by a real PenguinHarness Agent session rather
+ * than hardcoded canned lines, and resets the session automatically whenever the user switches
+ * the pet's model/character (e.g. DeepSeek Chan -> Little Gemini) so the agent immediately
+ * adopts the active character's identity without stale persona history.
+ */
+import type { PetLanguage } from "./types.js";
+
+const PROJECTS_API = "/api/projects";
+const DEFAULT_TIMEOUT_MS = 35_000;
+
+export interface PetChatFigure {
+  driver?: string;
+  modelId?: string;
+  pack?: string;
+  characterName?: string;
+  characterAbout?: string;
+  [key: string]: unknown;
+}
+
+export interface PetChatDoc {
+  pet?: {
+    name?: string;
+    fullness?: number;
+    food?: number;
+    projectId?: string;
+    agentId?: string;
+    chatSessionId?: string;
+    chatFigureKey?: string;
+    figure?: PetChatFigure;
+  };
+  mood?: {
+    doing?: string;
+  };
+}
+
+export interface ActiveCharacterInfo {
+  name: string;
+  about: string;
+}
+
+const KNOWN_CHARACTERS: Readonly<Record<string, ActiveCharacterInfo>> = {
+  "coopanion-whale": {
+    name: "DeepSeek Chan",
+    about: "a cheerful chibi whale girl desktop companion",
+  },
+  whale: {
+    name: "DeepSeek Chan",
+    about: "a cheerful chibi whale girl desktop companion",
+  },
+  "coopanion-little-gemini": {
+    name: "Little Gemini",
+    about: "a lively chibi cat girl with star hairpins and fluffy cat ears",
+  },
+  "little-gemini": {
+    name: "Little Gemini",
+    about: "a lively chibi cat girl with star hairpins and fluffy cat ears",
+  },
+  "coopanion-coo": {
+    name: "Coo",
+    about: "a minimalist C-shaped desktop pet",
+  },
+  coo: {
+    name: "Coo",
+    about: "a minimalist C-shaped desktop pet",
+  },
+  "cubism-haru": {
+    name: "Haru",
+    about: "an expressive Live2D character companion",
+  },
+  "cubism-hiyori": {
+    name: "Hiyori",
+    about: "an expressive Live2D character companion",
+  },
+  "cubism-mao": {
+    name: "Mao",
+    about: "an expressive Live2D character companion",
+  },
+};
+
+/** Resolves the active character's display name and description from stored figure metadata. */
+export function describeActiveCharacter(doc: PetChatDoc): ActiveCharacterInfo {
+  const fig = doc.pet?.figure ?? {};
+  const explicitName = typeof fig.characterName === "string" ? fig.characterName.trim() : "";
+  const explicitAbout = typeof fig.characterAbout === "string" ? fig.characterAbout.trim() : "";
+  const modelId = typeof fig.modelId === "string" ? fig.modelId.trim() : "";
+  const pack = typeof fig.pack === "string" ? fig.pack.trim() : "";
+  const known = KNOWN_CHARACTERS[modelId] ?? KNOWN_CHARACTERS[pack];
+
+  if (explicitName) {
+    return {
+      name: explicitName,
+      about: explicitAbout || known?.about || "a desktop companion character",
+    };
+  }
+  if (known) return known;
+  if (pack) {
+    return { name: pack, about: "a custom desktop companion character" };
+  }
+  const petName = typeof doc.pet?.name === "string" && doc.pet.name.trim() ? doc.pet.name.trim() : "Pet";
+  return { name: petName, about: "a desktop companion" };
+}
+
+/**
+ * Stable identity key for the active pet persona. Any change to the model, pack, character, or
+ * pet name produces a new key so the next turn starts a clean Agent session with the new persona.
+ */
+export function figureIdentityKey(doc: PetChatDoc): string {
+  const pet = doc.pet ?? {};
+  const fig = pet.figure ?? {};
+  const character = describeActiveCharacter(doc);
+  return [
+    typeof fig.driver === "string" ? fig.driver.trim() : "",
+    typeof fig.modelId === "string" ? fig.modelId.trim() : "",
+    typeof fig.pack === "string" ? fig.pack.trim() : "",
+    character.name,
+    typeof pet.name === "string" ? pet.name.trim() : "",
+  ].join("|");
+}
+
+/** Builds the message sent to the Agent, seeding character context on the first turn of a session. */
+export function buildPetPrompt(opts: {
+  doc: PetChatDoc;
+  userMessage: string;
+  lang: PetLanguage;
+  isFirstTurn: boolean;
+}): string {
+  const trimmed = opts.userMessage.trim();
+  if (!opts.isFirstTurn) return trimmed;
+
+  const pet = opts.doc.pet ?? {};
+  const nickname =
+    typeof pet.name === "string" && pet.name.trim() ? pet.name.trim() : "Pet";
+  const character = describeActiveCharacter(opts.doc);
+  const fullness = typeof pet.fullness === "number" ? Math.round(pet.fullness) : 80;
+  const doing = typeof opts.doc.mood?.doing === "string" ? opts.doc.mood.doing : "idle";
+  const replyLang = opts.lang === "zh" ? "Chinese" : "English";
+
+  return [
+    `[Desktop Pet Context]`,
+    `You are currently speaking as the user's desktop companion.`,
+    `- Pet name: ${nickname}`,
+    `- Active character appearance: ${character.name} (${character.about})`,
+    `- Current status: fullness ${fullness}/100, mood ${doing}`,
+    `- Stay strictly in character as ${character.name} (do NOT claim to be any other character).`,
+    `- Reply in ${replyLang} with 1-2 short, natural sentences suitable for a small speech bubble.`,
+    `- Output plain text only (no markdown, no code blocks, no tool calls unless explicitly asked).`,
+    ``,
+    trimmed,
+  ].join("\n");
+}
+
+export interface PetAgentTarget {
+  projectId: string;
+  agentId: string;
+}
+
+/** Resolves which Project + Agent owns the pet's conversation. */
+export async function resolvePetAgent(
+  doc: PetChatDoc,
+  fetchImpl: typeof fetch = fetch,
+): Promise<PetAgentTarget> {
+  const savedProject =
+    typeof doc.pet?.projectId === "string" && doc.pet.projectId.trim()
+      ? doc.pet.projectId.trim()
+      : null;
+  const savedAgent =
+    typeof doc.pet?.agentId === "string" && doc.pet.agentId.trim()
+      ? doc.pet.agentId.trim()
+      : null;
+  if (savedProject && savedAgent) {
+    return { projectId: savedProject, agentId: savedAgent };
+  }
+
+  let projectId = savedProject ?? "default_project";
+  if (!savedProject) {
+    const projRes = await fetchImpl(PROJECTS_API, { credentials: "same-origin" });
+    if (projRes.ok) {
+      const body = (await projRes.json()) as {
+        projects?: Array<{ projectId?: string; id?: string }>;
+      };
+      const first = body.projects?.[0];
+      if (typeof first?.projectId === "string" && first.projectId) projectId = first.projectId;
+      else if (typeof first?.id === "string" && first.id) projectId = first.id;
+    }
+  }
+
+  if (savedAgent) {
+    return { projectId, agentId: savedAgent };
+  }
+
+  const agentsRes = await fetchImpl(
+    `${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`,
+    { credentials: "same-origin" },
+  );
+  if (agentsRes.ok) {
+    const body = (await agentsRes.json()) as {
+      agents?: Array<{ agentId?: string; name?: string; kind?: string; system?: boolean }>;
+    };
+    const agents = (body.agents ?? []).filter(
+      (a) => typeof a.agentId === "string" && a.agentId && a.agentId !== "system_agent" && !a.system,
+    );
+    const petAgent =
+      agents.find((a) => a.agentId === "pet") ??
+      agents.find((a) => a.agentId?.toLowerCase().includes("pet")) ??
+      agents.find((a) => a.agentId === "default_agent") ??
+      agents[0];
+    if (petAgent?.agentId) {
+      return { projectId, agentId: petAgent.agentId };
+    }
+  }
+
+  return { projectId, agentId: "default_agent" };
+}
+
+interface StreamLike {
+  onmessage: ((ev: MessageEvent<string>) => void) | null;
+  onerror: ((ev: Event) => void) | null;
+  addEventListener(type: string, listener: (ev: MessageEvent<string>) => void): void;
+  close(): void;
+}
+
+export interface AskPetAgentOptions {
+  doc: PetChatDoc;
+  userMessage: string;
+  lang: PetLanguage;
+  onDelta?: (text: string) => void;
+  onSessionReady?: (sessionId: string, figureKey: string) => void;
+  fetchImpl?: typeof fetch;
+  createEventSource?: (url: string) => StreamLike;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface AskPetAgentResult {
+  text: string;
+  sessionId: string;
+  figureKey: string;
+}
+
+async function createAgentSession(
+  target: PetAgentTarget,
+  fetchImpl: typeof fetch,
+): Promise<string> {
+  const res = await fetchImpl(
+    `${PROJECTS_API}/${encodeURIComponent(target.projectId)}/agents/${encodeURIComponent(target.agentId)}/sessions`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
+  const body = (await res.json().catch(() => ({}))) as {
+    session?: { sessionId?: string };
+    error?: { message?: string };
+    message?: string;
+  };
+  if (!res.ok || !body.session?.sessionId) {
+    throw new Error(
+      body.error?.message || body.message || `Could not start agent session (${res.status})`,
+    );
+  }
+  return body.session.sessionId;
+}
+
+async function readLatestAssistantText(
+  sessionId: string,
+  fetchImpl: typeof fetch,
+): Promise<string> {
+  const res = await fetchImpl(
+    `/api/sessions/${encodeURIComponent(sessionId)}/messages?tailLimit=1`,
+    { credentials: "same-origin" },
+  );
+  if (!res.ok) return "";
+  const body = (await res.json().catch(() => ({}))) as {
+    messages?: Array<{
+      type?: string;
+      origin?: unknown;
+      payload?: { type?: string; role?: string; text?: string };
+    }>;
+  };
+  const messages = body.messages ?? [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const rec = messages[i];
+    if (
+      rec &&
+      rec.type === "model_msg" &&
+      !Array.isArray(rec.origin) &&
+      rec.payload?.type === "text" &&
+      rec.payload?.role === "assistant" &&
+      typeof rec.payload.text === "string" &&
+      rec.payload.text.trim()
+    ) {
+      return rec.payload.text.trim();
+    }
+  }
+  return "";
+}
+
+/**
+ * Sends one turn to the pet's Agent session and streams the reply back in real time.
+ * Starts a fresh session whenever `figureIdentityKey(doc)` has changed.
+ */
+export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgentResult> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const createES =
+    opts.createEventSource ?? ((url: string) => new EventSource(url, { withCredentials: true }));
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  const target = await resolvePetAgent(opts.doc, fetchImpl);
+  const figureKey = figureIdentityKey(opts.doc);
+  const savedSession =
+    typeof opts.doc.pet?.chatSessionId === "string" && opts.doc.pet.chatSessionId.trim()
+      ? opts.doc.pet.chatSessionId.trim()
+      : null;
+  const canReuse = savedSession !== null && opts.doc.pet?.chatFigureKey === figureKey;
+
+  let sessionId = canReuse ? savedSession : await createAgentSession(target, fetchImpl);
+  let isFirstTurn = !canReuse;
+  if (!canReuse) {
+    opts.onSessionReady?.(sessionId, figureKey);
+  }
+
+  const runTurn = async (sid: string, firstTurn: boolean): Promise<string> => {
+    const prompt = buildPetPrompt({
+      doc: opts.doc,
+      userMessage: opts.userMessage,
+      lang: opts.lang,
+      isFirstTurn: firstTurn,
+    });
+
+    const stream = createES(`/api/sessions/${encodeURIComponent(sid)}/stream`);
+    let partialText = "";
+    let finalText = "";
+    let errorMessage = "";
+    let sawRunning = false;
+    let settled = false;
+
+    const donePromise = new Promise<string>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+        stream.close();
+      };
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (err) reject(err);
+        else resolve((finalText || partialText).trim());
+      };
+      const onAbort = () => finish(new Error("aborted"));
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+
+      const timer = setTimeout(() => {
+        finish(
+          finalText || partialText
+            ? undefined
+            : new Error("Timed out waiting for agent reply"),
+        );
+      }, timeoutMs);
+
+      stream.onmessage = (ev: MessageEvent<string>) => {
+        let rec: {
+          type?: string;
+          origin?: unknown;
+          payload?: {
+            type?: string;
+            role?: string;
+            event_type?: string;
+            text?: string;
+            status?: string;
+            error_message?: string;
+          };
+        };
+        try {
+          rec = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (Array.isArray(rec.origin) && rec.origin.length > 0) return;
+
+        if (rec.type === "model_msg" && rec.payload?.role === "assistant") {
+          if (rec.payload.type === "partial_text" && typeof rec.payload.text === "string") {
+            if (rec.payload.event_type === "start") {
+              partialText = rec.payload.text;
+            } else if (rec.payload.event_type === "delta") {
+              partialText += rec.payload.text;
+            }
+            if (partialText.trim()) opts.onDelta?.(partialText.trim());
+          } else if (rec.payload.type === "text" && typeof rec.payload.text === "string") {
+            finalText = rec.payload.text.trim();
+            if (finalText) opts.onDelta?.(finalText);
+          }
+        } else if (rec.type === "event_msg") {
+          if (rec.payload?.type === "request_end") {
+            if (
+              (rec.payload.status === "fatal" || rec.payload.status === "retryable") &&
+              typeof rec.payload.error_message === "string"
+            ) {
+              errorMessage = rec.payload.error_message;
+            }
+          } else if (rec.payload?.type === "task_end") {
+            if (!finalText && !partialText && errorMessage) {
+              finish(new Error(errorMessage));
+            } else {
+              finish();
+            }
+          }
+        }
+      };
+
+      stream.addEventListener("server_event", (ev: MessageEvent<string>) => {
+        try {
+          const data = JSON.parse(ev.data) as { type?: string; state?: string };
+          if (data.type === "task_state") {
+            if (data.state === "running") {
+              sawRunning = true;
+            } else if (data.state === "idle" && sawRunning) {
+              if (!finalText && !partialText && errorMessage) {
+                finish(new Error(errorMessage));
+              } else {
+                finish();
+              }
+            }
+          }
+        } catch {
+          // ignore malformed server event
+        }
+      });
+
+      stream.onerror = () => {
+        if (finalText || partialText) {
+          finish();
+        }
+      };
+    });
+
+    const postRes = await fetchImpl(`/api/sessions/${encodeURIComponent(sid)}/tasks`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        input: [{ type: "text", text: prompt }],
+      }),
+    });
+
+    if (!postRes.ok) {
+      stream.close();
+      const errBody = (await postRes.json().catch(() => ({}))) as {
+        error?: { code?: string; message?: string };
+        message?: string;
+      };
+      const err = new Error(
+        errBody.error?.message || errBody.message || `Agent request failed (${postRes.status})`,
+      ) as Error & { status?: number };
+      err.status = postRes.status;
+      throw err;
+    }
+
+    let reply = await donePromise;
+    if (!reply) {
+      reply = await readLatestAssistantText(sid, fetchImpl);
+    }
+    if (!reply) {
+      throw new Error(errorMessage || "Agent returned an empty reply");
+    }
+    return reply;
+  };
+
+  try {
+    const text = await runTurn(sessionId, isFirstTurn);
+    return { text, sessionId, figureKey };
+  } catch (err) {
+    const status = (err as { status?: number } | null)?.status;
+    if (canReuse && (status === 404 || status === 410)) {
+      sessionId = await createAgentSession(target, fetchImpl);
+      isFirstTurn = true;
+      opts.onSessionReady?.(sessionId, figureKey);
+      const text = await runTurn(sessionId, true);
+      return { text, sessionId, figureKey };
+    }
+    throw err;
+  }
+}

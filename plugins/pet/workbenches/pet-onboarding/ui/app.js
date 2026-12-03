@@ -57,6 +57,9 @@ const modelDropdown = document.getElementById("model-dropdown");
 const modelTrigger = document.getElementById("model-trigger");
 const modelTriggerContent = document.getElementById("model-trigger-content");
 const modelMenu = document.getElementById("model-menu");
+const modelPrevBtn = document.getElementById("model-prev-btn");
+const modelNextBtn = document.getElementById("model-next-btn");
+const modelCounterEl = document.getElementById("model-counter");
 const doneBanner = document.getElementById("done-banner");
 const doneHeading = document.getElementById("done-heading");
 const doneStats = document.getElementById("done-stats");
@@ -78,12 +81,25 @@ const customPanel = document.getElementById("custom-model-panel");
 const customEngineSelect = document.getElementById("custom-engine");
 const customDirLabel = document.getElementById("custom-dir-label");
 const customDirInput = document.getElementById("custom-dir");
+const customBrowseBtn = document.getElementById("custom-browse-btn");
 const customLoadBtn = document.getElementById("custom-load-btn");
 const customStatusPill = document.getElementById("custom-status-pill");
 const customInspectMsg = document.getElementById("custom-inspect-msg");
 const customCharSection = document.getElementById("custom-character-section");
 const customCharList = document.getElementById("custom-character-list");
 const customPackInput = document.getElementById("custom-pack-input");
+
+const pickerBackdrop = document.getElementById("folder-picker-backdrop");
+const pickerCloseBtn = document.getElementById("folder-picker-close");
+const pickerCancelBtn = document.getElementById("folder-picker-cancel");
+const pickerSelectBtn = document.getElementById("folder-picker-select");
+const pickerUpBtn = document.getElementById("folder-picker-up");
+const pickerGoBtn = document.getElementById("folder-picker-go");
+const pickerPathInput = document.getElementById("folder-picker-path");
+const pickerPlacesEl = document.getElementById("folder-picker-places");
+const pickerListEl = document.getElementById("folder-picker-list");
+const pickerErrorEl = document.getElementById("folder-picker-error");
+const pickerShowHiddenEl = document.getElementById("folder-picker-show-hidden");
 
 const blankPanel = document.getElementById("blank-agent-panel");
 const agentPromptEl = document.getElementById("agent-prompt-text");
@@ -443,6 +459,34 @@ function renderDropdownOptions() {
   renderTriggerLabel();
 }
 
+function orderedChoices() {
+  return [...catalogModels.map((m) => m.id), "custom", "blank"];
+}
+
+function renderStepControls() {
+  const choices = orderedChoices();
+  const idx = choices.indexOf(selectedChoice);
+  const multi = choices.length > 1;
+  modelPrevBtn.disabled = !multi;
+  modelNextBtn.disabled = !multi;
+  if (idx >= 0 && choices.length > 0) {
+    modelCounterEl.textContent = `${idx + 1} / ${choices.length}`;
+    modelCounterEl.hidden = false;
+  } else {
+    modelCounterEl.hidden = true;
+  }
+}
+
+function stepSelectedChoice(delta) {
+  const choices = orderedChoices();
+  if (choices.length <= 1) return;
+  const idx = choices.indexOf(selectedChoice);
+  const nextIdx = ((idx < 0 ? 0 : idx) + delta + choices.length) % choices.length;
+  clearError();
+  setDropdownOpen(false);
+  setSelectedChoice(choices[nextIdx]);
+}
+
 function setSelectedChoice(choice) {
   selectedChoice = choice;
   for (const opt of modelMenu.querySelectorAll("[data-model-option]")) {
@@ -452,6 +496,7 @@ function setSelectedChoice(choice) {
     );
   }
   renderTriggerLabel();
+  renderStepControls();
 
   builtinDetailPanel.hidden = choice === "custom" || choice === "blank";
   customPanel.hidden = choice !== "custom";
@@ -462,7 +507,20 @@ function setSelectedChoice(choice) {
   renderPreviewBox();
 }
 
+function parseWorkbenchScope() {
+  const match = window.location.pathname.match(
+    /\/api\/projects\/([^/]+)\/agents\/([^/]+)\/workbenches\//,
+  );
+  if (!match) return { projectId: null, agentId: null };
+  return {
+    projectId: decodeURIComponent(match[1]),
+    agentId: decodeURIComponent(match[2]),
+  };
+}
+
 async function resolveProjectId() {
+  const fromPath = parseWorkbenchScope().projectId;
+  if (fromPath) return fromPath;
   const res = await fetch(PROJECTS_URL, { credentials: "same-origin" });
   if (!res.ok) return "default_project";
   const body = await res.json();
@@ -827,6 +885,229 @@ customEngineSelect.addEventListener("change", () => {
   renderPreviewBox();
 });
 
+const pickerState = {
+  projectId: "",
+  path: "",
+  parent: null,
+  platform: "posix",
+  entries: [],
+  places: [],
+  placesLoaded: false,
+};
+
+function joinServerPath(base, name, platform) {
+  const sep = platform === "win32" ? "\\" : "/";
+  if (!base) return name;
+  return base.endsWith("/") || base.endsWith("\\") ? `${base}${name}` : `${base}${sep}${name}`;
+}
+
+function setPickerError(message) {
+  pickerErrorEl.textContent = message || "";
+  pickerErrorEl.hidden = !message;
+}
+
+function renderPickerPlaces() {
+  pickerPlacesEl.textContent = "";
+  if (pickerState.places.length === 0) {
+    pickerPlacesEl.hidden = true;
+    return;
+  }
+  pickerPlacesEl.hidden = false;
+  for (const place of pickerState.places) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "picker-place-btn";
+    btn.textContent = place.label;
+    btn.title = place.path;
+    btn.addEventListener("click", () => void loadPickerDir(place.path));
+    pickerPlacesEl.appendChild(btn);
+  }
+}
+
+function renderPickerEntries() {
+  pickerListEl.textContent = "";
+  const showHidden = pickerShowHiddenEl.checked;
+  const visible = pickerState.entries.filter(
+    (entry) => showHidden || (!entry.hidden && !entry.name.startsWith(".")),
+  );
+  const dirs = visible.filter((e) => e.kind === "dir");
+  const modelFiles = visible.filter(
+    (e) =>
+      e.kind === "file" &&
+      (e.name === "figure.json" || e.name.toLowerCase().endsWith(".model3.json")),
+  );
+
+  if (dirs.length === 0 && modelFiles.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "picker-empty";
+    empty.textContent = "No subfolders here.";
+    pickerListEl.appendChild(empty);
+    return;
+  }
+
+  for (const file of modelFiles) {
+    const row = document.createElement("div");
+    row.className = "picker-row";
+    row.setAttribute("data-kind", "file");
+    const main = document.createElement("span");
+    main.className = "picker-row-main";
+    main.appendChild(makeBadgeEl("picker-row-name", file.name));
+    row.appendChild(main);
+    row.appendChild(makeBadgeEl("picker-marker", "Model file"));
+    pickerListEl.appendChild(row);
+  }
+
+  for (const dir of dirs) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "picker-row";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("data-kind", "dir");
+    btn.setAttribute("data-dir-name", dir.name);
+    const main = document.createElement("span");
+    main.className = "picker-row-main";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 16 16");
+    icon.setAttribute("width", "14");
+    icon.setAttribute("height", "14");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "1.5");
+    icon.setAttribute("stroke-linejoin", "round");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", "M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z");
+    icon.appendChild(p);
+    main.appendChild(icon);
+    main.appendChild(makeBadgeEl("picker-row-name", dir.name));
+    btn.appendChild(main);
+    btn.addEventListener("click", () => {
+      const nextPath = joinServerPath(pickerState.path, dir.name, pickerState.platform);
+      void loadPickerDir(nextPath);
+    });
+    pickerListEl.appendChild(btn);
+  }
+}
+
+async function loadPickerDir(requestedPath, withPlaces = false) {
+  setPickerError("");
+  pickerListEl.textContent = "";
+  const loading = document.createElement("div");
+  loading.className = "picker-empty";
+  loading.textContent = "Loading…";
+  pickerListEl.appendChild(loading);
+
+  try {
+    if (!pickerState.projectId) {
+      pickerState.projectId = await resolveProjectId();
+    }
+    const qs = new URLSearchParams();
+    if (requestedPath) qs.set("path", requestedPath);
+    if (withPlaces && !requestedPath) qs.set("places", "1");
+    const url = `/api/projects/${encodeURIComponent(pickerState.projectId)}/dirs?${qs.toString()}`;
+    const res = await fetch(url, { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || data?.message || `Could not open folder (${res.status})`);
+    }
+    pickerState.path = typeof data.path === "string" ? data.path : requestedPath || "";
+    pickerState.parent = typeof data.parent === "string" ? data.parent : null;
+    pickerState.platform = typeof data.platform === "string" ? data.platform : "posix";
+    pickerState.entries = Array.isArray(data.entries) ? data.entries : [];
+
+    if (withPlaces && !pickerState.placesLoaded) {
+      const places = [];
+      if (pickerState.path) places.push({ label: "Home", path: pickerState.path });
+      if (Array.isArray(data.standardFolders)) {
+        for (const f of data.standardFolders) {
+          if (f && typeof f.path === "string" && typeof f.name === "string") {
+            places.push({ label: f.name, path: f.path });
+          }
+        }
+      }
+      if (Array.isArray(data.locations)) {
+        for (const loc of data.locations) {
+          if (loc && typeof loc.path === "string") {
+            places.push({ label: loc.label || loc.path, path: loc.path });
+          }
+        }
+      }
+      const seen = new Set();
+      pickerState.places = places.filter((p) => {
+        if (seen.has(p.path)) return false;
+        seen.add(p.path);
+        return true;
+      });
+      pickerState.placesLoaded = true;
+      renderPickerPlaces();
+    }
+
+    pickerPathInput.value = pickerState.path;
+    pickerUpBtn.disabled = !pickerState.parent;
+    pickerSelectBtn.disabled = !pickerState.path;
+    renderPickerEntries();
+  } catch (err) {
+    pickerListEl.textContent = "";
+    setPickerError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function openFolderPicker() {
+  pickerBackdrop.hidden = false;
+  const startPath = customDirInput.value.trim();
+  if (!pickerState.placesLoaded) {
+    await loadPickerDir("", true);
+    if (startPath) {
+      await loadPickerDir(startPath, false);
+    }
+  } else {
+    await loadPickerDir(startPath || pickerState.path, false);
+  }
+  pickerPathInput.focus();
+}
+
+function closeFolderPicker() {
+  pickerBackdrop.hidden = true;
+  customBrowseBtn.focus();
+}
+
+modelPrevBtn.addEventListener("click", () => stepSelectedChoice(-1));
+modelNextBtn.addEventListener("click", () => stepSelectedChoice(1));
+
+customBrowseBtn.addEventListener("click", () => void openFolderPicker());
+pickerCloseBtn.addEventListener("click", closeFolderPicker);
+pickerCancelBtn.addEventListener("click", closeFolderPicker);
+pickerBackdrop.addEventListener("click", (event) => {
+  if (event.target === pickerBackdrop) closeFolderPicker();
+});
+pickerUpBtn.addEventListener("click", () => {
+  if (pickerState.parent) void loadPickerDir(pickerState.parent);
+});
+pickerGoBtn.addEventListener("click", () => {
+  const next = pickerPathInput.value.trim();
+  if (next) void loadPickerDir(next);
+});
+pickerPathInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const next = pickerPathInput.value.trim();
+    if (next) void loadPickerDir(next);
+  }
+});
+pickerShowHiddenEl.addEventListener("change", renderPickerEntries);
+pickerSelectBtn.addEventListener("click", () => {
+  if (!pickerState.path) return;
+  customDirInput.value = pickerState.path;
+  customState.dir = pickerState.path;
+  closeFolderPicker();
+  void inspectCustomFolder(true);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !pickerBackdrop.hidden) {
+    event.preventDefault();
+    closeFolderPicker();
+  }
+});
+
 customLoadBtn.addEventListener("click", () => void inspectCustomFolder(true));
 customPackInput.addEventListener("input", () => {
   customState.pack = customPackInput.value.trim();
@@ -872,14 +1153,18 @@ form.addEventListener("submit", async (event) => {
         return;
       }
       const eng = ENGINES[customState.engine];
+      const pack = customState.engine === "coopanion" ? customPackInput.value.trim() : "";
+      const activeChar =
+        customState.engine === "coopanion"
+          ? customState.characters.find((c) => c.id === pack) ?? null
+          : null;
       figure = {
         driver: eng.driver,
         rev: Date.now(),
+        ...(pack ? { pack } : {}),
+        ...(activeChar?.name ? { characterName: activeChar.name } : {}),
+        ...(activeChar?.description ? { characterAbout: activeChar.description } : {}),
       };
-      if (customState.engine === "coopanion") {
-        const pack = customPackInput.value.trim();
-        if (pack) figure.pack = pack;
-      }
     } else {
       const model = findBuiltinModel(selectedChoice);
       if (!model) {
@@ -899,17 +1184,29 @@ form.addEventListener("submit", async (event) => {
       figure = {
         driver: model.driver,
         modelId: model.id,
+        characterName: model.name,
+        characterAbout: model.description,
         rev: Date.now(),
         ...(model.pack ? { pack: model.pack } : {}),
       };
     }
 
+    const scope = parseWorkbenchScope();
+    const prevFig = loadedPet?.figure ?? {};
+    const figureChanged =
+      prevFig.driver !== figure.driver ||
+      prevFig.modelId !== figure.modelId ||
+      prevFig.pack !== figure.pack ||
+      loadedPet?.name !== name;
     const petPatch = {
       name,
       area,
       talk,
       onboarded: true,
       figure,
+      ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      ...(scope.agentId ? { agentId: scope.agentId } : {}),
+      ...(figureChanged ? { chatSessionId: null, chatFigureKey: null } : {}),
     };
     if (loadedPet?.onboarded !== true) {
       petPatch.fullness = typeof loadedPet?.fullness === "number" ? loadedPet.fullness : 80;
