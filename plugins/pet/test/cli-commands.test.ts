@@ -144,6 +144,8 @@ describe("the data half", () => {
         order: 95,
         title: "Pet",
         titleZh: "宠物",
+        icon: "sparkles",
+        app: { order: 95 },
       },
     ]);
 

@@ -33,6 +33,8 @@ import { PetPage, PetStageLayer } from "./stage-layer.js";
         order: 95,
         title: "Pet",
         titleZh: "宠物",
+        icon: "sparkles",
+        app: { order: 95 },
       },
     ],
   },

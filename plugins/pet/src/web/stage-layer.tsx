@@ -966,7 +966,10 @@ export function PetPage() {
 
   const applyUpdate = useCallback(async (update: Record<string, unknown>) => {
     const next = await patchPetDoc(update);
-    if (next !== null) setDoc(next);
+    if (next !== null) {
+      setDoc(next);
+      window.postMessage({ type: "pet:state-updated" }, window.location.origin);
+    }
   }, []);
 
   const state = panelStateFromDoc(doc, {
@@ -983,20 +986,6 @@ export function PetPage() {
         <h1 className="text-lg font-semibold text-fg">{state.name}</h1>
         <p className="text-xs text-fg-muted">{copy.dialogSubtitle}</p>
       </div>
-      <AppearanceCard
-        state={state}
-        open={true}
-        onFigureChange={(figure) =>
-          void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
-        }
-      />
-      <AgentCard
-        state={state}
-        open={true}
-        onAgentChange={(projectId, agentId) =>
-          void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
-        }
-      />
       <CheckInCard
         state={state}
         copy={copy}
@@ -1044,6 +1033,20 @@ export function PetPage() {
         copy={copy}
         onAreaChange={(area) => void applyUpdate({ pet: { area } })}
         onTalkChange={(talk) => void applyUpdate({ pet: { talk } })}
+      />
+      <AppearanceCard
+        state={state}
+        open={true}
+        onFigureChange={(figure) =>
+          void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
+        }
+      />
+      <AgentCard
+        state={state}
+        open={true}
+        onAgentChange={(projectId, agentId) =>
+          void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
+        }
       />
     </div>
   );
