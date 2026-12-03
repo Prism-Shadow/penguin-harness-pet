@@ -53,7 +53,10 @@ const saveBtn = document.getElementById("save-btn");
 const errorEl = document.getElementById("error");
 const modelNoticeEl = document.getElementById("model-notice");
 const refreshModelsBtn = document.getElementById("refresh-models-btn");
-const modelSelect = document.getElementById("model-select");
+const modelDropdown = document.getElementById("model-dropdown");
+const modelTrigger = document.getElementById("model-trigger");
+const modelTriggerContent = document.getElementById("model-trigger-content");
+const modelMenu = document.getElementById("model-menu");
 const doneBanner = document.getElementById("done-banner");
 const doneHeading = document.getElementById("done-heading");
 const doneStats = document.getElementById("done-stats");
@@ -317,46 +320,138 @@ function renderCustomPanel() {
   }
 }
 
-function renderDropdownOptions() {
-  modelSelect.textContent = "";
+function setDropdownOpen(open) {
+  modelDropdown.setAttribute("data-open", open ? "true" : "false");
+  modelTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+  modelMenu.hidden = !open;
+}
 
-  const builtinGroup = document.createElement("optgroup");
-  builtinGroup.label = "Downloadable models";
-  for (const model of catalogModels) {
-    const opt = document.createElement("option");
-    opt.value = model.id;
-    const statusSuffix = downloadingIds.has(model.id)
-      ? " · Downloading…"
-      : model.installed
-        ? " · Ready"
-        : "";
-    opt.textContent = `${model.name} [${model.engine}]${statusSuffix}`;
-    builtinGroup.appendChild(opt);
+function makeBadgeEl(className, text, attrs = {}) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  for (const [k, v] of Object.entries(attrs)) span.setAttribute(k, v);
+  return span;
+}
+
+function renderTriggerLabel() {
+  modelTriggerContent.textContent = "";
+  if (selectedChoice === "custom") {
+    modelTriggerContent.textContent = "Use my own model";
+    return;
   }
-  modelSelect.appendChild(builtinGroup);
+  if (selectedChoice === "blank") {
+    modelTriggerContent.textContent = "Leave blank / Ask Agent";
+    return;
+  }
+  const model = findBuiltinModel(selectedChoice);
+  if (!model) {
+    modelTriggerContent.textContent = "Select a model";
+    return;
+  }
+  modelTriggerContent.appendChild(makeBadgeEl("model-option-name", model.name));
+  modelTriggerContent.appendChild(
+    makeBadgeEl(`engine-badge engine-badge-${model.engineId}`, model.engine),
+  );
+  if (downloadingIds.has(model.id)) {
+    modelTriggerContent.appendChild(
+      makeBadgeEl("status-pill", "Downloading…", { "data-state": "downloading" }),
+    );
+  } else if (model.installed) {
+    modelTriggerContent.appendChild(makeBadgeEl("status-pill", "Ready", { "data-state": "ready" }));
+  }
+}
 
-  const otherGroup = document.createElement("optgroup");
-  otherGroup.label = "Other";
+function makeDropdownOption({ value, label, engineId, engineLabel, statusText, statusState }) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "model-option";
+  btn.setAttribute("role", "option");
+  btn.setAttribute("data-model-option", value);
+  btn.setAttribute("aria-selected", value === selectedChoice ? "true" : "false");
 
-  const customOpt = document.createElement("option");
-  customOpt.value = "custom";
-  customOpt.textContent = "Use my own model";
-  otherGroup.appendChild(customOpt);
+  const main = document.createElement("span");
+  main.className = "model-option-main";
+  main.appendChild(makeBadgeEl("model-option-name", label));
+  if (engineLabel) {
+    main.appendChild(makeBadgeEl(`engine-badge engine-badge-${engineId}`, engineLabel));
+  }
+  btn.appendChild(main);
 
-  const blankOpt = document.createElement("option");
-  blankOpt.value = "blank";
-  blankOpt.textContent = "Leave blank / Ask Agent";
-  otherGroup.appendChild(blankOpt);
+  const right = document.createElement("span");
+  right.className = "model-option-right";
+  if (statusText) {
+    right.appendChild(makeBadgeEl("status-pill", statusText, { "data-state": statusState }));
+  }
+  const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  check.setAttribute("viewBox", "0 0 16 16");
+  check.setAttribute("class", "model-option-check");
+  check.setAttribute("fill", "none");
+  check.setAttribute("stroke", "currentColor");
+  check.setAttribute("stroke-width", "2");
+  check.setAttribute("stroke-linecap", "round");
+  check.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M3.5 8.5l3 3 6-6.5");
+  check.appendChild(path);
+  right.appendChild(check);
+  btn.appendChild(right);
 
-  modelSelect.appendChild(otherGroup);
-  modelSelect.value = selectedChoice;
+  btn.addEventListener("click", () => {
+    clearError();
+    setSelectedChoice(value);
+    setDropdownOpen(false);
+    modelTrigger.focus();
+  });
+  return btn;
+}
+
+function renderDropdownOptions() {
+  modelMenu.textContent = "";
+
+  const builtinLabel = document.createElement("div");
+  builtinLabel.className = "model-group-label";
+  builtinLabel.textContent = "Downloadable models";
+  modelMenu.appendChild(builtinLabel);
+
+  for (const model of catalogModels) {
+    const isDl = downloadingIds.has(model.id);
+    modelMenu.appendChild(
+      makeDropdownOption({
+        value: model.id,
+        label: model.name,
+        engineId: model.engineId,
+        engineLabel: model.engine,
+        statusText: isDl ? "Downloading…" : model.installed ? "Ready" : "",
+        statusState: isDl ? "downloading" : "ready",
+      }),
+    );
+  }
+
+  const divider = document.createElement("div");
+  divider.className = "model-group-divider";
+  modelMenu.appendChild(divider);
+
+  const otherLabel = document.createElement("div");
+  otherLabel.className = "model-group-label";
+  otherLabel.textContent = "Other";
+  modelMenu.appendChild(otherLabel);
+
+  modelMenu.appendChild(makeDropdownOption({ value: "custom", label: "Use my own model" }));
+  modelMenu.appendChild(makeDropdownOption({ value: "blank", label: "Leave blank / Ask Agent" }));
+
+  renderTriggerLabel();
 }
 
 function setSelectedChoice(choice) {
   selectedChoice = choice;
-  if (modelSelect.querySelector(`option[value="${CSS.escape(choice)}"]`)) {
-    modelSelect.value = choice;
+  for (const opt of modelMenu.querySelectorAll("[data-model-option]")) {
+    opt.setAttribute(
+      "aria-selected",
+      opt.getAttribute("data-model-option") === choice ? "true" : "false",
+    );
   }
+  renderTriggerLabel();
 
   builtinDetailPanel.hidden = choice === "custom" || choice === "blank";
   customPanel.hidden = choice !== "custom";
@@ -373,7 +468,11 @@ async function resolveProjectId() {
   const body = await res.json();
   const projects = Array.isArray(body?.projects) ? body.projects : [];
   const first = projects[0];
-  return typeof first?.id === "string" && first.id ? first.id : "default_project";
+  return (
+    (typeof first?.projectId === "string" && first.projectId) ||
+    (typeof first?.id === "string" && first.id) ||
+    "default_project"
+  );
 }
 
 async function ensureDriverEnabled(engineId) {
@@ -670,9 +769,45 @@ async function loadInitialState() {
   }
 }
 
-modelSelect.addEventListener("change", () => {
-  clearError();
-  setSelectedChoice(modelSelect.value);
+modelTrigger.addEventListener("click", () => {
+  setDropdownOpen(modelMenu.hidden);
+});
+
+modelTrigger.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+    if (modelMenu.hidden) {
+      event.preventDefault();
+      setDropdownOpen(true);
+      const active =
+        modelMenu.querySelector('[aria-selected="true"]') ??
+        modelMenu.querySelector("[data-model-option]");
+      active?.focus();
+    }
+  } else if (event.key === "Escape") {
+    setDropdownOpen(false);
+  }
+});
+
+modelMenu.addEventListener("keydown", (event) => {
+  const items = [...modelMenu.querySelectorAll("[data-model-option]")];
+  const idx = items.indexOf(document.activeElement);
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    items[(idx + 1) % items.length]?.focus();
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(idx - 1 + items.length) % items.length]?.focus();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    setDropdownOpen(false);
+    modelTrigger.focus();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (!modelMenu.hidden && !modelDropdown.contains(event.target)) {
+    setDropdownOpen(false);
+  }
 });
 
 builtinDownloadBtn.addEventListener("click", () => {

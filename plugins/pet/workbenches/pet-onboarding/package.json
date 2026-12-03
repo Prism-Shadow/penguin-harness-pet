@@ -5,7 +5,7 @@
   "penguin": {
     "version": "2026.11.28.1",
     "appCenter": {
-      "show": true,
+      "show": false,
       "icon": "ui/icon.svg"
     },
     "modules": [

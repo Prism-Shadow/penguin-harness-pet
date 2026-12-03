@@ -34,14 +34,34 @@
 
       <section class="card" data-pet-models-section>
         <div class="section-header">
-          <label for="model-select" class="section-title">Model</label>
+          <span id="model-select-label" class="section-title">Model</span>
           <button type="button" id="refresh-models-btn" class="link-btn">Refresh</button>
         </div>
 
         <div class="selector-row">
-          <select id="model-select" data-model-select aria-label="Model">
-            <option value="blank">Loading…</option>
-          </select>
+          <div id="model-dropdown" class="model-dropdown" data-open="false">
+            <button
+              type="button"
+              id="model-trigger"
+              class="model-trigger"
+              data-model-select
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-labelledby="model-select-label"
+            >
+              <span id="model-trigger-content" class="model-trigger-content">Loading…</span>
+              <svg class="model-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              id="model-menu"
+              class="model-menu"
+              role="listbox"
+              aria-labelledby="model-select-label"
+              hidden
+            ></div>
+          </div>
         </div>
 
         <p id="model-notice" class="notice" role="status" hidden></p>
