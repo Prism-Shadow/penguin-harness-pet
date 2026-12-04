@@ -8,7 +8,7 @@
  * Agent (multiple pets may share one Agent), while coins, food pantry, daily check-in, model
  * library, and default habits are shared (`shared`).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Button,
   CloseButton,
@@ -1452,6 +1452,28 @@ export function PetPage() {
 
 /** Frameless `/pet/embed` route loaded by each Agent's `pet` workbench in App Center. */
 export function PetEmbedPage() {
+  // This page already loads the SPA's `@prismshadow/penguin-ui` Tailwind v4 stylesheet.
+  // Prevent the parent workbench frame from injecting unlayered `/workbench-ui.css`, whose
+  // unlayered `button` / `input` rules would out-rank `@layer utilities` and `@layer ui-theme`.
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-penguin-ui", "");
+    const stripLegacyWorkbenchCss = () => {
+      for (const link of Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))) {
+        const href = link.getAttribute("href") ?? "";
+        if (href === "/workbench-ui.css" || href.endsWith("/workbench-ui.css")) {
+          link.remove();
+        } else if (href.includes("/assets/")) {
+          link.setAttribute("data-penguin-ui", "");
+        }
+      }
+    };
+    stripLegacyWorkbenchCss();
+    const obs = new MutationObserver(stripLegacyWorkbenchCss);
+    obs.observe(document.head, { childList: true });
+    return () => obs.disconnect();
+  }, []);
+
   const qs =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search)

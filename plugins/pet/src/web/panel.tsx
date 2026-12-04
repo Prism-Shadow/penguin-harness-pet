@@ -157,23 +157,19 @@ export function StatusCard({
   copy: Copy;
   onFeed(): void;
 }) {
-  const moodText = copy.moods[state.doing] ?? state.doing;
   const meterTone = state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
   return (
     <RuledSection
       title={copy.statusTitle}
       actions={
-        <>
-          <Pill tone={state.resting ? "neutral" : "info"}>{moodText}</Pill>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={state.food < 1 || state.fullness >= 100}
-            onClick={onFeed}
-          >
-            {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
-          </Button>
-        </>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={state.food < 1 || state.fullness >= 100}
+          onClick={onFeed}
+        >
+          {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
+        </Button>
       }
     >
       <div className="space-y-4">
