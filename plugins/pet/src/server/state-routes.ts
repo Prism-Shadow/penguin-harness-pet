@@ -147,7 +147,7 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         patch.activePetId = null;
       } else if (petState && petId !== null) {
         if (existingPets !== null) {
-          if (petId in existingPets) {
+          if (Object.hasOwn(existingPets, petId)) {
             const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
             petsPatch[petId] = null;
             if (remainingIds.length === 0) {
@@ -174,7 +174,7 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         }
       } else if (chatSession) {
         if (petId !== null) {
-          if (existingPets && petId in existingPets) {
+          if (existingPets && Object.hasOwn(existingPets, petId)) {
             petsPatch[petId] = { chatSessionId: null, chatFigureKey: null };
           }
           if (!existingPets || cur.activePetId === petId) {

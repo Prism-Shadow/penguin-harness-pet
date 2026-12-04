@@ -774,6 +774,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                           key={ch.id}
                           type="button"
                           size="xs"
+                          disabled={busy}
                           variant={customPack === ch.id ? "primary" : "secondary"}
                           onClick={() => setCustomPack(ch.id)}
                         >
@@ -784,6 +785,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                     <Input
                       id={packInputId}
                       size="sm"
+                      disabled={busy}
                       value={customPack}
                       onChange={(e) => setCustomPack(e.target.value)}
                       placeholder="whale"

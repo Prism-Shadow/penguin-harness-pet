@@ -102,7 +102,7 @@ export function registerPetCommands(
         return;
       }
       const { activeId, active, food, hasMulti, hasPet } = resolveActive(doc);
-      if (hasMulti && !hasPet) {
+      if (!hasPet) {
         process.stderr.write(
           zh ? "当前没有可喂食的宠物\n" : "no active pet to feed\n",
         );

@@ -281,6 +281,13 @@ describe("the pet's state routes", () => {
       shared?: { coins?: number; mined?: number };
     };
     expect(repeat.shared?.coins).toBe(2.5);
+    // Atomic purchase deducts against the latest mined balance without erasing mined rewards.
+    const bought = state.merge({ shared: { buyFood: 1 } }) as {
+      shared?: { coins?: number; food?: number; buyFood?: unknown };
+    };
+    expect(bought.shared?.coins).toBe(1.5);
+    expect(bought.shared?.food).toBe(2);
+    expect(bought.shared?.buyFood).toBeUndefined();
   });
 });
 

@@ -19,7 +19,6 @@ import { MODELS_API, notifyPetStateUpdated, subscribePetStateUpdated } from "./m
 import {
   buildMultiPetPatch,
   normalizeMultiPet,
-  petIdOf,
   petRecordAsChatDoc,
   type StoredPetDoc,
 } from "./multi-pet.js";
@@ -32,7 +31,6 @@ import {
   SharedHabitsCard,
 } from "./settings-cards.js";
 import {
-  FOOD_PER_COIN,
   FULLNESS_PER_FEED,
   detectLanguage,
   displayNameForPet,
@@ -170,12 +168,9 @@ function PetDashboard({
     if (initialProjectId && p.projectId && p.projectId !== initialProjectId) return false;
     return !initialProjectId || p.projectId === initialProjectId;
   };
-  const scopedLegacyId =
-    initialProjectId || initialAgentId ? petIdOf(initialProjectId, initialAgentId) : null;
   const matchedPet =
     (selectedPetId ? pool.pets.find((p) => p.id === selectedPetId) : undefined) ??
     (initialPetId ? pool.pets.find((p) => p.id === initialPetId) : undefined) ??
-    (scopedLegacyId ? pool.pets.find((p) => p.id === scopedLegacyId) : undefined) ??
     (initialAgentId ? pool.pets.find(matchesScope) : undefined) ??
     (pool.activePetId ? pool.pets.find((p) => p.id === pool.activePetId) : undefined) ??
     pool.pets[0]!;
@@ -309,10 +304,7 @@ function PetDashboard({
             onBuyFood={() => {
               if (state.coins < 1) return;
               void applyPatch(matchedPet.id, {
-                shared: {
-                  coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-                  food: state.food + FOOD_PER_COIN,
-                },
+                shared: { buyFood: 1 },
               });
             }}
           />

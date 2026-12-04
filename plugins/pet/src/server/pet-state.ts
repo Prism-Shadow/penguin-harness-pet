@@ -184,10 +184,14 @@ export function mergePetState(
     }
     if ((facet === "pet" || facet === "shared") && isObject(value)) {
       const patchObj = value as Record<string, unknown>;
-      if (facet === "shared" && typeof patchObj.mineTokens === "number" && Number.isFinite(patchObj.mineTokens)) {
-        // Atomic server-side token mining: add earned delta coins directly onto the latest stored
-        // balance so concurrent wallet purchases can never be overwritten by a stale client snapshot.
-        const { mineTokens, ...rest } = patchObj;
+      if (
+        facet === "shared" &&
+        ((typeof patchObj.mineTokens === "number" && Number.isFinite(patchObj.mineTokens)) ||
+          (typeof patchObj.buyFood === "number" && Number.isInteger(patchObj.buyFood) && patchObj.buyFood > 0))
+      ) {
+        // Atomic server-side wallet operations (`mineTokens`, `buyFood`) read and update the
+        // latest stored balance synchronously so mining and purchases never overwrite each other.
+        const { mineTokens, buyFood, ...rest } = patchObj;
         const mergedShared = mergePetEntry(out.shared, rest);
         const legacyPet = isObject(out.pet) ? (out.pet as Record<string, unknown>) : {};
         const prevMined =
@@ -196,20 +200,38 @@ export function mergePetState(
             : typeof legacyPet.mined === "number"
               ? legacyPet.mined
               : 0;
-        const prevCoins =
+        let coins =
           typeof mergedShared.coins === "number"
             ? mergedShared.coins
             : typeof legacyPet.coins === "number"
               ? legacyPet.coins
               : 0;
-        if (mineTokens > prevMined) {
+        let food =
+          typeof mergedShared.food === "number"
+            ? mergedShared.food
+            : typeof legacyPet.food === "number"
+              ? legacyPet.food
+              : 0;
+
+        if (typeof mineTokens === "number" && Number.isFinite(mineTokens) && mineTokens > prevMined) {
           const deltaCoins = (mineTokens - prevMined) / 1_000_000;
-          const nextCoins = amountOf(prevCoins + deltaCoins, false) ?? prevCoins;
+          coins = amountOf(coins + deltaCoins, false) ?? coins;
           mergedShared.mined = mineTokens;
-          mergedShared.coins = nextCoins;
-          if (isObject(out.pet)) {
-            out.pet = { ...(out.pet as Record<string, unknown>), mined: mineTokens, coins: nextCoins };
-          }
+          mergedShared.coins = coins;
+        }
+        if (typeof buyFood === "number" && Number.isInteger(buyFood) && buyFood > 0 && coins >= buyFood) {
+          coins = amountOf(coins - buyFood, false) ?? 0;
+          food = amountOf(food + buyFood * 2, true) ?? food;
+          mergedShared.coins = coins;
+          mergedShared.food = food;
+        }
+        if (isObject(out.pet)) {
+          out.pet = {
+            ...(out.pet as Record<string, unknown>),
+            ...(mergedShared.mined !== undefined ? { mined: mergedShared.mined } : {}),
+            ...(mergedShared.coins !== undefined ? { coins: mergedShared.coins } : {}),
+            ...(mergedShared.food !== undefined ? { food: mergedShared.food } : {}),
+          };
         }
         out.shared = mergedShared;
         continue;
