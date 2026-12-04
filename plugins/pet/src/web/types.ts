@@ -18,6 +18,9 @@ export interface PanelFigureState {
 
 /** Snapshot of everything the dialog and the context menu read. */
 export interface PanelState {
+  petId: string;
+  petCount: number;
+  visible: boolean;
   name: string;
   fullness: number;
   food: number;
@@ -26,6 +29,10 @@ export interface PanelState {
   resting: boolean;
   area: RoamArea;
   talk: TalkFreq;
+  sharedArea: RoamArea;
+  sharedTalk: TalkFreq;
+  inheritsArea: boolean;
+  inheritsTalk: boolean;
   language: PetLanguage;
   /** Project + Agent currently bound to pet dialogue (absent = auto-discovered). */
   projectId?: string;
@@ -47,8 +54,10 @@ export interface PanelCallbacks {
   onCheckIn(): void;
   onChat(): void;
   onToggleRest(): void;
-  onAreaChange(area: RoamArea): void;
-  onTalkChange(talk: TalkFreq): void;
+  onAreaChange(area: RoamArea | "shared"): void;
+  onTalkChange(talk: TalkFreq | "shared"): void;
+  onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
+  onVisibleChange(visible: boolean): void;
   onFigureChange(figure: Record<string, unknown>): void;
   onAgentChange(projectId: string, agentId: string): void;
   onCleaned(nextState: Record<string, unknown>): void;

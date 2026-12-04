@@ -28,7 +28,21 @@ export {
   UsageCard,
   UsageGraph,
 } from "./panel.js";
-export { PetPage, PetStageLayer } from "./stage-layer.js";
+export { PetEmbedPage, PetPage, PetStageLayer } from "./stage-layer.js";
+export {
+  buildMultiPetPatch,
+  defaultSlotX,
+  normalizeMultiPet,
+  petIdOf,
+  resolveEffectiveHabits,
+} from "./multi-pet.js";
+export type {
+  NormalizedPetPool,
+  NormalizedShared,
+  PetRecord,
+  SharedPetDoc,
+  StoredPetDoc,
+} from "./multi-pet.js";
 export type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
 export {
   addDays,

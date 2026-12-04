@@ -33,8 +33,8 @@ export type {
   PetModelStatus,
 } from "./model-catalog.js";
 export { petModelRoutes } from "./model-routes.js";
-export { mergePetState } from "./pet-state.js";
-export type { PetState } from "./pet-state.js";
+export { mergePetState, petIdOf } from "./pet-state.js";
+export type { PetInstanceState, PetState, SharedPetConfig } from "./pet-state.js";
 export {
   PET_DRIVER_CONFIG_KEYS,
   SettingsStore,
@@ -68,6 +68,11 @@ export const PET_PACKAGE = "@penguinharness/pet";
       },
     ],
     "PluginLibraryModule.workbenches": [
+      {
+        id: "pet.workbench.pet",
+        name: "pet",
+        path: "workbenches/pet",
+      },
       {
         id: "pet.workbench.pet-onboarding",
         name: "pet-onboarding",

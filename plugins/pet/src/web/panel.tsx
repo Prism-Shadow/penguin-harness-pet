@@ -16,6 +16,7 @@ import {
   ProgressBar,
   Select,
   StatTile,
+  ToggleRow,
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
 import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
@@ -52,7 +53,12 @@ const COPY = {
     usageLess: "少",
     usageMore: "多",
     habitTitle: "日常习惯",
-    habitSub: "控制它在屏幕上的活动范围与说话频率",
+    habitSub: "控制它在屏幕上的活动范围与说话频率（可跟随共享默认或单独设置）",
+    visibleLabel: "在桌面显示",
+    visibleDesc: "关闭后仅隐藏该宠物浮层，保留存档与配置",
+    followShared: (val: string) => `跟随共享默认（${val}）`,
+    applyShared: "同步为共享默认",
+    sharedBadge: "多宠共享",
     areaLabel: "散步范围",
     areaDesc: "限制它在页面上的走动区域",
     talkLabel: "自言自语",
@@ -109,7 +115,12 @@ const COPY = {
     usageLess: "Less",
     usageMore: "More",
     habitTitle: "Habits",
-    habitSub: "Where she may walk and how often she speaks up",
+    habitSub: "Where she walks and how often she speaks (inherits shared defaults or overrides)",
+    visibleLabel: "Show on desktop",
+    visibleDesc: "Hide this pet from the floating stage while keeping her saved state",
+    followShared: (val: string) => `Follow shared (${val})`,
+    applyShared: "Save as shared default",
+    sharedBadge: "Shared",
     areaLabel: "Roam area",
     areaDesc: "How much of the page she walks across",
     talkLabel: "Chatter",
@@ -371,7 +382,11 @@ export function ShopCard({
   const canBuy = state.coins >= 1;
   return (
     <Card padding="md" className="space-y-3">
-      <CardHeader title={copy.shopTitle} description={copy.shopSub} />
+      <CardHeader
+        title={copy.shopTitle}
+        description={copy.shopSub}
+        actions={state.petCount > 1 ? <Badge tone="neutral">{copy.sharedBadge}</Badge> : undefined}
+      />
       <div
         className="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2.5"
         style={{ backgroundColor: "var(--ui-inset)" }}
@@ -395,24 +410,50 @@ export function HabitCard({
   copy,
   onAreaChange,
   onTalkChange,
+  onSharedHabitChange,
+  onVisibleChange,
 }: {
   state: PanelState;
   copy: Copy;
-  onAreaChange(area: RoamArea): void;
-  onTalkChange(talk: TalkFreq): void;
+  onAreaChange(area: RoamArea | "shared"): void;
+  onTalkChange(talk: TalkFreq | "shared"): void;
+  onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
+  onVisibleChange(visible: boolean): void;
 }) {
+  const hasOverride = !state.inheritsArea || !state.inheritsTalk;
   return (
     <Card padding="md" className="space-y-1">
-      <CardHeader title={copy.habitTitle} description={copy.habitSub} />
+      <CardHeader
+        title={copy.habitTitle}
+        description={copy.habitSub}
+        actions={
+          hasOverride ? (
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => onSharedHabitChange({ area: state.area, talk: state.talk })}
+            >
+              {copy.applyShared}
+            </Button>
+          ) : undefined
+        }
+      />
       <div className="divide-y divide-line-muted">
+        <ToggleRow
+          label={copy.visibleLabel}
+          hint={copy.visibleDesc}
+          checked={state.visible}
+          onChange={onVisibleChange}
+        />
         <PrefRow label={copy.areaLabel} hint={copy.areaDesc}>
-          <div className="w-44">
+          <div className="w-48">
             <Select
-              value={state.area}
-              onChange={(e) => onAreaChange(e.target.value as RoamArea)}
+              value={state.inheritsArea ? "shared" : state.area}
+              onChange={(e) => onAreaChange(e.target.value as RoamArea | "shared")}
               aria-label={copy.areaLabel}
               size="sm"
             >
+              <option value="shared">{copy.followShared(copy.areas[state.sharedArea])}</option>
               {AREA_KEYS.map((value) => (
                 <option key={value} value={value}>
                   {copy.areas[value]}
@@ -422,13 +463,14 @@ export function HabitCard({
           </div>
         </PrefRow>
         <PrefRow label={copy.talkLabel} hint={copy.talkDesc}>
-          <div className="w-44">
+          <div className="w-48">
             <Select
-              value={state.talk}
-              onChange={(e) => onTalkChange(e.target.value as TalkFreq)}
+              value={state.inheritsTalk ? "shared" : state.talk}
+              onChange={(e) => onTalkChange(e.target.value as TalkFreq | "shared")}
               aria-label={copy.talkLabel}
               size="sm"
             >
+              <option value="shared">{copy.followShared(copy.talks[state.sharedTalk])}</option>
               {TALK_KEYS.map((value) => (
                 <option key={value} value={value}>
                   {copy.talks[value]}
@@ -461,6 +503,8 @@ export function PetDialog({ state, callbacks }: { state: PanelState; callbacks: 
           copy={copy}
           onAreaChange={callbacks.onAreaChange}
           onTalkChange={callbacks.onTalkChange}
+          onSharedHabitChange={callbacks.onSharedHabitChange}
+          onVisibleChange={callbacks.onVisibleChange}
         />
         <AppearanceCard
           state={state}

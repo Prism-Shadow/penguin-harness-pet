@@ -97,10 +97,16 @@ const COPY = {
     agentSwitch: "切换后会自动开启新对话会话",
     dangerTitle: "危险区域",
     dangerSub: "勾选要清理的数据项，清理后无法撤销",
-    optChatLabel: "清除对话会话绑定",
+    optChatLabel: "清除当前宠物对话绑定",
     optChatHint: "下次对话开启新会话，保留 Agent 历史记录",
-    optStateLabel: "重置宠物状态与存档",
-    optStateHint: "清空饱食度、口粮、金币、签到、形象昵称与当前形象",
+    optStateLabel: (multi: boolean, name: string) =>
+      multi ? `移除当前宠物（${name}）` : "重置宠物状态与存档",
+    optStateHint: (multi: boolean) =>
+      multi
+        ? "仅移除这只宠物的状态与形象，保留共享金币、口粮和其他宠物"
+        : "清空饱食度、口粮、金币、签到、形象昵称与当前形象",
+    optSharedLabel: "重置全部宠物与共享数据",
+    optSharedHint: "清空共享金币、口粮库存、签到记录、默认习惯及全部宠物存档",
     optDriverLabel: "清空 Live2D 驱动路径",
     optDriverHint: "清除 Coopanion 与 Cubism 保存的模型目录",
     optModelsLabel: "删除已下载的模型文件",
@@ -146,10 +152,16 @@ const COPY = {
     agentSwitch: "Switching starts a fresh chat session",
     dangerTitle: "Danger Zone",
     dangerSub: "Choose which local pet data to remove. Actions cannot be undone.",
-    optChatLabel: "Clear chat session link",
+    optChatLabel: "Clear this pet's chat link",
     optChatHint: "Starts a fresh chat next time; Agent history is kept",
-    optStateLabel: "Reset companion state",
-    optStateHint: "Clears fullness, treats, coins, check-ins, nicknames, and active figure",
+    optStateLabel: (multi: boolean, name: string) =>
+      multi ? `Remove this pet (${name})` : "Reset companion state",
+    optStateHint: (multi: boolean) =>
+      multi
+        ? "Removes only this pet; shared coins, pantry, and other pets are kept"
+        : "Clears fullness, treats, coins, check-ins, nicknames, and active figure",
+    optSharedLabel: "Reset all pets & shared data",
+    optSharedHint: "Clears shared coins, pantry, check-ins, default habits, and every pet",
     optDriverLabel: "Clear Live2D driver paths",
     optDriverHint: "Resets saved model folders for Coopanion and Cubism",
     optModelsLabel: "Delete downloaded models",
@@ -194,29 +206,30 @@ async function ensureDriverAndDir(
   if (!runningModules.has(meta.serverModule)) {
     const projectId = await resolveDefaultProjectId();
     const installedUrl = `${PROJECTS_API}/${encodeURIComponent(projectId)}/plugins/installed`;
-    let existing: string[] = [];
-    const getRes = await fetch(installedUrl, { credentials: "same-origin" });
-    if (getRes.ok) {
-      const data = (await getRes.json()) as {
-        plugins?: Array<{ specifier?: string; everywhere?: boolean }>;
-      };
-      existing = (data.plugins ?? [])
-        .filter((p) => typeof p.specifier === "string" && p.everywhere === true)
-        .map((p) => p.specifier!);
-    }
-    const nextList = existing.includes(meta.driver) ? existing : [...existing, meta.driver];
-    const putRes = await fetch(installedUrl, {
-      method: "PUT",
+    // Prefer POST (this server's own plugin table) so drivers can be uninstalled cleanly via UI.
+    const postRes = await fetch(installedUrl, {
+      method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ plugins: nextList }),
+      body: JSON.stringify({ specifier: meta.driver }),
     });
-    if (!putRes.ok) {
+    if (!postRes.ok) {
+      let existing: string[] = [];
+      const getRes = await fetch(installedUrl, { credentials: "same-origin" });
+      if (getRes.ok) {
+        const data = (await getRes.json()) as {
+          plugins?: Array<{ specifier?: string; everywhere?: boolean }>;
+        };
+        existing = (data.plugins ?? [])
+          .filter((p) => typeof p.specifier === "string" && p.everywhere === true)
+          .map((p) => p.specifier!);
+      }
+      const nextList = existing.includes(meta.driver) ? existing : [...existing, meta.driver];
       await fetch(installedUrl, {
-        method: "POST",
+        method: "PUT",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ specifier: meta.driver }),
+        body: JSON.stringify({ plugins: nextList }),
       });
     }
   }
@@ -736,18 +749,17 @@ export function AgentCard({
   );
 }
 
-type CleanupOptionKey = "chatSession" | "petState" | "driverConfigs" | "downloadedModels";
-
-const CLEANUP_OPTION_KEYS: readonly CleanupOptionKey[] = [
-  "chatSession",
-  "petState",
-  "driverConfigs",
-  "downloadedModels",
-];
+type CleanupOptionKey =
+  | "chatSession"
+  | "petState"
+  | "sharedState"
+  | "driverConfigs"
+  | "downloadedModels";
 
 const EMPTY_CLEANUP_SELECTION: Record<CleanupOptionKey, boolean> = {
   chatSession: false,
   petState: false,
+  sharedState: false,
   driverConfigs: false,
   downloadedModels: false,
 };
@@ -762,6 +774,7 @@ export function DangerZoneCard({
   onCleaned(nextState: Record<string, unknown>): void;
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
+  const multi = state.petCount > 1;
   const [selection, setSelection] = useState<Record<CleanupOptionKey, boolean>>(
     EMPTY_CLEANUP_SELECTION,
   );
@@ -805,7 +818,14 @@ export function DangerZoneCard({
     title?: string;
   }> = [
     { key: "chatSession", label: copy.optChatLabel, hint: copy.optChatHint },
-    { key: "petState", label: copy.optStateLabel, hint: copy.optStateHint },
+    {
+      key: "petState",
+      label: copy.optStateLabel(multi, state.name),
+      hint: copy.optStateHint(multi),
+    },
+    ...(multi
+      ? [{ key: "sharedState" as const, label: copy.optSharedLabel, hint: copy.optSharedHint }]
+      : []),
     { key: "driverConfigs", label: copy.optDriverLabel, hint: copy.optDriverHint },
     {
       key: "downloadedModels",
@@ -816,27 +836,32 @@ export function DangerZoneCard({
   ];
 
   const selectedItems = options.filter((o) => selection[o.key]);
-  const allSelected = selectedItems.length === CLEANUP_OPTION_KEYS.length;
+  const allSelected = selectedItems.length === options.length;
 
   const toggleAll = () => {
     const next = !allSelected;
-    setSelection({
-      chatSession: next,
-      petState: next,
-      driverConfigs: next,
-      downloadedModels: next,
-    });
+    const updated: Record<CleanupOptionKey, boolean> = { ...EMPTY_CLEANUP_SELECTION };
+    for (const opt of options) updated[opt.key] = next;
+    setSelection(updated);
   };
 
   const runCleanup = async () => {
     if (selectedItems.length === 0 || busy) return;
     setBusy(true);
     try {
+      const body: Record<string, unknown> = {
+        ...(multi ? { petId: state.petId } : {}),
+        chatSession: selection.chatSession,
+        petState: selection.petState,
+        sharedState: selection.sharedState,
+        driverConfigs: selection.driverConfigs,
+        downloadedModels: selection.downloadedModels,
+      };
       const res = await fetch(`${STATE_API}/cleanup`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(selection),
+        body: JSON.stringify(body),
       });
       const payload = (await res.json().catch(() => ({}))) as {
         state?: Record<string, unknown>;
@@ -850,6 +875,13 @@ export function DangerZoneCard({
       setSelection(EMPTY_CLEANUP_SELECTION);
       onCleaned(payload.state && typeof payload.state === "object" ? payload.state : {});
       window.postMessage({ type: "pet:state-updated" }, window.location.origin);
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "pet:state-updated" }, window.location.origin);
+        }
+      } catch {
+        // ignore cross-origin framing
+      }
       void loadModelsInfo();
       toastSuccess(copy.cleanedToast(count));
     } catch (err) {

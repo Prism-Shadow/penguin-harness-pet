@@ -148,8 +148,18 @@ describe("the data half", () => {
         order: 95,
         title: "Pet",
         titleZh: "宠物",
-        icon: "sparkles",
-        app: { order: 95 },
+      },
+      {
+        id: "pet.embed",
+        key: "pet-embed",
+        path: "/pet/embed",
+        frame: "bare",
+        nav: "none",
+        admin: false,
+        released: true,
+        order: 96,
+        title: "Pet",
+        titleZh: "宠物",
       },
     ]);
 

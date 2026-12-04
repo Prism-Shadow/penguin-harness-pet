@@ -12,8 +12,11 @@ import type { PetStateChannel } from "./settings.js";
 const PACKAGE_NAME = "@penguinharness/pet";
 
 export interface PetCleanupRequest {
+  /** Optional target petId when cleaning a single pet instead of the whole store. */
+  petId?: string;
   chatSession?: boolean;
   petState?: boolean;
+  sharedState?: boolean;
   driverConfigs?: boolean;
   downloadedModels?: boolean;
 }
@@ -66,12 +69,14 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
       );
     }
     const opts = body as PetCleanupRequest;
+    const petId = typeof opts.petId === "string" && opts.petId.trim() ? opts.petId.trim() : null;
     const chatSession = opts.chatSession === true;
     const petState = opts.petState === true;
+    const sharedState = opts.sharedState === true;
     const driverConfigs = opts.driverConfigs === true;
     const downloadedModels = opts.downloadedModels === true;
 
-    if (!chatSession && !petState && !driverConfigs && !downloadedModels) {
+    if (!chatSession && !petState && !sharedState && !driverConfigs && !downloadedModels) {
       return c.json(
         { error: "bad_request", message: "Select at least one cleanup option." },
         400,
@@ -79,12 +84,45 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
     }
 
     let stateDoc: unknown = deps.state.read();
-    if (petState) {
+    if (sharedState || (petState && petId === null)) {
       stateDoc = deps.state.reset();
+    } else if (petState && petId !== null) {
+      const cur = (stateDoc && typeof stateDoc === "object" ? stateDoc : {}) as Record<
+        string,
+        unknown
+      >;
+      const existingPets =
+        cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
+          ? (cur.pets as Record<string, unknown>)
+          : {};
+      const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
+      const patch: Record<string, unknown> = {
+        pets: { [petId]: null },
+      };
+      if (remainingIds.length === 0) {
+        patch.pet = null;
+        patch.mood = null;
+        patch.activePetId = null;
+      } else if (cur.activePetId === petId) {
+        patch.activePetId = remainingIds[0]!;
+      }
+      stateDoc = deps.state.merge(patch);
     } else if (chatSession) {
-      stateDoc = deps.state.merge({
+      const cur = (stateDoc && typeof stateDoc === "object" ? stateDoc : {}) as Record<
+        string,
+        unknown
+      >;
+      const patch: Record<string, unknown> = {
         pet: { chatSessionId: null, chatFigureKey: null },
-      });
+      };
+      const existingPets =
+        cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
+          ? (cur.pets as Record<string, unknown>)
+          : null;
+      if (petId && existingPets && petId in existingPets) {
+        patch.pets = { [petId]: { chatSessionId: null, chatFigureKey: null } };
+      }
+      stateDoc = deps.state.merge(patch);
     }
 
     const clearedDriverConfigs = driverConfigs ? (deps.clearDriverConfigs?.() ?? []) : [];
@@ -95,8 +133,9 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
     return c.json({
       package: PACKAGE_NAME,
       cleaned: {
-        chatSession: chatSession || petState,
-        petState,
+        chatSession: chatSession || petState || sharedState,
+        petState: petState || sharedState,
+        sharedState,
         driverConfigs,
         downloadedModels,
         clearedDriverConfigs,

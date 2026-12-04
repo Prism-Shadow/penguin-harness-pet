@@ -12,7 +12,6 @@ const ENGINES = {
     serverModule: "PetLive2dCoopanion",
     configGroup: "pet-live2d-coopanion",
     dirKey: "packDir",
-    dirLabel: "Folder (web/)",
     dirPlaceholder: "/path/to/coopanion/web",
   },
   cubism: {
@@ -22,7 +21,6 @@ const ENGINES = {
     serverModule: "PetLive2dCubism",
     configGroup: "pet-live2d-cubism",
     dirKey: "modelDir",
-    dirLabel: "Model folder",
     dirPlaceholder: "/path/to/model",
   },
 };
@@ -42,8 +40,178 @@ const TALK_VALUES = {
   chatty: "chatty",
 };
 
-const AGENT_SETUP_PROMPT =
-  "Help me set up a model for @penguinharness/pet (Coopanion or Live2D Cubism 5).";
+const I18N = {
+  zh: {
+    pageTitle: "宠物设置向导",
+    heroTitle: "设置你的宠物",
+    modelSection: "形象模型",
+    refresh: "刷新",
+    prevModel: "上一个形象",
+    nextModel: "下一个形象",
+    loading: "加载中…",
+    previewNotDownloaded: "下载后可预览。",
+    previewNotLoaded: "加载后可预览。",
+    previewNone: "暂无预览。",
+    previewNoImg: "暂无预览图。",
+    statusDownloading: "下载中…",
+    statusReady: "已就绪",
+    statusNotDownloaded: "未下载",
+    statusNeedsCheck: "待校验",
+    statusPending: "待启用",
+    statusSetFolder: "请设置目录",
+    downloadBtn: "下载",
+    officialPreview: "官方预览 ↗",
+    engineLabel: "渲染引擎",
+    dirLabelCoopanion: "模型目录 (web/)",
+    dirLabelCubism: "模型目录",
+    browseBtn: "浏览…",
+    loadBtn: "校验",
+    characterLabel: "角色",
+    copyPromptBtn: "复制提示词",
+    copied: "已复制",
+    selected: "已选中",
+    petNameLabel: "宠物名称",
+    roamAreaLabel: "漫游范围",
+    areas: {
+      page: "全屏漫游",
+      lower: "下半屏",
+      dock: "贴底活动",
+      spot: "留在原地",
+    },
+    chatterLabel: "主动搭话",
+    talks: {
+      normal: "正常",
+      quiet: "静音",
+      rare: "偶尔",
+      chatty: "话痨",
+    },
+    completeSetup: "完成设置",
+    saveChanges: "保存修改",
+    groupBuiltin: "内置可下载模型",
+    groupOther: "其他",
+    optionCustom: "使用本地模型目录",
+    optionBlank: "暂不设置 / 让 Agent 协助",
+    optionSelect: "选择形象模型",
+    agentPrompt: "请帮我配置 @penguinharness/pet 的 Live2D 模型（Coopanion 或 Live2D Cubism 5）。",
+    doneHeading: (name) => `${name} 已就绪！`,
+    doneStats: (fullness, food) => `饱食度 ${fullness}/100 · 口粮 ${food} 份`,
+    downloadingNotice: (name) => `正在下载 ${name}…`,
+    errEnterFolder: "请输入模型目录路径。",
+    errEnterName: "请输入宠物名称。",
+    errInvalidFolder: "模型目录校验未通过。",
+    errSelectModel: "请先选择一个形象模型。",
+    errLoadModels: (msg) => `加载模型列表失败：${msg}`,
+    errEnableDriver: (label, status, detail) => `无法启用 ${label} (${status})：${detail}`,
+    errSaveFolder: (status, detail) => `无法保存模型目录 (${status})：${detail}`,
+    errDownloadFailed: (status) => `下载失败 (${status})`,
+    errSaveState: (status, detail) => `保存失败 (${status})：${detail}`,
+    errOpenFolder: (status) => `无法打开目录 (${status})`,
+    pickerTitle: "选择模型目录",
+    pickerClose: "关闭",
+    pickerUp: "上级",
+    pickerUpTitle: "返回上级目录",
+    pickerPathAria: "当前目录路径",
+    pickerGo: "前往",
+    pickerListAria: "目录列表",
+    pickerHidden: "显示隐藏文件",
+    pickerCancel: "取消",
+    pickerSelect: "选择此目录",
+    pickerEmpty: "当前目录下没有子文件夹。",
+    pickerModelFile: "模型文件",
+    pickerHome: "主目录",
+    defaultPetName: "宠物",
+  },
+  en: {
+    pageTitle: "Pet Setup",
+    heroTitle: "Set up your Pet",
+    modelSection: "Model",
+    refresh: "Refresh",
+    prevModel: "Previous model",
+    nextModel: "Next model",
+    loading: "Loading…",
+    previewNotDownloaded: "Preview is not available until download.",
+    previewNotLoaded: "Preview is not available until loaded.",
+    previewNone: "No preview.",
+    previewNoImg: "No preview image.",
+    statusDownloading: "Downloading…",
+    statusReady: "Ready",
+    statusNotDownloaded: "Not downloaded",
+    statusNeedsCheck: "Needs check",
+    statusPending: "Pending",
+    statusSetFolder: "Set folder",
+    downloadBtn: "Download",
+    officialPreview: "Official preview ↗",
+    engineLabel: "Engine",
+    dirLabelCoopanion: "Folder (web/)",
+    dirLabelCubism: "Model folder",
+    browseBtn: "Browse…",
+    loadBtn: "Load",
+    characterLabel: "Character",
+    copyPromptBtn: "Copy prompt",
+    copied: "Copied",
+    selected: "Selected",
+    petNameLabel: "Pet name",
+    roamAreaLabel: "Roam area",
+    areas: {
+      page: "Whole page",
+      lower: "Lower half",
+      dock: "Bottom edge",
+      spot: "Stay in place",
+    },
+    chatterLabel: "Chatter",
+    talks: {
+      normal: "Normal",
+      quiet: "Quiet",
+      rare: "Rare",
+      chatty: "Chatty",
+    },
+    completeSetup: "Complete setup",
+    saveChanges: "Save changes",
+    groupBuiltin: "Downloadable models",
+    groupOther: "Other",
+    optionCustom: "Use my own model",
+    optionBlank: "Leave blank / Ask Agent",
+    optionSelect: "Select a model",
+    agentPrompt: "Help me set up a model for @penguinharness/pet (Coopanion or Live2D Cubism 5).",
+    doneHeading: (name) => `${name} is ready!`,
+    doneStats: (fullness, food) => `${fullness}/100 · ${food} food`,
+    downloadingNotice: (name) => `Downloading ${name}…`,
+    errEnterFolder: "Enter a folder path.",
+    errEnterName: "Enter a name.",
+    errInvalidFolder: "Invalid model folder.",
+    errSelectModel: "Select a model.",
+    errLoadModels: (msg) => `Failed to load models: ${msg}`,
+    errEnableDriver: (label, status, detail) => `Could not enable ${label} (${status}): ${detail}`,
+    errSaveFolder: (status, detail) => `Could not save folder (${status}): ${detail}`,
+    errDownloadFailed: (status) => `Download failed (${status})`,
+    errSaveState: (status, detail) => `Could not save (${status}): ${detail}`,
+    errOpenFolder: (status) => `Could not open folder (${status})`,
+    pickerTitle: "Choose model folder",
+    pickerClose: "Close",
+    pickerUp: "Up",
+    pickerUpTitle: "Parent folder",
+    pickerPathAria: "Current folder path",
+    pickerGo: "Go",
+    pickerListAria: "Folders",
+    pickerHidden: "Show hidden",
+    pickerCancel: "Cancel",
+    pickerSelect: "Select this folder",
+    pickerEmpty: "No subfolders here.",
+    pickerModelFile: "Model file",
+    pickerHome: "Home",
+    defaultPetName: "Pet",
+  },
+};
+
+const heroTitleEl = document.getElementById("hero-title");
+const modelSelectLabelEl = document.getElementById("model-select-label");
+const customEngineLabelEl = document.getElementById("custom-engine-label");
+const customCharacterLabelEl = document.getElementById("custom-character-label");
+const petNameLabelEl = document.getElementById("pet-name-label");
+const petAreaLabelEl = document.getElementById("pet-area-label");
+const petTalkLabelEl = document.getElementById("pet-talk-label");
+const pickerTitleEl = document.getElementById("folder-picker-title");
+const pickerHiddenLabelEl = document.getElementById("folder-picker-hidden-label");
 
 const form = document.getElementById("setup-form");
 const nameInput = document.getElementById("pet-name");
@@ -107,10 +275,13 @@ const copyAgentPromptBtn = document.getElementById("copy-agent-prompt-btn");
 const copyFeedbackEl = document.getElementById("copy-feedback");
 
 let loadedPet = null;
+let loadedShared = null;
+let loadedStateDoc = null;
 let catalogModels = [];
 let downloadingIds = new Set();
 let selectedChoice = "blank";
 let nameEditedByUser = false;
+let isCompleted = false;
 
 const engineStatus = {
   coopanion: { installed: false, dir: "" },
@@ -158,6 +329,8 @@ function showNotice(message) {
 }
 
 function isZhLocale() {
+  const selfLang = (document.documentElement.lang || "").toLowerCase();
+  if (selfLang.startsWith("zh")) return true;
   try {
     const parentLang = window.parent?.document?.documentElement?.lang?.toLowerCase() ?? "";
     if (parentLang.startsWith("zh")) return true;
@@ -168,7 +341,52 @@ function isZhLocale() {
   const stored = localStorage.getItem("penguin.lang")?.toLowerCase() ?? "";
   if (stored.startsWith("zh")) return true;
   if (stored.startsWith("en")) return false;
+  if (selfLang.startsWith("en")) return false;
   return (navigator.language || "").toLowerCase().startsWith("zh");
+}
+
+function t() {
+  return isZhLocale() ? I18N.zh : I18N.en;
+}
+
+function applyStaticLocale() {
+  const copy = t();
+  document.title = copy.pageTitle;
+  heroTitleEl.textContent = copy.heroTitle;
+  modelSelectLabelEl.textContent = copy.modelSection;
+  refreshModelsBtn.textContent = copy.refresh;
+  modelPrevBtn.setAttribute("aria-label", copy.prevModel);
+  modelPrevBtn.title = copy.prevModel;
+  modelNextBtn.setAttribute("aria-label", copy.nextModel);
+  modelNextBtn.title = copy.nextModel;
+  builtinPreviewLink.textContent = copy.officialPreview;
+  customEngineLabelEl.textContent = copy.engineLabel;
+  customBrowseBtn.textContent = copy.browseBtn;
+  customLoadBtn.textContent = copy.loadBtn;
+  customCharacterLabelEl.textContent = copy.characterLabel;
+  copyAgentPromptBtn.textContent = copy.copyPromptBtn;
+  agentPromptEl.textContent = copy.agentPrompt;
+  petNameLabelEl.textContent = copy.petNameLabel;
+  petAreaLabelEl.textContent = copy.roamAreaLabel;
+  for (const opt of areaSelect.options) {
+    if (copy.areas[opt.value]) opt.textContent = copy.areas[opt.value];
+  }
+  petTalkLabelEl.textContent = copy.chatterLabel;
+  for (const opt of talkSelect.options) {
+    if (copy.talks[opt.value]) opt.textContent = copy.talks[opt.value];
+  }
+  saveBtn.textContent = isCompleted ? copy.saveChanges : copy.completeSetup;
+
+  pickerTitleEl.textContent = copy.pickerTitle;
+  pickerCloseBtn.setAttribute("aria-label", copy.pickerClose);
+  pickerUpBtn.textContent = copy.pickerUp;
+  pickerUpBtn.title = copy.pickerUpTitle;
+  pickerPathInput.setAttribute("aria-label", copy.pickerPathAria);
+  pickerGoBtn.textContent = copy.pickerGo;
+  pickerListEl.setAttribute("aria-label", copy.pickerListAria);
+  pickerHiddenLabelEl.textContent = copy.pickerHidden;
+  pickerCancelBtn.textContent = copy.pickerCancel;
+  pickerSelectBtn.textContent = copy.pickerSelect;
 }
 
 function modelDisplayName(item) {
@@ -214,8 +432,9 @@ function setPreviewImage(url, altText, fallbackCaption) {
 }
 
 function renderPreviewBox() {
+  const copy = t();
   if (selectedChoice === "blank") {
-    setPreviewImage(null, "", "No preview.");
+    setPreviewImage(null, "", copy.previewNone);
     return;
   }
 
@@ -227,27 +446,27 @@ function renderPreviewBox() {
         const qs = new URLSearchParams({ dir: customState.dir, pack: activePack });
         setPreviewImage(
           `${PET_MODELS_URL}/preview?${qs.toString()}`,
-          charInfo.name || activePack,
-          "No preview image.",
+          modelDisplayName(charInfo) || activePack,
+          copy.previewNoImg,
         );
         return;
       }
-      setPreviewImage(null, "", "No preview image.");
+      setPreviewImage(null, "", copy.previewNoImg);
       return;
     }
 
     if (customState.engine === "cubism" && customState.valid) {
-      setPreviewImage(null, "", "No preview image.");
+      setPreviewImage(null, "", copy.previewNoImg);
       return;
     }
 
-    setPreviewImage(null, "", "Preview is not available until loaded.");
+    setPreviewImage(null, "", copy.previewNotLoaded);
     return;
   }
 
   const model = findBuiltinModel(selectedChoice);
   if (!model) {
-    setPreviewImage(null, "", "No preview.");
+    setPreviewImage(null, "", copy.previewNone);
     return;
   }
 
@@ -255,8 +474,8 @@ function renderPreviewBox() {
     const qs = new URLSearchParams({ model: model.id });
     setPreviewImage(
       `${PET_MODELS_URL}/preview?${qs.toString()}`,
-      model.name,
-      "No preview image.",
+      modelDisplayName(model),
+      copy.previewNoImg,
     );
     return;
   }
@@ -264,13 +483,14 @@ function renderPreviewBox() {
   setPreviewImage(
     null,
     "",
-    model.installed ? "No preview image." : "Preview is not available until download.",
+    model.installed ? copy.previewNoImg : copy.previewNotDownloaded,
   );
 }
 
 function renderBuiltinDetails() {
   const model = findBuiltinModel(selectedChoice);
   if (!model) return;
+  const copy = t();
 
   const isDownloading = downloadingIds.has(model.id);
   builtinNameEl.textContent = modelDisplayName(model);
@@ -280,29 +500,31 @@ function renderBuiltinDetails() {
   builtinPreviewLink.href = model.previewPageUrl || model.sourceUrl;
 
   if (isDownloading) {
-    builtinStatusPill.textContent = "Downloading…";
+    builtinStatusPill.textContent = copy.statusDownloading;
     builtinStatusPill.setAttribute("data-state", "downloading");
     builtinDownloadBtn.hidden = false;
     builtinDownloadBtn.disabled = true;
-    builtinDownloadBtn.textContent = "Downloading…";
+    builtinDownloadBtn.textContent = copy.statusDownloading;
   } else if (model.installed) {
-    builtinStatusPill.textContent = "Ready";
+    builtinStatusPill.textContent = copy.statusReady;
     builtinStatusPill.setAttribute("data-state", "ready");
     builtinDownloadBtn.hidden = true;
     builtinDownloadBtn.disabled = false;
   } else {
-    builtinStatusPill.textContent = "Not downloaded";
+    builtinStatusPill.textContent = copy.statusNotDownloaded;
     builtinStatusPill.setAttribute("data-state", "not-installed");
     builtinDownloadBtn.hidden = false;
     builtinDownloadBtn.disabled = false;
-    builtinDownloadBtn.textContent = "Download";
+    builtinDownloadBtn.textContent = copy.downloadBtn;
   }
 }
 
 function renderCustomPanel() {
   const eng = ENGINES[customState.engine];
+  const copy = t();
   customEngineSelect.value = customState.engine;
-  customDirLabel.textContent = eng.dirLabel;
+  customDirLabel.textContent =
+    customState.engine === "coopanion" ? copy.dirLabelCoopanion : copy.dirLabelCubism;
   customDirInput.placeholder = eng.dirPlaceholder;
   if (document.activeElement !== customDirInput) {
     customDirInput.value = customState.dir;
@@ -311,13 +533,13 @@ function renderCustomPanel() {
   const st = engineStatus[customState.engine];
   const hasDir = customState.dir.trim().length > 0;
   if (st.installed && hasDir && customState.valid) {
-    customStatusPill.textContent = "Ready";
+    customStatusPill.textContent = copy.statusReady;
     customStatusPill.setAttribute("data-state", "ready");
   } else if (hasDir) {
-    customStatusPill.textContent = st.installed ? "Needs check" : "Pending";
+    customStatusPill.textContent = st.installed ? copy.statusNeedsCheck : copy.statusPending;
     customStatusPill.setAttribute("data-state", "needs-config");
   } else {
-    customStatusPill.textContent = "Set folder";
+    customStatusPill.textContent = copy.statusSetFolder;
     customStatusPill.setAttribute("data-state", "not-installed");
   }
 
@@ -374,18 +596,19 @@ function makeBadgeEl(className, text, attrs = {}) {
 }
 
 function renderTriggerLabel() {
+  const copy = t();
   modelTriggerContent.textContent = "";
   if (selectedChoice === "custom") {
-    modelTriggerContent.textContent = "Use my own model";
+    modelTriggerContent.textContent = copy.optionCustom;
     return;
   }
   if (selectedChoice === "blank") {
-    modelTriggerContent.textContent = "Leave blank / Ask Agent";
+    modelTriggerContent.textContent = copy.optionBlank;
     return;
   }
   const model = findBuiltinModel(selectedChoice);
   if (!model) {
-    modelTriggerContent.textContent = "Select a model";
+    modelTriggerContent.textContent = copy.optionSelect;
     return;
   }
   modelTriggerContent.appendChild(makeBadgeEl("model-option-name", modelDisplayName(model)));
@@ -394,10 +617,12 @@ function renderTriggerLabel() {
   );
   if (downloadingIds.has(model.id)) {
     modelTriggerContent.appendChild(
-      makeBadgeEl("status-pill", "Downloading…", { "data-state": "downloading" }),
+      makeBadgeEl("status-pill", copy.statusDownloading, { "data-state": "downloading" }),
     );
   } else if (model.installed) {
-    modelTriggerContent.appendChild(makeBadgeEl("status-pill", "Ready", { "data-state": "ready" }));
+    modelTriggerContent.appendChild(
+      makeBadgeEl("status-pill", copy.statusReady, { "data-state": "ready" }),
+    );
   }
 }
 
@@ -446,11 +671,12 @@ function makeDropdownOption({ value, label, engineId, engineLabel, statusText, s
 }
 
 function renderDropdownOptions() {
+  const copy = t();
   modelMenu.textContent = "";
 
   const builtinLabel = document.createElement("div");
   builtinLabel.className = "model-group-label";
-  builtinLabel.textContent = "Downloadable models";
+  builtinLabel.textContent = copy.groupBuiltin;
   modelMenu.appendChild(builtinLabel);
 
   for (const model of catalogModels) {
@@ -461,7 +687,7 @@ function renderDropdownOptions() {
         label: modelDisplayName(model),
         engineId: model.engineId,
         engineLabel: model.engine,
-        statusText: isDl ? "Downloading…" : model.installed ? "Ready" : "",
+        statusText: isDl ? copy.statusDownloading : model.installed ? copy.statusReady : "",
         statusState: isDl ? "downloading" : "ready",
       }),
     );
@@ -473,11 +699,11 @@ function renderDropdownOptions() {
 
   const otherLabel = document.createElement("div");
   otherLabel.className = "model-group-label";
-  otherLabel.textContent = "Other";
+  otherLabel.textContent = copy.groupOther;
   modelMenu.appendChild(otherLabel);
 
-  modelMenu.appendChild(makeDropdownOption({ value: "custom", label: "Use my own model" }));
-  modelMenu.appendChild(makeDropdownOption({ value: "blank", label: "Leave blank / Ask Agent" }));
+  modelMenu.appendChild(makeDropdownOption({ value: "custom", label: copy.optionCustom }));
+  modelMenu.appendChild(makeDropdownOption({ value: "blank", label: copy.optionBlank }));
 
   renderTriggerLabel();
 }
@@ -572,7 +798,7 @@ function setSelectedChoice(choice) {
 
 function parseWorkbenchScope() {
   const match = window.location.pathname.match(
-    /\/api\/projects\/([^/]+)\/agents\/([^/]+)\/workbenches\//,
+    /\/projects\/([^/]+)\/agents\/([^/]+)\/workbenches\//,
   );
   if (!match) return { projectId: null, agentId: null };
   return {
@@ -581,9 +807,17 @@ function parseWorkbenchScope() {
   };
 }
 
+function petIdFromScope(scope) {
+  if (scope.projectId && scope.agentId) return `${scope.projectId}/${scope.agentId}`;
+  if (scope.agentId) return scope.agentId;
+  return "default";
+}
+
 async function resolveProjectId() {
   const fromPath = parseWorkbenchScope().projectId;
   if (fromPath) return fromPath;
+  const fromAttr = document.documentElement.getAttribute("data-project-id");
+  if (fromAttr) return fromAttr;
   const res = await fetch(PROJECTS_URL, { credentials: "same-origin" });
   if (!res.ok) return "default_project";
   const body = await res.json();
@@ -603,32 +837,33 @@ async function ensureDriverEnabled(engineId) {
 
   const projectId = await resolveProjectId();
   const installedUrl = `/api/projects/${encodeURIComponent(projectId)}/plugins/installed`;
-  const getRes = await fetch(installedUrl, { credentials: "same-origin" });
-  let existing = [];
-  if (getRes.ok) {
-    const data = await getRes.json();
-    const rows = Array.isArray(data?.plugins) ? data.plugins : [];
-    existing = rows
-      .filter((p) => p && typeof p.specifier === "string" && p.everywhere === true)
-      .map((p) => p.specifier);
-  }
-  const nextList = existing.includes(eng.driver) ? existing : [...existing, eng.driver];
-  const putRes = await fetch(installedUrl, {
-    method: "PUT",
+  // Prefer POST (this server's own plugin table) so drivers can be uninstalled cleanly from UI.
+  const postRes = await fetch(installedUrl, {
+    method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ plugins: nextList }),
+    body: JSON.stringify({ specifier: eng.driver }),
   });
-  if (!putRes.ok) {
-    const postRes = await fetch(installedUrl, {
-      method: "POST",
+  if (!postRes.ok) {
+    const getRes = await fetch(installedUrl, { credentials: "same-origin" });
+    let existing = [];
+    if (getRes.ok) {
+      const data = await getRes.json();
+      const rows = Array.isArray(data?.plugins) ? data.plugins : [];
+      existing = rows
+        .filter((p) => p && typeof p.specifier === "string" && p.everywhere === true)
+        .map((p) => p.specifier);
+    }
+    const nextList = existing.includes(eng.driver) ? existing : [...existing, eng.driver];
+    const putRes = await fetch(installedUrl, {
+      method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ specifier: eng.driver }),
+      body: JSON.stringify({ plugins: nextList }),
     });
-    if (!postRes.ok) {
-      const detail = await postRes.text().catch(() => "");
-      throw new Error(`Could not enable ${eng.label} (${postRes.status}): ${detail}`);
+    if (!putRes.ok) {
+      const detail = await putRes.text().catch(() => "");
+      throw new Error(t().errEnableDriver(eng.label, putRes.status, detail));
     }
   }
   engineStatus[engineId].installed = true;
@@ -647,7 +882,7 @@ async function saveEngineDir(engineId, dir) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(`Could not save folder (${res.status}): ${detail}`);
+    throw new Error(t().errSaveFolder(res.status, detail));
   }
   engineStatus[engineId].dir = dir;
 }
@@ -659,7 +894,7 @@ async function downloadSelectedModel(modelId) {
   downloadingIds.add(modelId);
   renderDropdownOptions();
   renderBuiltinDetails();
-  showNotice(`Downloading ${model.name}…`);
+  showNotice(t().downloadingNotice(modelDisplayName(model)));
   try {
     const res = await fetch(`${PET_MODELS_URL}/${encodeURIComponent(modelId)}/download`, {
       method: "POST",
@@ -667,7 +902,7 @@ async function downloadSelectedModel(modelId) {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(payload?.message || `Download failed (${res.status})`);
+      throw new Error(payload?.message || t().errDownloadFailed(res.status));
     }
     await ensureDriverEnabled(model.engineId);
     if (typeof payload.localDir === "string" && payload.localDir) {
@@ -696,7 +931,7 @@ async function inspectCustomFolder(saveOnValid) {
   if (!dir) {
     customState.valid = false;
     customState.characters = [];
-    customState.message = "Enter a folder path.";
+    customState.message = t().errEnterFolder;
     renderCustomPanel();
     renderPreviewBox();
     return false;
@@ -849,36 +1084,69 @@ async function refreshAll(pickInitialChoice = false) {
       setSelectedChoice(selectedChoice);
     }
   } catch (err) {
-    showError(`Failed to load models: ${err instanceof Error ? err.message : String(err)}`);
+    showError(t().errLoadModels(err instanceof Error ? err.message : String(err)));
   }
 }
 
 function showDone(pet) {
+  const copy = t();
+  isCompleted = true;
   const name =
     typeof pet?.name === "string" && pet.name.trim()
       ? pet.name.trim()
       : defaultNameForChoice();
   const fullness = typeof pet?.fullness === "number" ? pet.fullness : 80;
-  const food = typeof pet?.food === "number" ? pet.food : 3;
-  doneHeading.textContent = `${name} is ready!`;
-  doneStats.textContent = `${fullness}/100 · ${food} food`;
+  const food =
+    typeof loadedShared?.food === "number"
+      ? loadedShared.food
+      : typeof pet?.food === "number"
+        ? pet.food
+        : 3;
+  doneHeading.textContent = copy.doneHeading(name);
+  doneStats.textContent = copy.doneStats(fullness, food);
   doneBanner.hidden = false;
-  saveBtn.textContent = "Save changes";
+  saveBtn.textContent = copy.saveChanges;
 }
 
 async function loadInitialState() {
-  agentPromptEl.textContent = AGENT_SETUP_PROMPT;
+  applyStaticLocale();
+  const scope = parseWorkbenchScope();
+  const petId = petIdFromScope(scope);
   try {
     const res = await fetch(PET_STATE_URL, { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      const pet = data?.state?.pet ?? {};
+      const stateDoc = data?.state ?? {};
+      loadedStateDoc = stateDoc;
+      loadedShared =
+        stateDoc.shared && typeof stateDoc.shared === "object"
+          ? stateDoc.shared
+          : stateDoc.pet && typeof stateDoc.pet === "object"
+            ? {
+                food: stateDoc.pet.food,
+                coins: stateDoc.pet.coins,
+                mined: stateDoc.pet.mined,
+                gift: stateDoc.pet.gift,
+                checkin: stateDoc.pet.checkin,
+                area: stateDoc.pet.area,
+                talk: stateDoc.pet.talk,
+              }
+            : {};
+      const petsMap =
+        stateDoc.pets && typeof stateDoc.pets === "object" ? stateDoc.pets : null;
+      const legacyPet = stateDoc.pet && typeof stateDoc.pet === "object" ? stateDoc.pet : null;
+      const legacyMatches =
+        legacyPet &&
+        (!scope.agentId || !legacyPet.agentId || legacyPet.agentId === scope.agentId);
+      const pet = petsMap?.[petId] ?? (legacyMatches ? legacyPet : {}) ?? {};
       loadedPet = pet;
-      if (typeof pet.area === "string" && VALID_AREAS.has(pet.area)) {
-        areaSelect.value = pet.area;
+      const initialArea = pet.area ?? loadedShared?.area;
+      if (typeof initialArea === "string" && VALID_AREAS.has(initialArea)) {
+        areaSelect.value = initialArea;
       }
-      if (typeof pet.talk === "string") {
-        talkSelect.value = pet.talk === "off" ? "quiet" : pet.talk;
+      const initialTalk = pet.talk ?? loadedShared?.talk;
+      if (typeof initialTalk === "string") {
+        talkSelect.value = initialTalk === "off" ? "quiet" : initialTalk;
       }
       if (typeof pet.figure?.pack === "string" && pet.figure.pack.trim()) {
         customState.pack = pet.figure.pack.trim();
@@ -1016,7 +1284,7 @@ function renderPickerEntries() {
   if (dirs.length === 0 && modelFiles.length === 0) {
     const empty = document.createElement("div");
     empty.className = "picker-empty";
-    empty.textContent = "No subfolders here.";
+    empty.textContent = t().pickerEmpty;
     pickerListEl.appendChild(empty);
     return;
   }
@@ -1029,7 +1297,7 @@ function renderPickerEntries() {
     main.className = "picker-row-main";
     main.appendChild(makeBadgeEl("picker-row-name", file.name));
     row.appendChild(main);
-    row.appendChild(makeBadgeEl("picker-marker", "Model file"));
+    row.appendChild(makeBadgeEl("picker-marker", t().pickerModelFile));
     pickerListEl.appendChild(row);
   }
 
@@ -1069,7 +1337,7 @@ async function loadPickerDir(requestedPath, withPlaces = false) {
   pickerListEl.textContent = "";
   const loading = document.createElement("div");
   loading.className = "picker-empty";
-  loading.textContent = "Loading…";
+  loading.textContent = t().loading;
   pickerListEl.appendChild(loading);
 
   try {
@@ -1083,7 +1351,7 @@ async function loadPickerDir(requestedPath, withPlaces = false) {
     const res = await fetch(url, { credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data?.error?.message || data?.message || `Could not open folder (${res.status})`);
+      throw new Error(data?.error?.message || data?.message || t().errOpenFolder(res.status));
     }
     pickerState.path = typeof data.path === "string" ? data.path : requestedPath || "";
     pickerState.parent = typeof data.parent === "string" ? data.parent : null;
@@ -1092,7 +1360,7 @@ async function loadPickerDir(requestedPath, withPlaces = false) {
 
     if (withPlaces && !pickerState.placesLoaded) {
       const places = [];
-      if (pickerState.path) places.push({ label: "Home", path: pickerState.path });
+      if (pickerState.path) places.push({ label: t().pickerHome, path: pickerState.path });
       if (Array.isArray(data.standardFolders)) {
         for (const f of data.standardFolders) {
           if (f && typeof f.path === "string" && typeof f.name === "string") {
@@ -1191,16 +1459,17 @@ customPackInput.addEventListener("input", () => {
 });
 
 copyAgentPromptBtn.addEventListener("click", async () => {
+  const promptText = t().agentPrompt;
   try {
-    await navigator.clipboard.writeText(AGENT_SETUP_PROMPT);
-    copyFeedbackEl.textContent = "Copied";
+    await navigator.clipboard.writeText(promptText);
+    copyFeedbackEl.textContent = t().copied;
   } catch {
     const range = document.createRange();
     range.selectNodeContents(agentPromptEl);
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    copyFeedbackEl.textContent = "Selected";
+    copyFeedbackEl.textContent = t().selected;
   }
 });
 
@@ -1209,9 +1478,10 @@ refreshModelsBtn.addEventListener("click", () => void refreshAll(false));
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();
+  const copy = t();
   const name = nameInput.value.trim();
   if (!name) {
-    showError("Enter a name.");
+    showError(copy.errEnterName);
     return;
   }
   const area = areaSelect.value || "page";
@@ -1225,7 +1495,7 @@ form.addEventListener("submit", async (event) => {
     } else if (selectedChoice === "custom") {
       const ok = await inspectCustomFolder(true);
       if (!ok) {
-        showError(customState.message || "Invalid model folder.");
+        showError(customState.message || copy.errInvalidFolder);
         return;
       }
       const eng = ENGINES[customState.engine];
@@ -1247,7 +1517,7 @@ form.addEventListener("submit", async (event) => {
     } else {
       const model = findBuiltinModel(selectedChoice);
       if (!model) {
-        showError("Select a model.");
+        showError(copy.errSelectModel);
         return;
       }
       if (!model.installed) {
@@ -1272,6 +1542,8 @@ form.addEventListener("submit", async (event) => {
     }
 
     const scope = parseWorkbenchScope();
+    const resolvedProjectId = scope.projectId || (await resolveProjectId());
+    const petId = petIdFromScope({ projectId: resolvedProjectId, agentId: scope.agentId });
     const prevFig = loadedPet?.figure ?? {};
     const figureChanged =
       prevFig.driver !== figure.driver ||
@@ -1285,35 +1557,57 @@ form.addEventListener("submit", async (event) => {
         : {}),
       [figureKey]: name,
     };
-    const petPatch = {
+    const instancePatch = {
+      id: petId,
       name,
       figureNames: nextFigureNames,
       area,
       talk,
+      visible: true,
       onboarded: true,
       figure,
-      ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      projectId: resolvedProjectId,
       ...(scope.agentId ? { agentId: scope.agentId } : {}),
       ...(figureChanged ? { chatSessionId: null, chatFigureKey: null } : {}),
     };
     if (loadedPet?.onboarded !== true) {
-      petPatch.fullness = typeof loadedPet?.fullness === "number" ? loadedPet.fullness : 80;
-      petPatch.food = typeof loadedPet?.food === "number" ? loadedPet.food : 3;
-      petPatch.gift = true;
+      instancePatch.fullness = typeof loadedPet?.fullness === "number" ? loadedPet.fullness : 80;
     }
+
+    const sharedPatch = {};
+    if (loadedShared?.gift !== true) {
+      sharedPatch.food = typeof loadedShared?.food === "number" ? loadedShared.food : 3;
+      sharedPatch.gift = true;
+    }
+    if (!loadedShared?.area) sharedPatch.area = area;
+    if (!loadedShared?.talk) sharedPatch.talk = talk;
+
+    // Keep legacy `pet` mirrored for CLI commands and single-pet callers.
+    const legacyPatch = {
+      ...instancePatch,
+      ...(typeof sharedPatch.food === "number" ? { food: sharedPatch.food } : {}),
+      ...(sharedPatch.gift === true ? { gift: true } : {}),
+    };
 
     const res = await fetch(PET_STATE_URL, {
       method: "PATCH",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pet: petPatch }),
+      body: JSON.stringify({
+        pet: legacyPatch,
+        activePetId: petId,
+        pets: { [petId]: instancePatch },
+        ...(Object.keys(sharedPatch).length > 0 ? { shared: sharedPatch } : {}),
+      }),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new Error(`Could not save (${res.status}): ${detail}`);
+      throw new Error(copy.errSaveState(res.status, detail));
     }
     const payload = await res.json();
-    loadedPet = payload?.state?.pet ?? { ...loadedPet, ...petPatch };
+    loadedStateDoc = payload?.state ?? loadedStateDoc;
+    loadedShared = payload?.state?.shared ?? { ...loadedShared, ...sharedPatch };
+    loadedPet = payload?.state?.pets?.[petId] ?? payload?.state?.pet ?? { ...loadedPet, ...instancePatch };
     await fetch("../api/complete", {
       method: "POST",
       credentials: "same-origin",
@@ -1332,5 +1626,13 @@ form.addEventListener("submit", async (event) => {
 nameInput.addEventListener("input", () => {
   nameEditedByUser = nameInput.value.trim().length > 0;
 });
+
+// React live when the host WorkbenchFrame updates <html lang="...">.
+new MutationObserver(() => {
+  applyStaticLocale();
+  renderDropdownOptions();
+  setSelectedChoice(selectedChoice);
+  if (isCompleted && loadedPet) showDone(loadedPet);
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
 void loadInitialState();

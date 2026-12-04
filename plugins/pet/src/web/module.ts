@@ -15,7 +15,7 @@ import {
   type CreatePetFigure,
   type PetFigureDriverContribution,
 } from "./contract.js";
-import { PetPage, PetStageLayer } from "./stage-layer.js";
+import { PetEmbedPage, PetPage, PetStageLayer } from "./stage-layer.js";
 
 @Module({
   contributes: {
@@ -33,8 +33,18 @@ import { PetPage, PetStageLayer } from "./stage-layer.js";
         order: 95,
         title: "Pet",
         titleZh: "宠物",
-        icon: "sparkles",
-        app: { order: 95 },
+      },
+      {
+        id: "pet.embed",
+        key: "pet-embed",
+        path: "/pet/embed",
+        frame: "bare",
+        nav: "none",
+        admin: false,
+        released: true,
+        order: 96,
+        title: "Pet",
+        titleZh: "宠物",
       },
     ],
   },
@@ -43,6 +53,7 @@ export class PetWebModule {
   @Provide() drivers!: PetFigureDrivers;
   @Bind("pet.layer") layer: ComponentType = PetStageLayer;
   @Bind("pet.page") page: ComponentType = PetPage;
+  @Bind("pet.embed") embedPage: ComponentType = PetEmbedPage;
 
   setup({ contributions }: ClassCtx) {
     const instanceDrivers = new Map<string, CreatePetFigure>();

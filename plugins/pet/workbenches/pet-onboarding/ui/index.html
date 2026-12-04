@@ -20,7 +20,7 @@
             <path d="M12 11c-2.5 0-4.9 2.2-5.1 4.8-.15 1.8 1.25 3.2 3 3.2.85 0 1.45-.35 2.1-.35s1.25.35 2.1.35c1.75 0 3.15-1.4 3-3.2-.2-2.6-2.6-4.8-5.1-4.8Z" />
           </svg>
         </div>
-        <h1 data-testid="pet-onboarding-title">Set up your Pet</h1>
+        <h1 id="hero-title" data-testid="pet-onboarding-title">Set up your Pet</h1>
       </header>
 
       <p id="error" class="error" role="alert" hidden></p>
@@ -141,7 +141,7 @@
 
               <div class="custom-grid">
                 <div class="field">
-                  <label for="custom-engine">Engine</label>
+                  <label for="custom-engine" id="custom-engine-label">Engine</label>
                   <select id="custom-engine" data-custom-engine>
                     <option value="coopanion">Coopanion</option>
                     <option value="cubism">Live2D Cubism 5</option>
@@ -168,7 +168,7 @@
 
               <div id="custom-character-section" class="character-section" data-custom-character-section hidden>
                 <div class="character-header">
-                  <label for="custom-pack-input">Character</label>
+                  <label for="custom-pack-input" id="custom-character-label">Character</label>
                   <div id="custom-character-list" class="character-pills" data-character-list></div>
                 </div>
                 <input
@@ -199,7 +199,7 @@
       <form id="setup-form" class="card">
         <div class="field-row">
           <div class="field">
-            <label for="pet-name">Pet name</label>
+            <label for="pet-name" id="pet-name-label">Pet name</label>
             <input
               id="pet-name"
               name="petName"
@@ -211,7 +211,7 @@
           </div>
 
           <div class="field">
-            <label for="pet-area">Roam area</label>
+            <label for="pet-area" id="pet-area-label">Roam area</label>
             <select id="pet-area" name="area">
               <option value="page">Whole page</option>
               <option value="lower">Lower half</option>
@@ -221,7 +221,7 @@
           </div>
 
           <div class="field">
-            <label for="pet-talk">Chatter</label>
+            <label for="pet-talk" id="pet-talk-label">Chatter</label>
             <select id="pet-talk" name="talk">
               <option value="normal">Normal</option>
               <option value="quiet">Quiet</option>
@@ -271,7 +271,7 @@
         <div class="picker-footer">
           <label class="picker-hidden-toggle">
             <input type="checkbox" id="folder-picker-show-hidden" />
-            <span>Show hidden</span>
+            <span id="folder-picker-hidden-label">Show hidden</span>
           </label>
           <div class="picker-footer-actions">
             <button type="button" id="folder-picker-cancel" class="wb-secondary">Cancel</button>
