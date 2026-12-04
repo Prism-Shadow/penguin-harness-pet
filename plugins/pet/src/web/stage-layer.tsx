@@ -56,7 +56,6 @@ const HUNGER_STEP = 1;
 const HUNGER_EVERY_MS = 180_000;
 const POLL_MS = 3_000;
 const TOKEN_MINE_MS = 60_000;
-const TOKENS_PER_COIN = 1_000_000;
 export const FOOD_PER_COIN = 2;
 
 export function detectLanguage(): PetLanguage {
@@ -341,6 +340,9 @@ function PetActor({
   sharedRef.current = shared;
 
   const [resting, setResting] = useState(pet.mood?.doing === "sleep");
+  useEffect(() => {
+    setResting(pet.mood?.doing === "sleep");
+  }, [pet.mood?.doing]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
@@ -897,7 +899,9 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
   const [doc, setDoc] = useState<StoredPetDoc>({});
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
-  const syncEpochRef = useRef(0);
+  // Bumped only by local writes so an in-flight read started before a write cannot roll it back,
+  // while overlapping 3s polls simply skip rather than canceling a slow initial/in-flight sync.
+  const writeEpochRef = useRef(0);
 
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [remoteBubbles, setRemoteBubbles] = useState<Record<string, string>>({});
@@ -912,11 +916,11 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         makeActive?: boolean;
       },
     ) => {
-      syncEpochRef.current += 1;
+      writeEpochRef.current += 1;
       const payload = buildMultiPetPatch(docRef.current, petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
-        syncEpochRef.current += 1;
+        writeEpochRef.current += 1;
         setDoc(next);
         notifyPetStateUpdated();
       }
@@ -925,23 +929,41 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     [],
   );
 
-  // Initial load + periodic state poll & throttled shared token mining
+  // Initial load + non-overlapping periodic state poll (decoupled from token mining).
   useEffect(() => {
     let disposed = false;
-    let lastMinedAt = 0;
+    let pollInFlight = false;
+    let resyncRequested = false;
 
     const syncOnce = async (isFirst: boolean) => {
       if (!isFirst && typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
-      const epoch = ++syncEpochRef.current;
+      if (pollInFlight) {
+        resyncRequested = true;
+        return;
+      }
+      pollInFlight = true;
+      const startWriteEpoch = writeEpochRef.current;
       try {
         const remote = await fetchPetDoc();
-        if (disposed || remote === null || epoch !== syncEpochRef.current) return;
+        if (disposed || remote === null || startWriteEpoch !== writeEpochRef.current) return;
         let current = remote;
         const pool = normalizeMultiPet(current);
 
-        // Only grant starter gift / mine coins once at least one pet exists.
+        // Always prune queued bubbles for hidden/deleted pets (including when 0 pets remain).
+        const visibleIds = new Set(pool.pets.filter((p) => p.visible !== false).map((p) => p.id));
+        setRemoteBubbles((prev) => {
+          let changed = false;
+          const next: Record<string, string> = {};
+          for (const [id, text] of Object.entries(prev)) {
+            if (visibleIds.has(id)) next[id] = text;
+            else changed = true;
+          }
+          return changed ? next : prev;
+        });
+
+        // Only grant starter gift / process remote bubbles once at least one pet exists.
         if (pool.pets.length > 0 && pool.activePetId !== null) {
           if (isFirst && !pool.shared.gift) {
             const gifted = await patchPetDoc(
@@ -949,22 +971,14 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
                 shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
               }),
             );
-            if (disposed || epoch !== syncEpochRef.current) return;
-            if (gifted !== null) current = gifted;
+            if (disposed || startWriteEpoch !== writeEpochRef.current) return;
+            if (gifted !== null) {
+              current = gifted;
+              notifyPetStateUpdated();
+            }
           }
 
           const curPool = normalizeMultiPet(current);
-          const visibleIds = new Set(curPool.pets.filter((p) => p.visible !== false).map((p) => p.id));
-          setRemoteBubbles((prev) => {
-            let changed = false;
-            const next: Record<string, string> = {};
-            for (const [id, text] of Object.entries(prev)) {
-              if (visibleIds.has(id)) next[id] = text;
-              else changed = true;
-            }
-            return changed ? next : prev;
-          });
-
           const legacyBubble = current.mood?.bubble;
           if (
             curPool.activePetId !== null &&
@@ -983,38 +997,16 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
               void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
             }
           }
-
-          // Publish fetched doc before optional token mining so UI updates immediately.
-          if (!disposed && epoch === syncEpochRef.current) setDoc(current);
-
-          const now = Date.now();
-          if (isFirst || now - lastMinedAt >= TOKEN_MINE_MS) {
-            lastMinedAt = now;
-            const totalTokens = await readTotalTokens();
-            if (disposed || totalTokens === null || epoch !== syncEpochRef.current) return;
-            // Re-read fresh state before computing wallet totals so concurrent spends are preserved.
-            const latestDoc = await fetchPetDoc();
-            if (disposed || latestDoc === null || epoch !== syncEpochRef.current) return;
-            const latestPool = normalizeMultiPet(latestDoc);
-            if (latestPool.activePetId !== null && totalTokens > latestPool.shared.mined) {
-              const deltaCoins = (totalTokens - latestPool.shared.mined) / TOKENS_PER_COIN;
-              const nextCoins = Math.round((latestPool.shared.coins + deltaCoins) * 100) / 100;
-              const updated = await patchPetDoc(
-                buildMultiPetPatch(latestDoc, latestPool.activePetId, {
-                  shared: { mined: totalTokens, coins: nextCoins },
-                }),
-              );
-              if (!disposed && updated !== null && epoch === syncEpochRef.current) {
-                current = updated;
-                notifyPetStateUpdated();
-              }
-            }
-          }
         }
 
-        if (!disposed && epoch === syncEpochRef.current) setDoc(current);
+        if (!disposed && startWriteEpoch === writeEpochRef.current) setDoc(current);
       } finally {
+        pollInFlight = false;
         if (isFirst && !disposed) setInitialLoaded(true);
+        if (resyncRequested && !disposed) {
+          resyncRequested = false;
+          void syncOnce(false);
+        }
       }
     };
 
@@ -1027,6 +1019,43 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
       clearInterval(pollId);
     };
   }, []);
+
+  // Independent throttled token mining: sends the total token waterline to the server, which
+  // adds earned delta coins atomically against the latest stored balance (never overwriting spends).
+  useEffect(() => {
+    let disposed = false;
+    let mining = false;
+
+    const mineOnce = async () => {
+      if (mining || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        return;
+      }
+      const pool = normalizeMultiPet(docRef.current);
+      if (pool.pets.length === 0) return;
+      mining = true;
+      try {
+        const totalTokens = await readTotalTokens();
+        if (disposed || totalTokens === null) return;
+        const latestPool = normalizeMultiPet(docRef.current);
+        if (latestPool.pets.length === 0 || totalTokens <= latestPool.shared.mined) return;
+        const updated = await patchPetDoc({ shared: { mineTokens: totalTokens } });
+        if (!disposed && updated !== null) {
+          writeEpochRef.current += 1;
+          setDoc(updated);
+          notifyPetStateUpdated();
+        }
+      } finally {
+        mining = false;
+      }
+    };
+
+    if (initialLoaded) void mineOnce();
+    const id = setInterval(() => void mineOnce(), TOKEN_MINE_MS);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+    };
+  }, [initialLoaded]);
 
   // Hunger decay across all raised pets
   useEffect(() => {
@@ -1051,7 +1080,11 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         ...(hasPetsMap ? { pets: petsPatch } : {}),
         ...(activeEntry ? { pet: activeEntry } : {}),
       }).then((next) => {
-        if (next !== null) setDoc(next);
+        if (next !== null) {
+          writeEpochRef.current += 1;
+          setDoc(next);
+          notifyPetStateUpdated();
+        }
       });
     }, HUNGER_EVERY_MS);
     return () => clearInterval(id);

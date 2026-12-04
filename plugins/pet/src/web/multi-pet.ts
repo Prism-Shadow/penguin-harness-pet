@@ -83,7 +83,11 @@ export interface NormalizedPetPool {
 
 /** Generates a unique weak-bound pet id so multiple pets may share the same Agent. */
 export function createPetId(existingIds: ReadonlySet<string> = new Set()): string {
-  const base = `pet_${Date.now().toString(36)}`;
+  const rand =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  const base = `pet_${Date.now().toString(36)}_${rand}`;
   if (!existingIds.has(base)) return base;
   let seq = 2;
   while (existingIds.has(`${base}_${seq}`)) seq++;
@@ -290,26 +294,39 @@ export function buildMultiPetPatch(
     out.shared = changes.shared;
   }
 
-  // When migrating a legacy single-pet document into `pets` on the first write, materialize the
-  // complete legacy record so a partial (e.g. mood-only) update never drops name/figure/settings.
-  const migratingFromLegacy = doc.pets === undefined && target !== undefined;
+  // When migrating a legacy single-pet document into `pets` on the first write, materialize every
+  // existing legacy pet record so neither a partial update nor creating a second pet drops it.
+  const migratingFromLegacy = doc.pets === undefined && pool.pets.length > 0;
 
   if (changes.pet || changes.mood) {
-    const baseEntry: Record<string, unknown> = migratingFromLegacy
-      ? { ...target }
-      : {
-          ...(target?.projectId ? { projectId: target.projectId } : {}),
-          ...(target?.agentId ? { agentId: target.agentId } : {}),
-        };
+    const petsPatch: Record<string, unknown> = {};
+    if (migratingFromLegacy) {
+      for (const existing of pool.pets) {
+        petsPatch[existing.id] = { ...existing };
+      }
+    }
+    const baseEntry: Record<string, unknown> =
+      migratingFromLegacy && target !== undefined
+        ? { ...target }
+        : {
+            ...(target?.projectId ? { projectId: target.projectId } : {}),
+            ...(target?.agentId ? { agentId: target.agentId } : {}),
+          };
     const entryPatch: Record<string, unknown> = {
       ...baseEntry,
       id: petId,
       ...(changes.pet ?? {}),
       ...(changes.mood
-        ? { mood: { ...(migratingFromLegacy ? target.mood : undefined), ...changes.mood } }
+        ? {
+            mood: {
+              ...(migratingFromLegacy && target !== undefined ? target.mood : undefined),
+              ...changes.mood,
+            },
+          }
         : {}),
     };
-    out.pets = { [petId]: entryPatch };
+    petsPatch[petId] = entryPatch;
+    out.pets = petsPatch;
   }
 
   if (changes.makeActive) {

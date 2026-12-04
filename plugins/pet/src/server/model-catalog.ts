@@ -488,6 +488,7 @@ export async function defaultDownloadArchive(url: string, destFile: string): Pro
     res = await fetch(currentUrl, { redirect: "manual", signal });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
+      await res.body?.cancel().catch(() => undefined);
       if (!loc) throw new Error(`Redirect without location header for ${currentUrl}`);
       currentUrl = assertAllowedDownloadUrl(new URL(loc, currentUrl).toString()).toString();
       continue;
@@ -495,6 +496,7 @@ export async function defaultDownloadArchive(url: string, destFile: string): Pro
     break;
   }
   if (!res || !res.ok || !res.body) {
+    await res?.body?.cancel().catch(() => undefined);
     throw new Error(
       `Download failed (${res ? `${res.status} ${res.statusText}` : "too many redirects"}) for ${url}`,
     );

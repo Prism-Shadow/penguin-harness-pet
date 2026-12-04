@@ -702,8 +702,10 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                 <Field label={copy.engineLabel}>
                   <Select
                     size="sm"
+                    disabled={busy}
                     value={customEngine}
                     onChange={(e) => {
+                      inspectSeqRef.current += 1;
                       setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
                       setCustomChars([]);
                       setCustomValid(false);
@@ -724,8 +726,14 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                     <div className="min-w-0 flex-1">
                       <Input
                         size="sm"
+                        disabled={busy}
                         value={customDir}
-                        onChange={(e) => setCustomDir(e.target.value)}
+                        onChange={(e) => {
+                          inspectSeqRef.current += 1;
+                          setCustomDir(e.target.value);
+                          setCustomValid(false);
+                          setCustomMsg(null);
+                        }}
                         placeholder={copy.folderPlaceholder}
                       />
                     </div>
@@ -733,6 +741,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                       type="button"
                       variant="secondary"
                       size="sm"
+                      disabled={busy}
                       leading={<GlyphIcon d={ICONS.folder} size={13} />}
                       onClick={() => setPickerOpen(true)}
                     >
@@ -742,6 +751,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
                       type="button"
                       variant="secondary"
                       size="sm"
+                      disabled={busy}
                       onClick={() => void inspectCustom()}
                     >
                       {copy.load}

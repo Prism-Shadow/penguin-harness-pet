@@ -96,13 +96,13 @@ export function FolderPickerModal({
   const navSeqRef = useRef(0);
 
   const loadDir = useCallback(
-    async (requestedPath: string, withPlaces: boolean, projIdOverride?: string) => {
+    async (requestedPath: string, withPlaces: boolean, projIdOverride?: string): Promise<boolean> => {
       const seq = ++navSeqRef.current;
       setLoading(true);
       setError(null);
       try {
         const pid = projIdOverride || resolvedProjectId || (await resolveDefaultProjectId(projectId));
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         if (pid !== resolvedProjectId) setResolvedProjectId(pid);
         const qs = new URLSearchParams();
         if (requestedPath) qs.set("path", requestedPath);
@@ -111,7 +111,7 @@ export function FolderPickerModal({
           `${PROJECTS_API}/${encodeURIComponent(pid)}/dirs?${qs.toString()}`,
           { credentials: "same-origin" },
         );
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         const data = (await res.json().catch(() => ({}))) as {
           path?: string;
           parent?: string | null;
@@ -122,7 +122,7 @@ export function FolderPickerModal({
           error?: { message?: string };
           message?: string;
         };
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         if (!res.ok) {
           throw new Error(data.error?.message || data.message || `HTTP ${res.status}`);
         }
@@ -152,11 +152,13 @@ export function FolderPickerModal({
             }),
           );
         }
+        return true;
       } catch (err) {
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         setError(err instanceof Error ? err.message : String(err));
         setLoadedPath(null);
         setEntries([]);
+        return false;
       } finally {
         if (seq === navSeqRef.current) setLoading(false);
       }
@@ -175,9 +177,9 @@ export function FolderPickerModal({
       const pid = await resolveDefaultProjectId(projectId);
       if (cancelled) return;
       setResolvedProjectId(pid);
-      await loadDir("", true, pid);
+      const ok = await loadDir("", true, pid);
       const trimmed = initialPath?.trim() ?? "";
-      if (!cancelled && trimmed) {
+      if (!cancelled && ok && trimmed) {
         await loadDir(trimmed, false, pid);
       }
     })();

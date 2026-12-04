@@ -264,6 +264,24 @@ describe("the pet's state routes", () => {
       await rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("mines token rewards atomically onto the latest stored balance without overwriting spends", () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    state.merge({ shared: { coins: 2, mined: 1_000_000 } });
+    // Simulate a spend down to 1 coin before mining 1.5M new tokens (+1.5 coins).
+    state.merge({ shared: { coins: 1 } });
+    const after = state.merge({ shared: { mineTokens: 2_500_000 } }) as {
+      shared?: { coins?: number; mined?: number; mineTokens?: unknown };
+    };
+    expect(after.shared?.coins).toBe(2.5);
+    expect(after.shared?.mined).toBe(2_500_000);
+    expect(after.shared?.mineTokens).toBeUndefined();
+    // Stale lower waterline does not add coins twice.
+    const repeat = state.merge({ shared: { mineTokens: 2_000_000 } }) as {
+      shared?: { coins?: number; mined?: number };
+    };
+    expect(repeat.shared?.coins).toBe(2.5);
+  });
 });
 
 describe("PetWebModule", () => {

@@ -183,7 +183,38 @@ export function mergePetState(
       continue;
     }
     if ((facet === "pet" || facet === "shared") && isObject(value)) {
-      out[facet] = mergePetEntry(out[facet], value as Record<string, unknown>);
+      const patchObj = value as Record<string, unknown>;
+      if (facet === "shared" && typeof patchObj.mineTokens === "number" && Number.isFinite(patchObj.mineTokens)) {
+        // Atomic server-side token mining: add earned delta coins directly onto the latest stored
+        // balance so concurrent wallet purchases can never be overwritten by a stale client snapshot.
+        const { mineTokens, ...rest } = patchObj;
+        const mergedShared = mergePetEntry(out.shared, rest);
+        const legacyPet = isObject(out.pet) ? (out.pet as Record<string, unknown>) : {};
+        const prevMined =
+          typeof mergedShared.mined === "number"
+            ? mergedShared.mined
+            : typeof legacyPet.mined === "number"
+              ? legacyPet.mined
+              : 0;
+        const prevCoins =
+          typeof mergedShared.coins === "number"
+            ? mergedShared.coins
+            : typeof legacyPet.coins === "number"
+              ? legacyPet.coins
+              : 0;
+        if (mineTokens > prevMined) {
+          const deltaCoins = (mineTokens - prevMined) / 1_000_000;
+          const nextCoins = amountOf(prevCoins + deltaCoins, false) ?? prevCoins;
+          mergedShared.mined = mineTokens;
+          mergedShared.coins = nextCoins;
+          if (isObject(out.pet)) {
+            out.pet = { ...(out.pet as Record<string, unknown>), mined: mineTokens, coins: nextCoins };
+          }
+        }
+        out.shared = mergedShared;
+        continue;
+      }
+      out[facet] = mergePetEntry(out[facet], patchObj);
       continue;
     }
     if (facet === "pets" && isObject(value)) {

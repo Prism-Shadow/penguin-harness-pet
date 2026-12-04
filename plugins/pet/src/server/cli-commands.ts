@@ -18,31 +18,40 @@ function resolveActive(doc: PetState): {
   food: number;
   coins: number;
   hasMulti: boolean;
+  hasPet: boolean;
 } {
-  const entries =
-    doc.pets && typeof doc.pets === "object"
-      ? Object.entries(doc.pets).filter(([, v]) => v && typeof v === "object")
-      : [];
-  const hasMulti = entries.length > 0;
+  const hasMulti =
+    doc.pets !== undefined &&
+    doc.pets !== null &&
+    typeof doc.pets === "object" &&
+    !Array.isArray(doc.pets);
+  const entries = hasMulti
+    ? Object.entries(doc.pets!).filter(([, v]) => v && typeof v === "object")
+    : [];
   let activeId: string | null = null;
   let active: PetInstanceState = {};
+  let hasPet = false;
   if (hasMulti) {
-    const match =
-      (doc.activePetId && doc.pets?.[doc.activePetId]
-        ? ([doc.activePetId, doc.pets[doc.activePetId]!] as const)
-        : undefined) ?? entries[0]!;
-    activeId = match[0];
-    active = match[1];
+    if (entries.length > 0) {
+      const match =
+        (doc.activePetId && doc.pets?.[doc.activePetId]
+          ? ([doc.activePetId, doc.pets[doc.activePetId]!] as const)
+          : undefined) ?? entries[0]!;
+      activeId = match[0];
+      active = match[1];
+      hasPet = true;
+    }
   } else if (doc.pet) {
     active = {
       ...(doc.pet.name !== undefined ? { name: doc.pet.name } : {}),
       ...(doc.pet.fullness !== undefined ? { fullness: doc.pet.fullness } : {}),
       ...(doc.mood ? { mood: doc.mood } : {}),
     };
+    hasPet = true;
   }
   const food = doc.shared?.food ?? doc.pet?.food ?? 0;
   const coins = doc.shared?.coins ?? doc.pet?.coins ?? 0;
-  return { activeId, active, food, coins, hasMulti };
+  return { activeId, active, food, coins, hasMulti, hasPet };
 }
 
 function nameOf(doc: PetState, language: "en" | "zh"): string {
@@ -92,7 +101,14 @@ export function registerPetCommands(
         process.exitCode = 1;
         return;
       }
-      const { activeId, active, food, hasMulti } = resolveActive(doc);
+      const { activeId, active, food, hasMulti, hasPet } = resolveActive(doc);
+      if (hasMulti && !hasPet) {
+        process.stderr.write(
+          zh ? "当前没有可喂食的宠物\n" : "no active pet to feed\n",
+        );
+        process.exitCode = 1;
+        return;
+      }
       if (food < portions) {
         process.stderr.write(
           zh

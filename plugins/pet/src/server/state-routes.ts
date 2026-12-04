@@ -7,6 +7,7 @@
  * channel in-process, so every face of the pet sees one state.
  */
 import { Hono } from "hono";
+import { petIdOf } from "./pet-state.js";
 import type { PetStateChannel } from "./settings.js";
 
 const PACKAGE_NAME = "@penguinharness/pet";
@@ -102,31 +103,74 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
           ? (cur.pets as Record<string, unknown>)
           : null;
+      const legacyPet =
+        cur.pet && typeof cur.pet === "object" && !Array.isArray(cur.pet)
+          ? (cur.pet as Record<string, unknown>)
+          : null;
+      const existingShared =
+        cur.shared && typeof cur.shared === "object" && !Array.isArray(cur.shared)
+          ? (cur.shared as Record<string, unknown>)
+          : {};
+      const SHARED_KEYS = ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const;
+      const preserveLegacyShared = () => {
+        if (sharedState || !legacyPet) return;
+        const preserved: Record<string, unknown> = {};
+        for (const k of SHARED_KEYS) {
+          if (legacyPet[k] !== undefined && existingShared[k] === undefined) {
+            preserved[k] = legacyPet[k];
+          }
+        }
+        if (Object.keys(preserved).length > 0) {
+          patch.shared = preserved;
+        }
+      };
+
       const patch: Record<string, unknown> = {};
       const petsPatch: Record<string, unknown> = {};
       const legacyPetPatch: Record<string, unknown> = {};
 
       if (sharedState) {
         patch.shared = null;
-        for (const k of ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const) {
+        for (const k of SHARED_KEYS) {
           legacyPetPatch[k] = null;
         }
       }
 
       if (petState && petId === null) {
-        patch.pets = {};
+        preserveLegacyShared();
+        for (const id of Object.keys(existingPets ?? {})) {
+          petsPatch[id] = null;
+        }
+        patch.pets = petsPatch;
         patch.pet = null;
         patch.mood = null;
         patch.activePetId = null;
       } else if (petState && petId !== null) {
-        const remainingIds = Object.keys(existingPets ?? {}).filter((id) => id !== petId);
-        petsPatch[petId] = null;
-        if (remainingIds.length === 0) {
-          patch.pet = null;
-          patch.mood = null;
-          patch.activePetId = null;
-        } else if (cur.activePetId === petId) {
-          patch.activePetId = remainingIds[0]!;
+        if (existingPets !== null) {
+          if (petId in existingPets) {
+            const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
+            petsPatch[petId] = null;
+            if (remainingIds.length === 0) {
+              preserveLegacyShared();
+              patch.pet = null;
+              patch.mood = null;
+              patch.activePetId = null;
+            } else if (cur.activePetId === petId) {
+              patch.activePetId = remainingIds[0]!;
+            }
+          }
+        } else if (legacyPet !== null) {
+          const legacyId = petIdOf(
+            typeof legacyPet.projectId === "string" ? legacyPet.projectId : undefined,
+            typeof legacyPet.agentId === "string" ? legacyPet.agentId : undefined,
+          );
+          if (petId === legacyId) {
+            preserveLegacyShared();
+            patch.pets = {};
+            patch.pet = null;
+            patch.mood = null;
+            patch.activePetId = null;
+          }
         }
       } else if (chatSession) {
         if (petId !== null) {

@@ -283,6 +283,7 @@ export function formatPetChatError(err: unknown, lang: PetLanguage): string {
 async function createAgentSession(
   target: PetAgentTarget,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<string> {
   const res = await fetchImpl(
     `${PROJECTS_API}/${encodeURIComponent(target.projectId)}/agents/${encodeURIComponent(target.agentId)}/sessions`,
@@ -290,6 +291,7 @@ async function createAgentSession(
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
+      ...(signal ? { signal } : {}),
       body: JSON.stringify({}),
     },
   );
@@ -305,6 +307,27 @@ async function createAgentSession(
     );
   }
   return body.session.sessionId;
+}
+
+function linkAbortAndTimeout(
+  timeoutMs: number,
+  outerSignal?: AbortSignal,
+): { controller: AbortController; cleanup: () => void } {
+  const controller = new AbortController();
+  const onOuterAbort = () => controller.abort();
+  if (outerSignal?.aborted) {
+    controller.abort();
+  } else {
+    outerSignal?.addEventListener("abort", onOuterAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return {
+    controller,
+    cleanup: () => {
+      clearTimeout(timer);
+      outerSignal?.removeEventListener("abort", onOuterAbort);
+    },
+  };
 }
 
 /**
@@ -325,7 +348,16 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       : null;
   const canReuse = savedSession !== null && opts.doc.pet?.chatFigureKey === figureKey;
 
-  let sessionId = canReuse ? savedSession : await createAgentSession(target, fetchImpl);
+  const createSessionWithTimeout = async (): Promise<string> => {
+    const { controller, cleanup } = linkAbortAndTimeout(timeoutMs, opts.signal);
+    try {
+      return await createAgentSession(target, fetchImpl, controller.signal);
+    } finally {
+      cleanup();
+    }
+  };
+
+  let sessionId = canReuse ? savedSession : await createSessionWithTimeout();
   let isFirstTurn = !canReuse;
 
   const runTurn = async (sid: string, firstTurn: boolean): Promise<{ text: string; sessionId: string }> => {
@@ -342,9 +374,20 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     let finalText = "";
     let errorMessage = "";
     let errorCode: string | undefined;
+    let postSent = false;
+    let ignoringPriorTask = false;
+    let sawTurnStart = false;
     let taskAccepted = false;
     let taskEnded = false;
     let settled = false;
+
+    const resetTurnBuffers = () => {
+      partialText = "";
+      finalText = "";
+      errorMessage = "";
+      errorCode = undefined;
+      taskEnded = false;
+    };
 
     let resolveDone!: (value: string) => void;
     let rejectDone!: (err: Error) => void;
@@ -396,6 +439,27 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       );
     }, timeoutMs);
 
+    // Track task_state boundary so an already-running prior task on a reused session is ignored
+    // until it finishes and our newly posted task starts.
+    stream.addEventListener("server_event", (ev: MessageEvent<string>) => {
+      try {
+        const data = JSON.parse(ev.data) as { type?: string; state?: string };
+        if (data.type !== "task_state") return;
+        if (data.state === "running") {
+          if (!postSent) {
+            ignoringPriorTask = true;
+          } else if (!ignoringPriorTask) {
+            sawTurnStart = true;
+            resetTurnBuffers();
+          }
+        } else if (data.state === "idle") {
+          ignoringPriorTask = false;
+        }
+      } catch {
+        // ignore malformed server event
+      }
+    });
+
     stream.onmessage = (ev: MessageEvent<string>) => {
       let rec: {
         type?: string;
@@ -416,6 +480,32 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
         return;
       }
       if (Array.isArray(rec.origin) && rec.origin.length > 0) return;
+
+      if (rec.type === "event_msg" && rec.payload?.type === "task_start") {
+        if (postSent && !ignoringPriorTask) {
+          sawTurnStart = true;
+          resetTurnBuffers();
+        }
+        return;
+      }
+      if (rec.type === "model_msg" && rec.payload?.role === "user") {
+        if (postSent && !ignoringPriorTask) {
+          sawTurnStart = true;
+          resetTurnBuffers();
+        }
+        return;
+      }
+
+      if (ignoringPriorTask) {
+        if (rec.type === "event_msg" && rec.payload?.type === "task_end") {
+          ignoringPriorTask = false;
+        }
+        return;
+      }
+
+      if (!sawTurnStart && !taskAccepted) {
+        return;
+      }
 
       if (rec.type === "model_msg" && rec.payload?.role === "assistant") {
         if (rec.payload.type === "partial_text" && typeof rec.payload.text === "string") {
@@ -453,6 +543,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     };
 
     try {
+      postSent = true;
       const postRes = await fetchImpl(`/api/sessions/${encodeURIComponent(sid)}/tasks`, {
         method: "POST",
         credentials: "same-origin",
@@ -504,7 +595,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
   } catch (err) {
     const status = (err as { status?: number } | null)?.status;
     if (canReuse && (status === 404 || status === 410)) {
-      sessionId = await createAgentSession(target, fetchImpl);
+      sessionId = await createSessionWithTimeout();
       isFirstTurn = true;
       const out = await runTurn(sessionId, true);
       return { text: out.text, sessionId: out.sessionId, figureKey };

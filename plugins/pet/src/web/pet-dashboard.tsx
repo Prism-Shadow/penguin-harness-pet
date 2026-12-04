@@ -77,23 +77,22 @@ function PetDashboard({
   const [loaded, setLoaded] = useState(false);
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
+  const docEpochRef = useRef(0);
 
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [activeTab, setActiveTab] = useState<WorkbenchTabKey>("overview");
   const [createOpen, setCreateOpen] = useState(false);
   const [brokenThumbUrl, setBrokenThumbUrl] = useState<string | null>(null);
 
-  const scopedPetId =
-    initialPetId ||
-    (initialProjectId || initialAgentId ? petIdOf(initialProjectId, initialAgentId) : null);
-  const [selectedPetId, setSelectedPetId] = useState<string | null>(scopedPetId);
+  const [selectedPetId, setSelectedPetId] = useState<string | null>(initialPetId ?? null);
 
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
+      const epoch = ++docEpochRef.current;
       void fetchPetDoc().then((remote) => {
         if (!cancelled) {
-          if (remote !== null) setDoc(remote);
+          if (remote !== null && epoch === docEpochRef.current) setDoc(remote);
           setLoaded(true);
         }
       });
@@ -119,9 +118,11 @@ function PetDashboard({
         makeActive?: boolean;
       },
     ) => {
+      docEpochRef.current += 1;
       const payload = buildMultiPetPatch(docRef.current, petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
+        docEpochRef.current += 1;
         setDoc(next);
         notifyPetStateUpdated();
         return next;
@@ -163,10 +164,19 @@ function PetDashboard({
     );
   }
 
+  const matchesScope = (p: (typeof pool.pets)[number]): boolean => {
+    if (!initialAgentId) return false;
+    if (p.agentId !== initialAgentId) return false;
+    if (initialProjectId && p.projectId && p.projectId !== initialProjectId) return false;
+    return !initialProjectId || p.projectId === initialProjectId;
+  };
+  const scopedLegacyId =
+    initialProjectId || initialAgentId ? petIdOf(initialProjectId, initialAgentId) : null;
   const matchedPet =
     (selectedPetId ? pool.pets.find((p) => p.id === selectedPetId) : undefined) ??
     (initialPetId ? pool.pets.find((p) => p.id === initialPetId) : undefined) ??
-    (initialAgentId ? pool.pets.find((p) => p.agentId === initialAgentId) : undefined) ??
+    (scopedLegacyId ? pool.pets.find((p) => p.id === scopedLegacyId) : undefined) ??
+    (initialAgentId ? pool.pets.find(matchesScope) : undefined) ??
     (pool.activePetId ? pool.pets.find((p) => p.id === pool.activePetId) : undefined) ??
     pool.pets[0]!;
 
