@@ -16,6 +16,7 @@ export interface PetChatFigure {
   modelId?: string;
   pack?: string;
   characterName?: string;
+  characterNameZh?: string;
   characterAbout?: string;
   [key: string]: unknown;
 }
@@ -39,69 +40,96 @@ export interface PetChatDoc {
 
 export interface ActiveCharacterInfo {
   name: string;
+  nameZh: string;
   about: string;
 }
 
 const KNOWN_CHARACTERS: Readonly<Record<string, ActiveCharacterInfo>> = {
   "coopanion-whale": {
-    name: "DeepSeek Chan",
+    name: "Sakana",
+    nameZh: "大肥鱼",
     about: "a cheerful chibi whale girl desktop companion",
   },
   whale: {
-    name: "DeepSeek Chan",
+    name: "Sakana",
+    nameZh: "大肥鱼",
     about: "a cheerful chibi whale girl desktop companion",
   },
   "coopanion-little-gemini": {
     name: "Little Gemini",
+    nameZh: "小哈基米",
     about: "a lively chibi cat girl with star hairpins and fluffy cat ears",
   },
   "little-gemini": {
     name: "Little Gemini",
+    nameZh: "小哈基米",
     about: "a lively chibi cat girl with star hairpins and fluffy cat ears",
   },
   "coopanion-coo": {
     name: "Coo",
+    nameZh: "Coo",
     about: "a minimalist C-shaped desktop pet",
   },
   coo: {
     name: "Coo",
+    nameZh: "Coo",
     about: "a minimalist C-shaped desktop pet",
   },
   "cubism-haru": {
     name: "Haru",
+    nameZh: "小春",
     about: "an expressive Live2D character companion",
   },
   "cubism-hiyori": {
     name: "Hiyori",
+    nameZh: "日和",
     about: "an expressive Live2D character companion",
   },
   "cubism-mao": {
     name: "Mao",
+    nameZh: "真央",
     about: "an expressive Live2D character companion",
   },
 };
 
 /** Resolves the active character's display name and description from stored figure metadata. */
-export function describeActiveCharacter(doc: PetChatDoc): ActiveCharacterInfo {
+export function describeActiveCharacter(
+  doc: PetChatDoc,
+  lang: PetLanguage = "en",
+): ActiveCharacterInfo & { displayName: string } {
   const fig = doc.pet?.figure ?? {};
   const explicitName = typeof fig.characterName === "string" ? fig.characterName.trim() : "";
+  const explicitNameZh = typeof fig.characterNameZh === "string" ? fig.characterNameZh.trim() : "";
   const explicitAbout = typeof fig.characterAbout === "string" ? fig.characterAbout.trim() : "";
   const modelId = typeof fig.modelId === "string" ? fig.modelId.trim() : "";
   const pack = typeof fig.pack === "string" ? fig.pack.trim() : "";
   const known = KNOWN_CHARACTERS[modelId] ?? KNOWN_CHARACTERS[pack];
 
-  if (explicitName) {
-    return {
-      name: explicitName,
+  const pick = (info: ActiveCharacterInfo) => ({
+    ...info,
+    displayName: lang === "zh" ? info.nameZh || info.name : info.name,
+  });
+
+  if (explicitName || explicitNameZh) {
+    const name = explicitName || known?.name || explicitNameZh;
+    const nameZh = explicitNameZh || known?.nameZh || name;
+    return pick({
+      name,
+      nameZh,
       about: explicitAbout || known?.about || "a desktop companion character",
-    };
+    });
   }
-  if (known) return known;
+  if (known) return pick(known);
   if (pack) {
-    return { name: pack, about: "a custom desktop companion character" };
+    return pick({ name: pack, nameZh: pack, about: "a custom desktop companion character" });
   }
-  const petName = typeof doc.pet?.name === "string" && doc.pet.name.trim() ? doc.pet.name.trim() : "Pet";
-  return { name: petName, about: "a desktop companion" };
+  const petName =
+    typeof doc.pet?.name === "string" && doc.pet.name.trim()
+      ? doc.pet.name.trim()
+      : lang === "zh"
+        ? "宠物"
+        : "Pet";
+  return pick({ name: petName, nameZh: petName, about: "a desktop companion" });
 }
 
 /** Stable storage key for a figure's own name (`modelId`, else `driver[:pack]`, else `"none"`). */
@@ -115,13 +143,17 @@ export function figureNameKey(figure?: PetChatFigure): string {
   return pack ? `${driver}:${pack}` : driver;
 }
 
-/** Resolves the display name for `figure`: its saved per-figure nickname, else its own character name. */
-export function resolveFigureName(doc: PetChatDoc, figure?: PetChatFigure): string {
+/** Resolves the display name for `figure`: its saved per-figure nickname, else its own localized character name. */
+export function resolveFigureName(
+  doc: PetChatDoc,
+  figure?: PetChatFigure,
+  lang: PetLanguage = "en",
+): string {
   const fig = figure ?? doc.pet?.figure;
   const key = figureNameKey(fig);
   const saved = doc.pet?.figureNames?.[key];
   if (typeof saved === "string" && saved.trim()) return saved.trim();
-  return describeActiveCharacter({ pet: { figure: fig } }).name;
+  return describeActiveCharacter({ pet: { figure: fig } }, lang).displayName;
 }
 
 /**
@@ -152,20 +184,24 @@ export function buildPetPrompt(opts: {
   if (!opts.isFirstTurn) return trimmed;
 
   const pet = opts.doc.pet ?? {};
+  const character = describeActiveCharacter(opts.doc, opts.lang);
   const nickname =
-    typeof pet.name === "string" && pet.name.trim() ? pet.name.trim() : "Pet";
-  const character = describeActiveCharacter(opts.doc);
+    typeof pet.name === "string" && pet.name.trim() ? pet.name.trim() : character.displayName;
   const fullness = typeof pet.fullness === "number" ? Math.round(pet.fullness) : 80;
   const doing = typeof opts.doc.mood?.doing === "string" ? opts.doc.mood.doing : "idle";
   const replyLang = opts.lang === "zh" ? "Chinese" : "English";
+  const charLabel =
+    character.nameZh && character.nameZh !== character.name
+      ? `${character.nameZh} / ${character.name}`
+      : character.name;
 
   return [
     `[Desktop Pet Context]`,
     `You are currently speaking as the user's desktop companion.`,
     `- Pet name: ${nickname}`,
-    `- Active character appearance: ${character.name} (${character.about})`,
+    `- Active character appearance: ${charLabel} (${character.about})`,
     `- Current status: fullness ${fullness}/100, mood ${doing}`,
-    `- Stay strictly in character as ${character.name} (do NOT claim to be any other character).`,
+    `- Stay strictly in character as ${charLabel} (do NOT claim to be any other character).`,
     `- Reply in ${replyLang} with 1-2 short, natural sentences suitable for a small speech bubble.`,
     `- Output plain text only (no markdown, no code blocks, no tool calls unless explicitly asked).`,
     ``,

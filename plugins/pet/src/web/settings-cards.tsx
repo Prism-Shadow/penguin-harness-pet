@@ -18,6 +18,7 @@ const PROJECTS_API = "/api/projects";
 interface CatalogModel {
   id: string;
   name: string;
+  nameZh?: string;
   description: string;
   engine: "Coopanion" | "Live2D Cubism 5";
   engineId: "coopanion" | "cubism";
@@ -31,6 +32,7 @@ interface CatalogModel {
 interface DiscoveredChar {
   id: string;
   name: string;
+  nameZh?: string;
   description: string;
   hasLocalThumb: boolean;
 }
@@ -327,11 +329,13 @@ export function AppearanceCard({
         const pack = customEngine === "coopanion" ? customPack.trim() : "";
         const ch = res.chars.find((c) => c.id === pack);
         const characterName = ch?.name || res.modelName || pack || undefined;
+        const characterNameZh = ch?.nameZh || undefined;
         onFigureChange({
           driver: ENGINE_META[customEngine].driver,
           rev: Date.now(),
           ...(pack ? { pack } : {}),
           ...(characterName ? { characterName } : {}),
+          ...(characterNameZh ? { characterNameZh } : {}),
           ...(ch?.description ? { characterAbout: ch.description } : {}),
         });
         return;
@@ -357,6 +361,7 @@ export function AppearanceCard({
         driver: activeBuiltin.driver,
         modelId: activeBuiltin.id,
         characterName: activeBuiltin.name,
+        ...(activeBuiltin.nameZh ? { characterNameZh: activeBuiltin.nameZh } : {}),
         characterAbout: activeBuiltin.description,
         rev: Date.now(),
         ...(activeBuiltin.pack ? { pack: activeBuiltin.pack } : {}),
@@ -369,7 +374,12 @@ export function AppearanceCard({
     }
   };
 
-  const activeChar = describeActiveCharacter({ pet: { name: state.name, figure: state.figure } });
+  const labelOf = (item: { name: string; nameZh?: string }) =>
+    state.language === "zh" ? item.nameZh || item.name : item.name;
+  const activeChar = describeActiveCharacter(
+    { pet: { name: state.name, figure: state.figure } },
+    state.language,
+  );
   const thumbUrl =
     activeBuiltin && activeBuiltin.installed && activeBuiltin.hasLocalThumb
       ? `${MODELS_API}/preview?model=${encodeURIComponent(activeBuiltin.id)}`
@@ -383,8 +393,8 @@ export function AppearanceCard({
         actions={
           <Badge tone="neutral">
             {currentIdx >= 0 && choices.length > 0
-              ? `${activeChar.name} · ${currentIdx + 1}/${choices.length}`
-              : activeChar.name}
+              ? `${activeChar.displayName} · ${currentIdx + 1}/${choices.length}`
+              : activeChar.displayName}
           </Badge>
         }
       />
@@ -409,7 +419,7 @@ export function AppearanceCard({
           >
             {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} ({m.engine}){m.installed ? "" : ` · ${copy.notInstalled}`}
+                {labelOf(m)} ({m.engine}){m.installed ? "" : ` · ${copy.notInstalled}`}
               </option>
             ))}
             <option value="custom">{copy.customOption}</option>
@@ -435,7 +445,7 @@ export function AppearanceCard({
           {thumbUrl ? (
             <img
               src={thumbUrl}
-              alt={activeBuiltin.name}
+              alt={labelOf(activeBuiltin)}
               style={{ width: "56px", height: "56px", objectFit: "contain", flexShrink: 0 }}
             />
           ) : (
@@ -448,7 +458,7 @@ export function AppearanceCard({
           )}
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="truncate text-xs font-medium text-fg">{activeBuiltin.name}</span>
+              <span className="truncate text-xs font-medium text-fg">{labelOf(activeBuiltin)}</span>
               <Badge tone={activeBuiltin.installed ? "info" : "neutral"}>
                 {busy
                   ? copy.downloading

@@ -40,6 +40,7 @@ const DRIVER_BY_ENGINE: Record<PetEngineId, PetDriverId> = {
 export interface PetModelRecipe {
   id: string;
   name: string;
+  nameZh: string;
   description: string;
   engine: "Coopanion" | "Live2D Cubism 5";
   engineId: PetEngineId;
@@ -58,6 +59,7 @@ export interface PetModelRecipe {
 export interface PetModelStatus {
   id: string;
   name: string;
+  nameZh: string;
   description: string;
   engine: "Coopanion" | "Live2D Cubism 5";
   engineId: PetEngineId;
@@ -75,6 +77,7 @@ export interface PetModelStatus {
 export interface DiscoveredCharacter {
   id: string;
   name: string;
+  nameZh?: string;
   description: string;
   hasLocalThumb: boolean;
 }
@@ -103,10 +106,17 @@ const CUBISM_SOURCE_URL = "https://www.live2d.com/en/sdk/download/web/";
 const CUBISM_SAMPLE_PREVIEW_URL = "https://www.live2d.com/en/learn/sample/";
 const CUBISM_LICENSE = "Live2D Free Material License";
 
-function coopanionRecipe(id: string, name: string, description: string, pack: string): PetModelRecipe {
+function coopanionRecipe(
+  id: string,
+  name: string,
+  nameZh: string,
+  description: string,
+  pack: string,
+): PetModelRecipe {
   return {
     id,
     name,
+    nameZh,
     description,
     engine: "Coopanion",
     engineId: "coopanion",
@@ -121,10 +131,11 @@ function coopanionRecipe(id: string, name: string, description: string, pack: st
   };
 }
 
-function cubismRecipe(id: string, name: string, sampleDir: string): PetModelRecipe {
+function cubismRecipe(id: string, name: string, nameZh: string, sampleDir: string): PetModelRecipe {
   return {
     id,
     name,
+    nameZh,
     description: "Live2D official sample",
     engine: "Live2D Cubism 5",
     engineId: "cubism",
@@ -141,12 +152,12 @@ function cubismRecipe(id: string, name: string, sampleDir: string): PetModelReci
 }
 
 export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
-  coopanionRecipe("coopanion-whale", "DeepSeek Chan", "Chibi whale girl", "whale"),
-  coopanionRecipe("coopanion-little-gemini", "Little Gemini", "Chibi cat girl", "little-gemini"),
-  coopanionRecipe("coopanion-coo", "Coo", "Minimalist C-shaped pet", "coo"),
-  cubismRecipe("cubism-haru", "Haru", "Haru"),
-  cubismRecipe("cubism-hiyori", "Hiyori", "Hiyori"),
-  cubismRecipe("cubism-mao", "Mao", "Mao"),
+  coopanionRecipe("coopanion-whale", "Sakana", "大肥鱼", "Chibi whale girl", "whale"),
+  coopanionRecipe("coopanion-little-gemini", "Little Gemini", "小哈基米", "Chibi cat girl", "little-gemini"),
+  coopanionRecipe("coopanion-coo", "Coo", "Coo", "Minimalist C-shaped pet", "coo"),
+  cubismRecipe("cubism-haru", "Haru", "小春", "Haru"),
+  cubismRecipe("cubism-hiyori", "Hiyori", "日和", "Hiyori"),
+  cubismRecipe("cubism-mao", "Mao", "真央", "Mao"),
 ];
 
 export function defaultModelsRoot(): string {
@@ -256,6 +267,7 @@ export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetM
     return {
       id: recipe.id,
       name: recipe.name,
+      nameZh: recipe.nameZh,
       description: recipe.description,
       engine: recipe.engine,
       engineId: recipe.engineId,
@@ -272,11 +284,12 @@ export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetM
   });
 }
 
-function displayText(field: unknown, fallback: string): string {
+function displayText(field: unknown, fallback: string, prefer: "en" | "zh" = "en"): string {
   if (typeof field === "string" && field.trim()) return field.trim();
   if (typeof field === "object" && field !== null) {
     const rec = field as Record<string, unknown>;
-    for (const key of ["en", "zh"] as const) {
+    const order = prefer === "zh" ? (["zh", "en"] as const) : (["en", "zh"] as const);
+    for (const key of order) {
       if (typeof rec[key] === "string" && rec[key].trim()) return rec[key].trim();
     }
   }
@@ -288,9 +301,12 @@ function discoverCharacter(packDir: string, id: string, fallbackName: string): D
   if (!figure) return null;
   const nameFallback =
     typeof figure.raw.id === "string" && figure.raw.id.trim() ? figure.raw.id.trim() : fallbackName;
+  const name = displayText(figure.raw.name, nameFallback, "en");
+  const nameZh = displayText(figure.raw.name, name, "zh");
   return {
     id,
-    name: displayText(figure.raw.name, nameFallback),
+    name,
+    ...(nameZh !== name ? { nameZh } : {}),
     description: displayText(figure.raw.about, ""),
     hasLocalThumb: figure.hasLocalThumb,
   };

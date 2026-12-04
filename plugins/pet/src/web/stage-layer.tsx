@@ -136,7 +136,7 @@ function panelStateFromDoc(
   const { checkedInToday, streak } = streakForDoc(pet.checkin, today);
   const figName = pet.figureNames?.[figureNameKey(pet.figure)];
   const fallbackName = pet.figure
-    ? describeActiveCharacter(doc).name
+    ? describeActiveCharacter(doc, ui.language).displayName
     : ui.language === "zh"
       ? "宠物"
       : "Pet";
@@ -742,7 +742,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     onAreaChange: (area) => void applyUpdate({ pet: { area } }),
     onTalkChange: (talk) => void applyUpdate({ pet: { talk } }),
     onFigureChange: (figure) => {
-      const nextName = resolveFigureName(docRef.current, figure);
+      const nextName = resolveFigureName(docRef.current, figure, detectLanguage());
       void applyUpdate({
         pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
       });
@@ -1054,7 +1054,7 @@ export function PetPage() {
           state={state}
           open={true}
           onFigureChange={(figure) => {
-            const nextName = resolveFigureName(doc, figure);
+            const nextName = resolveFigureName(doc, figure, language);
             void applyUpdate({
               pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
             });

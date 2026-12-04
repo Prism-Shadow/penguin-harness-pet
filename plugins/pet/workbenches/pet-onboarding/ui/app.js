@@ -157,6 +157,25 @@ function showNotice(message) {
   modelNoticeEl.hidden = false;
 }
 
+function isZhLocale() {
+  try {
+    const parentLang = window.parent?.document?.documentElement?.lang?.toLowerCase() ?? "";
+    if (parentLang.startsWith("zh")) return true;
+    if (parentLang.startsWith("en")) return false;
+  } catch {
+    // ignore cross-origin
+  }
+  const stored = localStorage.getItem("penguin.lang")?.toLowerCase() ?? "";
+  if (stored.startsWith("zh")) return true;
+  if (stored.startsWith("en")) return false;
+  return (navigator.language || "").toLowerCase().startsWith("zh");
+}
+
+function modelDisplayName(item) {
+  if (!item) return "";
+  return isZhLocale() ? item.nameZh || item.name : item.name;
+}
+
 function findBuiltinModel(id) {
   return catalogModels.find((m) => m.id === id) ?? null;
 }
@@ -254,7 +273,7 @@ function renderBuiltinDetails() {
   if (!model) return;
 
   const isDownloading = downloadingIds.has(model.id);
-  builtinNameEl.textContent = model.name;
+  builtinNameEl.textContent = modelDisplayName(model);
   applyEngineBadge(builtinEngineBadge, model.engineId, model.engine);
   builtinDescEl.textContent = model.description;
   builtinSourceMeta.textContent = `${model.sourceLabel} · ${model.licenseNote}`;
@@ -369,7 +388,7 @@ function renderTriggerLabel() {
     modelTriggerContent.textContent = "Select a model";
     return;
   }
-  modelTriggerContent.appendChild(makeBadgeEl("model-option-name", model.name));
+  modelTriggerContent.appendChild(makeBadgeEl("model-option-name", modelDisplayName(model)));
   modelTriggerContent.appendChild(
     makeBadgeEl(`engine-badge engine-badge-${model.engineId}`, model.engine),
   );
@@ -439,7 +458,7 @@ function renderDropdownOptions() {
     modelMenu.appendChild(
       makeDropdownOption({
         value: model.id,
-        label: model.name,
+        label: modelDisplayName(model),
         engineId: model.engineId,
         engineLabel: model.engine,
         statusText: isDl ? "Downloading…" : model.installed ? "Ready" : "",
@@ -502,19 +521,19 @@ function choiceNameKey(choice = selectedChoice) {
 }
 
 function defaultNameForChoice(choice = selectedChoice) {
-  if (choice === "blank") return "Pet";
+  if (choice === "blank") return isZhLocale() ? "宠物" : "Pet";
   if (choice === "custom") {
     if (customState.engine === "coopanion") {
       const pack = customPackInput.value.trim() || customState.pack;
       const ch = customState.characters.find((c) => c.id === pack);
-      if (ch?.name) return ch.name;
+      if (ch) return modelDisplayName(ch) || pack;
       if (pack) return pack;
       return "Coopanion";
     }
     return customState.modelName || "Live2D";
   }
   const model = findBuiltinModel(choice);
-  return model?.name || "Pet";
+  return modelDisplayName(model) || (isZhLocale() ? "宠物" : "Pet");
 }
 
 function syncDefaultNameForChoice() {
@@ -1216,11 +1235,13 @@ form.addEventListener("submit", async (event) => {
           ? customState.characters.find((c) => c.id === pack) ?? null
           : null;
       const characterName = activeChar?.name || customState.modelName || pack || undefined;
+      const characterNameZh = activeChar?.nameZh || undefined;
       figure = {
         driver: eng.driver,
         rev: Date.now(),
         ...(pack ? { pack } : {}),
         ...(characterName ? { characterName } : {}),
+        ...(characterNameZh ? { characterNameZh } : {}),
         ...(activeChar?.description ? { characterAbout: activeChar.description } : {}),
       };
     } else {
@@ -1243,6 +1264,7 @@ form.addEventListener("submit", async (event) => {
         driver: model.driver,
         modelId: model.id,
         characterName: model.name,
+        ...(model.nameZh ? { characterNameZh: model.nameZh } : {}),
         characterAbout: model.description,
         rev: Date.now(),
         ...(model.pack ? { pack: model.pack } : {}),

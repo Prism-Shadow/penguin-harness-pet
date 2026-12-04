@@ -272,18 +272,21 @@ describe("pet agent-chat persona & identity", () => {
 
     expect(figureNameKey(whale)).toBe("coopanion-whale");
     expect(figureNameKey(gemini)).toBe("coopanion-little-gemini");
-    expect(resolveFigureName({}, whale)).toBe("DeepSeek Chan");
-    expect(resolveFigureName({}, gemini)).toBe("Little Gemini");
-    expect(resolveFigureName({}, haru)).toBe("Haru");
+    expect(resolveFigureName({}, whale, "en")).toBe("Sakana");
+    expect(resolveFigureName({}, whale, "zh")).toBe("大肥鱼");
+    expect(resolveFigureName({}, gemini, "en")).toBe("Little Gemini");
+    expect(resolveFigureName({}, gemini, "zh")).toBe("小哈基米");
+    expect(resolveFigureName({}, haru, "en")).toBe("Haru");
+    expect(resolveFigureName({}, haru, "zh")).toBe("小春");
 
     const docWithCustom: PetChatDoc = {
       pet: {
-        name: "DeepSeek Chan",
-        figureNames: { "coopanion-little-gemini": "小哈基米" },
+        name: "Sakana",
+        figureNames: { "coopanion-little-gemini": "米米" },
         figure: whale,
       },
     };
-    expect(resolveFigureName(docWithCustom, gemini)).toBe("小哈基米");
-    expect(resolveFigureName(docWithCustom, haru)).toBe("Haru");
+    expect(resolveFigureName(docWithCustom, gemini, "zh")).toBe("米米");
+    expect(resolveFigureName(docWithCustom, haru, "zh")).toBe("小春");
   });
 });
