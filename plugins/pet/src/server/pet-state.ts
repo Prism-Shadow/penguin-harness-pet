@@ -10,11 +10,72 @@
  * names its facet. The merge is shallow per facet; the facets keep each other from clobbering
  * what a concurrent face wrote.
  */
+/**
+ * Shared configuration and pantry state inherited across all raised pets on this server.
+ */
+export interface SharedPetConfig {
+  /** Portions of food in the shared pantry; feeding any pet eats one. */
+  food?: number;
+  /** Shared coins earned from Token usage (1M tokens = 1 coin), spent in the shop. */
+  coins?: number;
+  /** Lifetime Tokens already turned into coins — global waterline across all pets. */
+  mined?: number;
+  /** Whether the one-off starter bowl was granted. */
+  gift?: boolean;
+  /** Shared daily check-in record. */
+  checkin?: { last?: string; streak?: number };
+  /** Default roam area inherited by pets without a per-pet override. */
+  area?: string;
+  /** Default chatter frequency inherited by pets without a per-pet override. */
+  talk?: string;
+}
+
+/**
+ * Per-pet state owned by one raised companion (keyed by `${projectId}/${agentId}` or `default`).
+ */
+export interface PetInstanceState {
+  id?: string;
+  projectId?: string;
+  agentId?: string;
+  name?: string;
+  figureNames?: Record<string, string>;
+  fullness?: number;
+  /** Optional per-pet override; absent = inherit from `shared.area`. */
+  area?: string;
+  /** Optional per-pet override; absent = inherit from `shared.talk`. */
+  talk?: string;
+  /** Whether this pet is currently shown on the desktop stage (default true). */
+  visible?: boolean;
+  /** Saved horizontal anchor fraction (0.05..0.95) so multiple pets keep distinct spots. */
+  slotX?: number;
+  chatSessionId?: string;
+  chatFigureKey?: string;
+  figure?: { driver?: string; [key: string]: unknown };
+  mood?: { doing?: string; bubble?: string | null };
+}
+
+/** Canonical pet identifier derived from a Project + Agent pair. */
+export function petIdOf(projectId?: string, agentId?: string): string {
+  const p = typeof projectId === "string" ? projectId.trim() : "";
+  const a = typeof agentId === "string" ? agentId.trim() : "";
+  if (p && a) return `${p}/${a}`;
+  if (a) return a;
+  return "default";
+}
+
 export interface PetState {
-  /** The persistent facet. */
+  /** Shared wallet, pantry, check-in, and default habits across all pets. */
+  shared?: SharedPetConfig;
+  /** Per-pet map keyed by petId (`${projectId}/${agentId}` or `default`). */
+  pets?: Record<string, PetInstanceState>;
+  /** Currently active/focused petId for legacy CLI commands. */
+  activePetId?: string;
+  /** The legacy persistent facet (kept in sync for backwards compatibility). */
   pet?: {
     /** The pet's name; the stage, page and CLI commands print it. */
     name?: string;
+    /** Per-figure nicknames keyed by modelId or `driver[:pack]`, so each figure keeps its own name. */
+    figureNames?: Record<string, string>;
     /** How fed the pet is, 0–100; feeding raises it, the stage's idle ticks lower it. */
     fullness?: number;
     /** Portions of food in the pantry; a feed eats one. Absent = none. */
@@ -31,6 +92,13 @@ export interface PetState {
     area?: string;
     /** The last day she was signed in for, and how many days in a row. */
     checkin?: { last?: string; streak?: number };
+    /** Project + Agent owning the pet's live conversation session. */
+    projectId?: string;
+    agentId?: string;
+    /** Active Agent session id used by the pet's desktop speech bubble. */
+    chatSessionId?: string;
+    /** Persona key (`driver|modelId|pack|characterName|name`) that `chatSessionId` was started for. */
+    chatFigureKey?: string;
     /**
      * The pet's figure, as her driver reads it (`src/web/contract.ts`):
      * `driver` is the package of the plugin whose web module draws her
@@ -67,6 +135,36 @@ function isObject(value: unknown): boolean {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function mergePetEntry(
+  stored: unknown,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const entry = { ...(isObject(stored) ? (stored as Record<string, unknown>) : {}) };
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === "fullness") {
+      const fullness = fullnessOf(v);
+      if (fullness === undefined) delete entry.fullness;
+      else entry.fullness = fullness;
+    } else if (k === "food" || k === "coins") {
+      const amount = amountOf(v, k === "food");
+      if (amount === undefined) delete entry[k];
+      else entry[k] = amount;
+    } else if ((k === "mood" || k === "figureNames") && isObject(v) && isObject(entry[k])) {
+      const nested = { ...(entry[k] as Record<string, unknown>) };
+      for (const [nk, nv] of Object.entries(v as Record<string, unknown>)) {
+        if (nv === null) delete nested[nk];
+        else nested[nk] = nv;
+      }
+      entry[k] = nested;
+    } else if (v === null) {
+      delete entry[k];
+    } else {
+      entry[k] = v;
+    }
+  }
+  return entry;
+}
+
 /**
  * Merges one pet-state update over the stored document: a shallow merge per facet, with the
  * fullness clamped into 0–100 and unknown facets kept as the update wrote them. `null` drops
@@ -84,21 +182,78 @@ export function mergePetState(
       delete out[facet];
       continue;
     }
-    if (facet === "pet" && isObject(value)) {
-      const pet = { ...(isObject(out[facet]) ? (out[facet] as Record<string, unknown>) : {}) };
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (k === "fullness") {
-          const fullness = fullnessOf(v);
-          if (fullness === undefined) delete pet.fullness;
-          else pet.fullness = fullness;
-        } else if (k === "food" || k === "coins") {
-          const amount = amountOf(v, k === "food");
-          if (amount === undefined) delete pet[k];
-          else pet[k] = amount;
-        } else if (v === null) delete pet[k];
-        else pet[k] = v;
+    if ((facet === "pet" || facet === "shared") && isObject(value)) {
+      const patchObj = value as Record<string, unknown>;
+      if (
+        facet === "shared" &&
+        ((typeof patchObj.mineTokens === "number" && Number.isFinite(patchObj.mineTokens)) ||
+          (typeof patchObj.buyFood === "number" && Number.isInteger(patchObj.buyFood) && patchObj.buyFood > 0))
+      ) {
+        // Atomic server-side wallet operations (`mineTokens`, `buyFood`) read and update the
+        // latest stored balance synchronously so mining and purchases never overwrite each other.
+        const { mineTokens, buyFood, ...rest } = patchObj;
+        const mergedShared = mergePetEntry(out.shared, rest);
+        const legacyPet = isObject(out.pet) ? (out.pet as Record<string, unknown>) : {};
+        const prevMined =
+          typeof mergedShared.mined === "number"
+            ? mergedShared.mined
+            : typeof legacyPet.mined === "number"
+              ? legacyPet.mined
+              : 0;
+        let coins =
+          typeof mergedShared.coins === "number"
+            ? mergedShared.coins
+            : typeof legacyPet.coins === "number"
+              ? legacyPet.coins
+              : 0;
+        let food =
+          typeof mergedShared.food === "number"
+            ? mergedShared.food
+            : typeof legacyPet.food === "number"
+              ? legacyPet.food
+              : 0;
+
+        if (typeof mineTokens === "number" && Number.isFinite(mineTokens) && mineTokens > prevMined) {
+          const deltaCoins = (mineTokens - prevMined) / 1_000_000;
+          coins = amountOf(coins + deltaCoins, false) ?? coins;
+          mergedShared.mined = mineTokens;
+          mergedShared.coins = coins;
+        }
+        if (typeof buyFood === "number" && Number.isInteger(buyFood) && buyFood > 0 && coins >= buyFood) {
+          coins = amountOf(coins - buyFood, false) ?? 0;
+          food = amountOf(food + buyFood * 2, true) ?? food;
+          mergedShared.coins = coins;
+          mergedShared.food = food;
+        }
+        if (isObject(out.pet)) {
+          out.pet = {
+            ...(out.pet as Record<string, unknown>),
+            ...(mergedShared.mined !== undefined ? { mined: mergedShared.mined } : {}),
+            ...(mergedShared.coins !== undefined ? { coins: mergedShared.coins } : {}),
+            ...(mergedShared.food !== undefined ? { food: mergedShared.food } : {}),
+          };
+        }
+        out.shared = mergedShared;
+        continue;
       }
-      out[facet] = pet;
+      out[facet] = mergePetEntry(out[facet], patchObj);
+      continue;
+    }
+    if (facet === "pets" && isObject(value)) {
+      const existingPets = isObject(out.pets)
+        ? { ...(out.pets as Record<string, unknown>) }
+        : {};
+      for (const [petId, petPatch] of Object.entries(value as Record<string, unknown>)) {
+        if (petPatch === null) {
+          delete existingPets[petId];
+        } else if (isObject(petPatch)) {
+          existingPets[petId] = mergePetEntry(
+            existingPets[petId],
+            petPatch as Record<string, unknown>,
+          );
+        }
+      }
+      out.pets = existingPets;
       continue;
     }
     if (isObject(value) && isObject(out[facet])) {

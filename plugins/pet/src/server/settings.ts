@@ -13,16 +13,36 @@ export abstract class SettingsStore {
   abstract watch(listener: (key: string) => void): () => void;
 }
 
-/** How the pet's faces reach one document: read it, or merge an update over it. */
+/** How the pet's faces reach one document: read it, merge an update over it, or reset it. */
 export interface PetStateChannel {
   /** The stored document, as data (an object; an unparsable stored document reads as empty). */
   read(): unknown;
   /** Merges the update over the stored document, keeps it, and answers the merged document. */
   merge(update: Record<string, unknown>): Record<string, unknown>;
+  /** Clears the stored document back to an empty object. */
+  reset(): Record<string, unknown>;
 }
 
 /** The key one plugin package's state lives under in the settings store. */
 export const petStateKey = (pkg: string): string => `plugin-state:${pkg}`;
+
+/** The settings store keys owned by the pet's companion Live2D drivers. */
+export const PET_DRIVER_CONFIG_KEYS = [
+  "plugin-config:pet-live2d-coopanion",
+  "plugin-config:pet-live2d-cubism",
+] as const;
+
+/** Clears any saved Live2D driver folder configuration in the settings store. */
+export function clearPetDriverConfigs(settings: SettingsStore): string[] {
+  const cleared: string[] = [];
+  for (const key of PET_DRIVER_CONFIG_KEYS) {
+    if (settings.get(key) !== null) {
+      settings.set(key, "{}");
+      cleared.push(key);
+    }
+  }
+  return cleared;
+}
 
 /**
  * The pet's state channel over the settings store: one JSON document per package, merged
@@ -45,6 +65,10 @@ export function petStateChannel(settings: SettingsStore, pkg: string): PetStateC
       const next = mergePetState(read(), update);
       settings.set(key, JSON.stringify(next));
       return next;
+    },
+    reset() {
+      settings.set(key, "{}");
+      return {};
     },
   };
 }

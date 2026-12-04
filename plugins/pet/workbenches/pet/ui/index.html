@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pet</title>
+    <script>
+      (() => {
+        const m = window.location.pathname.match(
+          /\/projects\/([^/]+)\/agents\/([^/]+)\/workbenches\//,
+        );
+        const qs = new URLSearchParams();
+        if (m) {
+          qs.set("projectId", decodeURIComponent(m[1]));
+          qs.set("agentId", decodeURIComponent(m[2]));
+        } else {
+          const projectId = document.documentElement.getAttribute("data-project-id");
+          if (projectId) qs.set("projectId", projectId);
+        }
+        const searchParams = new URLSearchParams(window.location.search);
+        let petId = searchParams.get("petId") || "";
+        if (!petId && window.location.hash) {
+          const hashStr = window.location.hash.replace(/^#\/?/, "");
+          const hashParams = new URLSearchParams(hashStr.includes("?") ? hashStr.split("?")[1] : hashStr);
+          petId = hashParams.get("petId") || "";
+        }
+        if (petId) qs.set("petId", petId);
+        const query = qs.toString();
+        window.location.replace(query ? `/pet/embed?${query}` : "/pet/embed");
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

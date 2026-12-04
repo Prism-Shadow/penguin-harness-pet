@@ -15,10 +15,12 @@ import {
   type CreatePetFigure,
   type PetFigureDriverContribution,
 } from "./contract.js";
-import { PetPage, PetStageLayer } from "./stage-layer.js";
+import { PetEmbedPage, PetPage } from "./pet-dashboard.js";
+import { PetStageLayer } from "./stage-layer.js";
 
 @Module({
   contributes: {
+    "WebAppModule.serverModules": [{ id: "pet.server", module: "Pet" }],
     "WebAppModule.layers": [{ id: "pet.layer", order: 30 }],
     "WebAppModule.pages": [
       {
@@ -33,6 +35,18 @@ import { PetPage, PetStageLayer } from "./stage-layer.js";
         title: "Pet",
         titleZh: "宠物",
       },
+      {
+        id: "pet.embed",
+        key: "pet-embed",
+        path: "/pet/embed",
+        frame: "bare",
+        nav: "none",
+        admin: false,
+        released: true,
+        order: 96,
+        title: "Pet",
+        titleZh: "宠物",
+      },
     ],
   },
 })
@@ -40,6 +54,7 @@ export class PetWebModule {
   @Provide() drivers!: PetFigureDrivers;
   @Bind("pet.layer") layer: ComponentType = PetStageLayer;
   @Bind("pet.page") page: ComponentType = PetPage;
+  @Bind("pet.embed") embedPage: ComponentType = PetEmbedPage;
 
   setup({ contributions }: ClassCtx) {
     const instanceDrivers = new Map<string, CreatePetFigure>();
@@ -63,4 +78,3 @@ export class PetWebModule {
   }
 }
 
-export default PetWebModule;

@@ -11,15 +11,40 @@ import type { Plugin } from "@prismshadow/penguin-core/plugin";
 import type { CliCommandCode } from "@prismshadow/penguin-core/cli";
 import type { Hono } from "hono";
 import { registerPetCommands } from "./cli-commands.js";
-import { SettingsStore, petStateChannel } from "./settings.js";
+import { clearDownloadedModels } from "./model-catalog.js";
+import { petModelRoutes } from "./model-routes.js";
+import { SettingsStore, clearPetDriverConfigs, petStateChannel } from "./settings.js";
 import { petStateRoutes } from "./state-routes.js";
 
 export { registerPetCommands } from "./cli-commands.js";
-export { mergePetState } from "./pet-state.js";
-export type { PetState } from "./pet-state.js";
-export { SettingsStore, petStateChannel, petStateKey } from "./settings.js";
+export {
+  BUILTIN_MODEL_RECIPES,
+  clearDownloadedModels,
+  defaultModelsRoot,
+  downloadBuiltinModel,
+  inspectLocalModelDir,
+  listModelCatalog,
+} from "./model-catalog.js";
+export type {
+  DiscoveredCharacter,
+  ModelDirInspection,
+  PetEngineId,
+  PetModelRecipe,
+  PetModelStatus,
+} from "./model-catalog.js";
+export { petModelRoutes } from "./model-routes.js";
+export { mergePetState, petIdOf } from "./pet-state.js";
+export type { PetInstanceState, PetState, SharedPetConfig } from "./pet-state.js";
+export {
+  PET_DRIVER_CONFIG_KEYS,
+  SettingsStore,
+  clearPetDriverConfigs,
+  petStateChannel,
+  petStateKey,
+} from "./settings.js";
 export type { PetStateChannel } from "./settings.js";
 export { petStateRoutes } from "./state-routes.js";
+export type { PetCleanupRequest, PetStateRouteDeps } from "./state-routes.js";
 
 /** The package's own name: the key its state lives under in the server's settings store. */
 export const PET_PACKAGE = "@penguinharness/pet";
@@ -39,6 +64,14 @@ export const PET_PACKAGE = "@penguinharness/pet";
         category: "pet",
         icon: "icon.svg",
         preinstall: false,
+        onboarding: "pet",
+      },
+    ],
+    "PluginLibraryModule.workbenches": [
+      {
+        id: "pet.workbench.pet",
+        name: "pet",
+        path: "workbenches/pet",
       },
     ],
     "PluginCliCommandsProvider.commands": [
@@ -58,6 +91,12 @@ export const PET_PACKAGE = "@penguinharness/pet";
         auth: "user",
         order: 69,
       },
+      {
+        id: "PetModelRoutes.routes",
+        prefix: "/api/plugins/@penguinharness/pet/models",
+        auth: "user",
+        order: 69,
+      },
     ],
   },
 })
@@ -66,6 +105,8 @@ export class Pet {
   @Bind("pet.cmd") pet!: CliCommandCode;
   /** The pet's own state routes: GET and PATCH on `/api/plugins/@penguinharness/pet/state`. */
   @Bind("PetStateRoutes.routes") routes!: Hono;
+  /** The pet's model catalog, local inspection, and on-demand download routes. */
+  @Bind("PetModelRoutes.routes") modelRoutes!: Hono;
   /** The server's settings store, resolved by interface shape. */
   @Use() private readonly settings!: SettingsStore;
 
@@ -75,7 +116,12 @@ export class Pet {
       register: (program, { messages }) =>
         registerPetCommands(program, state, messages.language === "zh" ? "zh" : "en"),
     };
-    this.routes = petStateRoutes({ state });
+    this.routes = petStateRoutes({
+      state,
+      clearDriverConfigs: () => clearPetDriverConfigs(this.settings),
+      clearDownloadedModels: () => clearDownloadedModels(),
+    });
+    this.modelRoutes = petModelRoutes();
   }
 }
 

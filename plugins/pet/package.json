@@ -18,19 +18,19 @@
     "node": ">=24"
   },
   "main": "./dist/index.js",
+  "browser": "./src/web/index.ts",
   "exports": {
     ".": {
       "import": "./dist/index.js"
     },
     "./server": {
       "import": "./dist/server/index.js"
-    },
-    "./web": {
-      "import": "./dist/web/index.js"
     }
   },
   "files": [
     "dist",
+    "src/web",
+    "workbenches",
     "README.md",
     "icon.svg",
     "ifaces.json"

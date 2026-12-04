@@ -9,6 +9,7 @@ import { Command } from "commander";
 import { cliCommandKeyFault } from "@prismshadow/penguin-core/cli";
 import { Pet } from "../src/index.js";
 import { registerPetCommands } from "../src/server/cli-commands.js";
+import { mergePetState } from "../src/server/pet-state.js";
 import type { PetStateChannel } from "../src/server/settings.js";
 import { PetPage, PetStageLayer, PetWebModule, type CreatePetFigure } from "../src/web/index.js";
 
@@ -56,23 +57,12 @@ function fakeState(initial: Record<string, unknown> = {}): PetStateChannel & {
     read: () => structuredClone(fake.doc),
     merge(update) {
       fake.merges.push(structuredClone(update));
-      // Shallow per facet, the way mergePetState runs; the commands' updates are flat enough.
-      const next = { ...fake.doc };
-      for (const [facet, value] of Object.entries(update)) {
-        if (value === null) {
-          delete next[facet];
-          continue;
-        }
-        next[facet] =
-          typeof value === "object" &&
-          value !== null &&
-          typeof next[facet] === "object" &&
-          next[facet] !== null
-            ? { ...(next[facet] as Record<string, unknown>), ...(value as Record<string, unknown>) }
-            : value;
-      }
-      fake.doc = next;
-      return structuredClone(next);
+      fake.doc = mergePetState(fake.doc, update);
+      return structuredClone(fake.doc);
+    },
+    reset() {
+      fake.doc = {};
+      return {};
     },
   };
 }
@@ -103,10 +93,16 @@ describe("the data half", () => {
     });
 
     const routes = meta.contributes["HttpModule.routes"] as Array<Record<string, unknown>>;
-    expect(routes).toHaveLength(1);
+    expect(routes).toHaveLength(2);
     expect(routes[0]).toMatchObject({
       id: "PetStateRoutes.routes",
       prefix: "/api/plugins/@penguinharness/pet/state",
+      auth: "user",
+      order: 69,
+    });
+    expect(routes[1]).toMatchObject({
+      id: "PetModelRoutes.routes",
+      prefix: "/api/plugins/@penguinharness/pet/models",
       auth: "user",
       order: 69,
     });
@@ -114,6 +110,7 @@ describe("the data half", () => {
     const bind = (Pet as unknown as Record<symbol, { bind: Map<string, string> }>)[FIELDS]!.bind;
     expect(bind.get("pet")).toBe("pet.cmd");
     expect(bind.get("routes")).toBe("PetStateRoutes.routes");
+    expect(bind.get("modelRoutes")).toBe("PetModelRoutes.routes");
   });
 
   it("PetWebModule contributes the stage layer and /pet page to WebAppModule, and collects figure drivers", () => {
@@ -135,6 +132,18 @@ describe("the data half", () => {
         admin: false,
         released: true,
         order: 95,
+        title: "Pet",
+        titleZh: "宠物",
+      },
+      {
+        id: "pet.embed",
+        key: "pet-embed",
+        path: "/pet/embed",
+        frame: "bare",
+        nav: "none",
+        admin: false,
+        released: true,
+        order: 96,
         title: "Pet",
         titleZh: "宠物",
       },
@@ -250,6 +259,9 @@ describe("the code half", () => {
         merge: () => {
           throw new Error("store gone");
         },
+        reset: () => {
+          throw new Error("store gone");
+        },
       },
       "en",
     );
@@ -258,5 +270,31 @@ describe("the code half", () => {
       await expect(program.parseAsync(["status"], { from: "user" })).rejects.toThrow("store gone");
     });
     expect(run.out).toBe("");
+  });
+
+  it("reads and writes shared pantry and active pet in multi-pet state", async () => {
+    const state = fakeState({
+      shared: { food: 4, coins: 2.5 },
+      activePetId: "default_project/pet",
+      pets: {
+        "default_project/pet": { id: "default_project/pet", name: "Sakana", fullness: 50 },
+      },
+    });
+    const program = registered(state);
+    const feedRun = await capture(() => program.parseAsync(["feed"], { from: "user" }));
+    expect(feedRun.exitCode).toBe(0);
+    expect(feedRun.out).toContain("Sakana");
+    expect(feedRun.out).toContain("70/100");
+    expect(feedRun.out).toContain("3 portion(s) left");
+    expect(state.merges[0]).toMatchObject({
+      shared: { food: 3 },
+      pets: { "default_project/pet": { fullness: 70 } },
+    });
+
+    await capture(() => program.parseAsync(["name", "Mochi"], { from: "user" }));
+    expect(state.merges[1]).toMatchObject({
+      pet: { name: "Mochi" },
+      pets: { "default_project/pet": { name: "Mochi" } },
+    });
   });
 });

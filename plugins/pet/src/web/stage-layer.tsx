@@ -1,13 +1,26 @@
 /**
- * The pet's stage layer (`WebAppModule.layers`) and `/pet` page (`WebAppModule.pages`),
- * running directly inside the Web App's own document and React root.
+ * The pet's persistent desktop stage layer (`WebAppModule.layers`), running directly inside the
+ * Web App's React tree using `@prismshadow/penguin-ui`.
  *
- * Unlike the retired iframe widget, the stage layer sits in a `pointer-events-none fixed inset-0`
- * container: the page behind it receives every pointer event directly, while only the pet's hit
- * circle (`[data-pet-hit]`), context menu (`[data-pet-menu]`), and settings dialog capture
- * pointer events.
+ * Weak-bound multi-pet model: each raised pet is an independent entity (`pets[petId]`) with its
+ * own appearance, name, fullness, desktop visibility/slot, chat session, and freely chosen chat
+ * Agent (multiple pets may share one Agent), while coins, food pantry, daily check-in, model
+ * library, and default habits are shared (`shared`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Button,
+  CloseButton,
+  Input,
+  menuPanelClass,
+  toastError,
+} from "@prismshadow/penguin-ui";
+import {
+  askPetAgent,
+  describeActiveCharacter,
+  figureNameKey,
+  formatPetChatError,
+} from "./agent-chat.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -17,66 +30,35 @@ import {
   type PetStage,
 } from "./contract.js";
 import {
-  CheckInCard,
-  HabitCard,
-  PET_COPY,
-  PetDialog,
-  PetMenu,
-  ShopCard,
-  StatusCard,
-  UsageCard,
-} from "./panel.js";
-import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+  PROJECTS_API,
+  STATE_API,
+  notifyPetStateUpdated,
+  resolveDefaultProjectId,
+  subscribePetStateUpdated,
+} from "./model-client.js";
+import {
+  STARTER_FOOD,
+  buildMultiPetPatch,
+  defaultSlotX,
+  normalizeMultiPet,
+  petRecordAsChatDoc,
+  resolveEffectiveHabits,
+  type NormalizedShared,
+  type PetRecord,
+  type StoredPetDoc,
+} from "./multi-pet.js";
+import { PetMenu } from "./panel.js";
+import type { PanelState, PetLanguage, PetMenuCallbacks } from "./types.js";
 import { localDay } from "./usage.js";
 
-const STATE_API = "/api/plugins/@penguinharness/pet/state";
-const PROJECTS_API = "/api/projects";
-
-const FULLNESS_PER_FEED = 20;
+export const FULLNESS_PER_FEED = 20;
 const HUNGER_STEP = 1;
 const HUNGER_EVERY_MS = 180_000;
 const POLL_MS = 3_000;
-const TOKENS_PER_COIN = 1_000_000;
-const FOOD_PER_COIN = 2;
-const STARTER_FOOD = 3;
+const TOKEN_MINE_MS = 60_000;
+export const FOOD_PER_COIN = 2;
 
-const TALK_LINES: Record<PetLanguage, readonly string[]> = {
-  zh: [
-    "今天也在认真写代码呀～",
-    "摸摸头，给你加满灵感！",
-    "累了的话记得喝口水休息一下～",
-    "Token 正在努力变成小鱼干！",
-    "我在这儿陪着你呢。",
-  ],
-  en: [
-    "Shipping good code today~",
-    "Headpats received! +10 inspiration.",
-    "Remember to grab some water!",
-    "Turning Tokens into fish kibble…",
-    "Right here with you.",
-  ],
-};
-
-interface StoredPetDoc {
-  pet?: {
-    name?: string;
-    fullness?: number;
-    food?: number;
-    coins?: number;
-    mined?: number;
-    gift?: boolean;
-    talk?: string;
-    area?: string;
-    checkin?: { last?: string; streak?: number };
-    figure?: { driver?: string; [key: string]: unknown };
-  };
-  mood?: {
-    doing?: string;
-    bubble?: string | null;
-  };
-}
-
-function detectLanguage(): PetLanguage {
+export function detectLanguage(): PetLanguage {
   if (typeof document !== "undefined") {
     const lang = document.documentElement.lang?.toLowerCase() ?? "";
     if (lang.startsWith("en")) return "en";
@@ -93,14 +75,64 @@ function isDarkDocument(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
-function normalizeArea(raw: unknown): RoamArea {
-  if (raw === "page" || raw === "lower" || raw === "dock" || raw === "spot") return raw;
-  return "page";
+function spaNavigate(url: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  } catch {
+    window.location.assign(url);
+  }
 }
 
-function normalizeTalk(raw: unknown): TalkFreq {
-  if (raw === "off" || raw === "rare" || raw === "normal" || raw === "chatty") return raw;
-  return "normal";
+async function openWorkbenchForPet(pet: PetRecord): Promise<void> {
+  const petParam = encodeURIComponent(pet.id);
+  const projectId = await resolveDefaultProjectId(pet.projectId);
+  const candidates: string[] = [];
+  if (pet.agentId) candidates.push(pet.agentId);
+  try {
+    const agentsRes = await fetch(`${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`, {
+      credentials: "same-origin",
+    });
+    if (agentsRes.ok) {
+      const body = (await agentsRes.json()) as {
+        agents?: Array<{ agentId?: string; system?: boolean }>;
+      };
+      for (const a of body.agents ?? []) {
+        if (a.agentId && !a.system && a.agentId !== "system_agent" && !candidates.includes(a.agentId)) {
+          candidates.push(a.agentId);
+        }
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  for (const agentId of candidates) {
+    try {
+      const wbRes = await fetch(
+        `${PROJECTS_API}/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/workbenches`,
+        { credentials: "same-origin" },
+      );
+      if (!wbRes.ok) continue;
+      const body = (await wbRes.json()) as {
+        workbenches?: Array<{ id?: string; enabled?: boolean }>;
+      };
+      const hasPetWb = (body.workbenches ?? []).some(
+        (w) => w.id === "pet" && w.enabled !== false,
+      );
+      if (hasPetWb) {
+        const appKey = encodeURIComponent(`${agentId}/pet`);
+        const at = encodeURIComponent(`?petId=${pet.id}`);
+        spaNavigate(`/apps?app=${appKey}&at=${at}`);
+        return;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  spaNavigate(`/pet?petId=${petParam}`);
 }
 
 function streakForDoc(
@@ -124,43 +156,59 @@ function streakForDoc(
   return { checkedInToday: false, streak: 0 };
 }
 
-function panelStateFromDoc(
-  doc: StoredPetDoc,
+export function displayNameForPet(pet: PetRecord, language: PetLanguage): string {
+  const figName = pet.figureNames?.[figureNameKey(pet.figure)];
+  if (typeof figName === "string" && figName.trim() !== "") return figName.trim();
+  if (typeof pet.name === "string" && pet.name.trim() !== "") return pet.name.trim();
+  if (pet.figure) {
+    return describeActiveCharacter(petRecordAsChatDoc(pet), language).displayName;
+  }
+  return language === "zh" ? "宠物" : "Pet";
+}
+
+export function panelStateForPet(
+  pet: PetRecord,
+  shared: NormalizedShared,
+  petCount: number,
   ui: {
     resting: boolean;
-    dialogOpen: boolean;
     menuAt: { x: number; y: number } | null;
     language: PetLanguage;
   },
 ): PanelState {
-  const pet = doc.pet ?? {};
-  const mood = doc.mood ?? {};
   const today = localDay(new Date());
-  const { checkedInToday, streak } = streakForDoc(pet.checkin, today);
+  const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
+  const habits = resolveEffectiveHabits(pet, shared);
+  const doing =
+    typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
   return {
-    name:
-      typeof pet.name === "string" && pet.name.trim() !== ""
-        ? pet.name
-        : ui.language === "zh"
-          ? "宠物"
-          : "Pet",
+    petId: pet.id,
+    petCount,
+    visible: pet.visible !== false,
+    name: displayNameForPet(pet, ui.language),
     fullness:
       typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
-    food: typeof pet.food === "number" ? Math.max(0, Math.round(pet.food)) : STARTER_FOOD,
-    coins: typeof pet.coins === "number" ? Math.max(0, Math.round(pet.coins * 100) / 100) : 0,
-    doing: typeof mood.doing === "string" ? mood.doing : ui.resting ? "sleep" : "idle",
+    food: shared.food,
+    coins: shared.coins,
+    doing,
     resting: ui.resting,
-    area: normalizeArea(pet.area),
-    talk: normalizeTalk(pet.talk),
+    area: habits.area,
+    talk: habits.talk,
+    sharedArea: shared.area,
+    sharedTalk: shared.talk,
+    inheritsArea: habits.inheritsArea,
+    inheritsTalk: habits.inheritsTalk,
     language: ui.language,
+    ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
+    ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
+    ...(pet.figure ? { figure: pet.figure } : {}),
     checkedInToday,
     streak,
-    dialogOpen: ui.dialogOpen,
     menuAt: ui.menuAt,
   };
 }
 
-async function fetchPetDoc(): Promise<StoredPetDoc | null> {
+export async function fetchPetDoc(): Promise<StoredPetDoc | null> {
   try {
     const res = await fetch(STATE_API, { credentials: "same-origin" });
     if (!res.ok) return null;
@@ -171,7 +219,7 @@ async function fetchPetDoc(): Promise<StoredPetDoc | null> {
   }
 }
 
-async function patchPetDoc(update: Record<string, unknown>): Promise<StoredPetDoc | null> {
+export async function patchPetDoc(update: Record<string, unknown>): Promise<StoredPetDoc | null> {
   try {
     const res = await fetch(STATE_API, {
       method: "PATCH",
@@ -218,8 +266,8 @@ function stableJson(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(rec[k])}`).join(",")}}`;
 }
 
-function resolveDriverForDoc(
-  doc: StoredPetDoc,
+function resolveDriverForPet(
+  pet: PetRecord,
   drivers?: PetFigureDrivers,
 ): {
   driverId: string;
@@ -228,8 +276,12 @@ function resolveDriverForDoc(
 } | null {
   const resolve = drivers ? (id: string) => drivers.resolve(id) : resolvePetFigureDriver;
   const list = drivers ? () => drivers.list() : listPetFigureDrivers;
-  const figureBlock = (doc.pet?.figure ?? {}) as Record<string, unknown>;
-  const explicit = typeof figureBlock.driver === "string" ? figureBlock.driver : "";
+  const figureBlock = (pet.figure ?? {}) as Record<string, unknown>;
+  const hasExplicitDriver = "driver" in figureBlock && typeof figureBlock.driver === "string";
+  const explicit = hasExplicitDriver ? (figureBlock.driver as string).trim() : "";
+  if (explicit === "none" || (hasExplicitDriver && explicit === "")) {
+    return null;
+  }
   if (explicit !== "") {
     const fn = resolve(explicit);
     if (fn) return { driverId: explicit, createFigure: fn, figureConfig: figureBlock };
@@ -244,31 +296,66 @@ function resolveDriverForDoc(
 }
 
 /**
- * The persistent overlay layer mounted once in `WebAppModule.layers`: draws the pet on a stage,
- * positions her hit target and speech bubble, and mounts her right-click menu and settings dialog.
+ * One floating pet actor on the desktop stage: owns its own figure driver instance, hit circle,
+ * speech bubble, quick-chat composer, and lightweight right-click menu.
  */
-export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
+function PetActor({
+  pet,
+  shared,
+  petCount,
+  slotFraction,
+  initialLoaded,
+  drivers,
+  remoteBubble,
+  onClearRemoteBubble,
+  onPatch,
+}: {
+  pet: PetRecord;
+  shared: NormalizedShared;
+  petCount: number;
+  slotFraction: number;
+  initialLoaded: boolean;
+  drivers?: PetFigureDrivers;
+  remoteBubble: string | null;
+  onClearRemoteBubble(): void;
+  onPatch(
+    petId: string,
+    changes: {
+      pet?: Record<string, unknown>;
+      mood?: Record<string, unknown>;
+      shared?: Record<string, unknown>;
+      makeActive?: boolean;
+    },
+  ): Promise<StoredPetDoc | null>;
+}) {
   const stageRootRef = useRef<HTMLDivElement>(null);
   const hitBoxRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const chatBoxRef = useRef<HTMLFormElement>(null);
   const figureRef = useRef<PetFigureInstance | null>(null);
 
-  const [doc, setDoc] = useState<StoredPetDoc>({
-    pet: { fullness: 80, food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    mood: { doing: "idle" },
-  });
-  const docRef = useRef<StoredPetDoc>(doc);
-  docRef.current = doc;
+  const petRef = useRef<PetRecord>(pet);
+  petRef.current = pet;
+  const sharedRef = useRef<NormalizedShared>(shared);
+  sharedRef.current = shared;
 
-  const [resting, setResting] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [resting, setResting] = useState(pet.mood?.doing === "sleep");
+  useEffect(() => {
+    setResting(pet.mood?.doing === "sleep");
+  }, [pet.mood?.doing]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
-  const [initialLoaded, setInitialLoaded] = useState(false);
   const [figureReady, setFigureReady] = useState(false);
+
   const unmountedRef = useRef(false);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const chatBusyRef = useRef(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -277,102 +364,83 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     lastX: number;
   } | null>(null);
 
-  const say = useCallback((text: string, durationMs = 4_200) => {
+  const say = useCallback((text: string, durationMs = 5_000) => {
     if (unmountedRef.current) return;
     if (bubbleTimerRef.current !== null) clearTimeout(bubbleTimerRef.current);
     setBubbleText(text);
     figureRef.current?.talk?.();
-    bubbleTimerRef.current = setTimeout(() => {
-      if (unmountedRef.current) return;
-      setBubbleText(null);
+    if (durationMs > 0) {
+      bubbleTimerRef.current = setTimeout(() => {
+        if (unmountedRef.current) return;
+        setBubbleText(null);
+        bubbleTimerRef.current = null;
+      }, durationMs);
+    } else {
       bubbleTimerRef.current = null;
-    }, durationMs);
+    }
   }, []);
 
-  const applyUpdate = useCallback(async (update: Record<string, unknown>) => {
-    const next = await patchPetDoc(update);
-    if (next !== null) setDoc(next);
-    return next;
-  }, []);
-
-  // Initial load + starter gift + periodic state poll & token mining
   useEffect(() => {
-    let disposed = false;
+    if (remoteBubble && remoteBubble.trim() !== "") {
+      say(remoteBubble);
+      onClearRemoteBubble();
+    }
+  }, [remoteBubble, say, onClearRemoteBubble]);
 
-    const syncOnce = async (isFirst: boolean) => {
+  const sendToAgent = useCallback(
+    async (userMessage: string) => {
+      if (chatBusyRef.current) return;
+      const lang = detectLanguage();
+      setLanguage(lang);
+      setChatError(null);
+      chatBusyRef.current = true;
+      setChatBusy(true);
+      const ac = new AbortController();
+      chatAbortRef.current = ac;
+      say("…", 0);
       try {
-        const remote = await fetchPetDoc();
-        if (disposed || remote === null) return;
-        let current = remote;
-
-        if (isFirst && current.pet?.gift !== true) {
-          const gifted = await patchPetDoc({
-            pet: {
-              gift: true,
-              fullness: typeof current.pet?.fullness === "number" ? current.pet.fullness : 80,
-              food: typeof current.pet?.food === "number" ? current.pet.food : STARTER_FOOD,
-            },
-          });
-          if (disposed) return;
-          if (gifted !== null) current = gifted;
-        }
-
-        // Remote bubble from `penguin pet say`
-        const remoteBubble = current.mood?.bubble;
-        if (typeof remoteBubble === "string" && remoteBubble.trim() !== "") {
-          say(remoteBubble);
-          void patchPetDoc({ mood: { bubble: null } });
-        }
-
-        // Mine coins from token usage
-        const totalTokens = await readTotalTokens();
-        if (!disposed && totalTokens !== null) {
-          const mined = typeof current.pet?.mined === "number" ? current.pet.mined : 0;
-          if (totalTokens > mined) {
-            const deltaCoins = (totalTokens - mined) / TOKENS_PER_COIN;
-            const prevCoins = typeof current.pet?.coins === "number" ? current.pet.coins : 0;
-            const updated = await patchPetDoc({
-              pet: {
-                mined: totalTokens,
-                coins: Math.round((prevCoins + deltaCoins) * 100) / 100,
-              },
+        const result = await askPetAgent({
+          doc: petRecordAsChatDoc(petRef.current),
+          userMessage,
+          lang,
+          signal: ac.signal,
+          onDelta: (partial) => {
+            if (!unmountedRef.current) say(partial, 0);
+          },
+          onSessionReady: (sessionId, figureKey) => {
+            void onPatch(petRef.current.id, {
+              pet: { chatSessionId: sessionId, chatFigureKey: figureKey },
+              makeActive: true,
             });
-            if (!disposed && updated !== null) current = updated;
-          }
+          },
+        });
+        if (!unmountedRef.current) {
+          figureRef.current?.cue?.("bounce");
+          say(result.text, 7_000);
         }
-
-        if (!disposed) setDoc(current);
+      } catch (err) {
+        if (!unmountedRef.current && !ac.signal.aborted) {
+          if (bubbleTimerRef.current !== null) {
+            clearTimeout(bubbleTimerRef.current);
+            bubbleTimerRef.current = null;
+          }
+          setBubbleText(null);
+          const msg = formatPetChatError(err, lang);
+          setChatError(msg);
+          toastError(msg);
+        }
       } finally {
-        if (isFirst && !disposed) setInitialLoaded(true);
+        if (chatAbortRef.current === ac) chatAbortRef.current = null;
+        chatBusyRef.current = false;
+        if (!unmountedRef.current) setChatBusy(false);
       }
-    };
+    },
+    [onPatch, say],
+  );
 
-    void syncOnce(true);
-    const pollId = setInterval(() => void syncOnce(false), POLL_MS);
-    return () => {
-      disposed = true;
-      clearInterval(pollId);
-    };
-  }, [say]);
-
-  // Hunger decay timer
-  useEffect(() => {
-    const id = setInterval(() => {
-      const cur = docRef.current;
-      const fullness = typeof cur.pet?.fullness === "number" ? cur.pet.fullness : 80;
-      if (fullness > 0) {
-        void applyUpdate({ pet: { fullness: Math.max(0, fullness - HUNGER_STEP) } });
-      }
-    }, HUNGER_EVERY_MS);
-    return () => clearInterval(id);
-  }, [applyUpdate]);
-
-  // Boot or switch the figure driver once initial state has synced.
-  // Keyed on a stable serialization of the resolved driver + config so periodic state polls
-  // never cancel an in-flight load or restart an unchanged figure.
-  const resolvedDriver = initialLoaded ? resolveDriverForDoc(doc, drivers) : null;
+  const resolvedDriver = initialLoaded ? resolveDriverForPet(pet, drivers) : null;
   const driverConfigKey = resolvedDriver
-    ? stableJson([resolvedDriver.driverId, resolvedDriver.figureConfig])
+    ? stableJson([pet.id, resolvedDriver.driverId, resolvedDriver.figureConfig])
     : "";
 
   useEffect(() => {
@@ -380,7 +448,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     const stageRoot = stageRootRef.current;
     if (!stageRoot) return;
 
-    const resolved = resolveDriverForDoc(docRef.current, drivers);
+    const resolved = resolveDriverForPet(petRef.current, drivers);
     figureRef.current?.dispose?.();
     figureRef.current = null;
     (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
@@ -401,17 +469,38 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       return { W, H, floorY: H - 18, S };
     };
     const b0 = bounds();
+    const startFrac =
+      typeof petRef.current.slotX === "number" &&
+      petRef.current.slotX >= 0.05 &&
+      petRef.current.slotX <= 0.95
+        ? petRef.current.slotX
+        : slotFraction;
+
     const stage: PetStage = {
       root: mountEl,
       bounds,
-      start: { x: Math.round(b0.W * 0.82), y: b0.floorY },
-      emit(kind: string) {
+      start: { x: Math.round(b0.W * startFrac), y: b0.floorY },
+      emit(kind: string, detail?: unknown) {
         if (cancelled || unmountedRef.current) return;
         if (kind === "touch") {
-          const lines = TALK_LINES[detectLanguage()];
-          const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-          say(pick);
+          const touchKind =
+            detail && typeof detail === "object" && "kind" in detail
+              ? (detail as { kind?: unknown }).kind
+              : undefined;
+          if (touchKind !== undefined && touchKind !== "poke" && touchKind !== "pet") {
+            return;
+          }
           figureRef.current?.cue?.("bounce");
+          const lang = detectLanguage();
+          void sendToAgent(
+            lang === "zh"
+              ? touchKind === "pet"
+                ? "（用户温柔地摸了摸你，请用当前角色身份简短回应一句）"
+                : "（用户轻轻戳了你一下，请用当前角色身份自然地打个招呼或回应一句）"
+              : touchKind === "pet"
+                ? "(The user gently petted you. React briefly in character.)"
+                : "(The user gently poked you. Greet or react briefly in character.)",
+          );
         }
       },
       talk(text: string) {
@@ -431,7 +520,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           try {
             instance.dispose?.();
           } catch {
-            // ignore third-party driver disposal error
+            // ignore disposal error
           }
           return;
         }
@@ -439,7 +528,8 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = instance;
         setFigureReady(true);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("[pet] figure driver failed:", resolved.driverId, err);
         mountEl.remove();
         if (!cancelled && !unmountedRef.current) setFigureReady(false);
       });
@@ -453,16 +543,16 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       try {
         prev?.dispose?.();
       } catch {
-        // ignore third-party driver disposal error
+        // ignore disposal error
       }
     };
-  }, [initialLoaded, driverConfigKey, drivers, say]);
+  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, slotFraction]);
 
-  // Clear pending bubble timer on unmount
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      chatAbortRef.current?.abort();
       if (bubbleTimerRef.current !== null) {
         clearTimeout(bubbleTimerRef.current);
         bubbleTimerRef.current = null;
@@ -470,20 +560,19 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
-  // Sync conditions into the figure
+  const effectiveHabits = resolveEffectiveHabits(pet, shared);
+
   useEffect(() => {
     const fig = figureRef.current;
     if (!fig) return;
-    const area = normalizeArea(doc.pet?.area);
     fig.set?.({
-      roam: area === "spot" || resting ? "off" : "free",
-      dialogOpen,
-      state: resting ? "sleep" : (doc.mood?.doing ?? "idle"),
+      roam: effectiveHabits.area === "spot" || resting || chatOpen ? "off" : "free",
+      dialogOpen: chatOpen,
+      state: resting ? "sleep" : (pet.mood?.doing ?? "idle"),
       dark: isDarkDocument(),
     });
-  }, [doc.pet?.area, doc.mood?.doing, resting, dialogOpen, figureReady]);
+  }, [effectiveHabits.area, pet.mood?.doing, resting, chatOpen, figureReady]);
 
-  // Animation loop: steps the figure and positions hitBox & speech bubble
   useEffect(() => {
     let rafId = 0;
     let last = performance.now();
@@ -505,9 +594,18 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }
         const bubbleEl = bubbleRef.current;
         if (bubbleEl && layout.bubble) {
-          const bx = Math.max(70, Math.min((window.innerWidth || 800) - 70, layout.bubble.x));
+          const bx = Math.max(90, Math.min((window.innerWidth || 800) - 90, layout.bubble.x));
           const by = Math.max(44, layout.bubble.y);
           bubbleEl.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
+        }
+        const chatEl = chatBoxRef.current;
+        if (chatEl && layout.bubble) {
+          const cx = Math.max(150, Math.min((window.innerWidth || 800) - 150, layout.bubble.x));
+          const cy = Math.min(
+            (window.innerHeight || 600) - 18,
+            Math.max(92, (hit?.y ?? layout.bubble.y) + (hit?.r ?? 60) + 12),
+          );
+          chatEl.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translate(-50%, -100%)`;
         }
       }
       rafId = requestAnimationFrame(frame);
@@ -522,156 +620,79 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
-  // Periodic roam & chatter habits
   useEffect(() => {
     const id = setInterval(() => {
-      if (resting || dialogOpen) return;
+      if (resting || chatOpen) return;
       const fig = figureRef.current;
       if (!fig) return;
-      const area = normalizeArea(docRef.current.pet?.area);
-      if (area !== "spot" && Math.random() < 0.35) {
+      const habits = resolveEffectiveHabits(petRef.current, sharedRef.current);
+      if (habits.area !== "spot" && Math.random() < 0.35) {
         const W = window.innerWidth || 800;
         const margin = 90;
         const targetX = margin + Math.random() * Math.max(80, W - margin * 2);
         fig.walk?.(targetX, false);
       }
-      const talk = normalizeTalk(docRef.current.pet?.talk);
-      const chance = talk === "off" ? 0 : talk === "rare" ? 0.08 : talk === "chatty" ? 0.45 : 0.2;
-      if (Math.random() < chance) {
-        const lines = TALK_LINES[detectLanguage()];
-        const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-        say(pick);
-      }
     }, 10_000);
     return () => clearInterval(id);
-  }, [resting, dialogOpen, say]);
+  }, [resting, chatOpen]);
 
-  // Actions
   const handleFeed = useCallback(() => {
-    const cur = docRef.current.pet ?? {};
-    const food = typeof cur.food === "number" ? cur.food : STARTER_FOOD;
-    const fullness = typeof cur.fullness === "number" ? cur.fullness : 80;
+    const food = sharedRef.current.food;
+    const fullness = typeof petRef.current.fullness === "number" ? petRef.current.fullness : 80;
     const lang = detectLanguage();
     if (food < 1) {
-      say(
-        lang === "zh" ? "口粮吃光啦，去商店买点小鱼干吧～" : "Out of food! Grab some in the shop~",
-      );
+      say(lang === "zh" ? "口粮不足" : "Out of food");
       return;
     }
     const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
     figureRef.current?.cue?.("cheer");
     figureRef.current?.do?.("excited");
-    say(lang === "zh" ? "阿姆阿姆，真香！(+20)" : "Nom nom, delicious! (+20)");
-    void applyUpdate({
-      pet: { fullness: nextFullness, food: food - 1 },
+    say(lang === "zh" ? "饱食度 +20" : "+20 fullness");
+    void onPatch(petRef.current.id, {
+      pet: { fullness: nextFullness },
       mood: { doing: "eat" },
+      shared: { food: food - 1 },
+      makeActive: true,
     });
-  }, [applyUpdate, say]);
-
-  const handleBuyFood = useCallback(() => {
-    const cur = docRef.current.pet ?? {};
-    const coins = typeof cur.coins === "number" ? cur.coins : 0;
-    const food = typeof cur.food === "number" ? cur.food : 0;
-    if (coins < 1) return;
-    figureRef.current?.cue?.("cheer");
-    const lang = detectLanguage();
-    say(lang === "zh" ? "耶！粮仓又满起来啦～" : "Yay! Pantry restocked~");
-    void applyUpdate({
-      pet: {
-        coins: Math.max(0, Math.round((coins - 1) * 100) / 100),
-        food: food + FOOD_PER_COIN,
-      },
-    });
-  }, [applyUpdate, say]);
-
-  const handleCheckIn = useCallback(() => {
-    const cur = docRef.current.pet ?? {};
-    const today = localDay(new Date());
-    const { checkedInToday, streak } = streakForDoc(cur.checkin, today);
-    if (checkedInToday) return;
-    const nextStreak = streak + 1;
-    const food = typeof cur.food === "number" ? cur.food : 0;
-    figureRef.current?.cue?.("cheer");
-    figureRef.current?.do?.("happy");
-    const lang = detectLanguage();
-    say(
-      lang === "zh"
-        ? `签到成功！连续 ${nextStreak} 天，获得 1 份小鱼干～`
-        : `Checked in! ${nextStreak}-day streak, +1 portion of food~`,
-    );
-    void applyUpdate({
-      pet: {
-        food: food + 1,
-        checkin: { last: today, streak: nextStreak },
-      },
-    });
-  }, [applyUpdate, say]);
+  }, [onPatch, say]);
 
   const handleChat = useCallback(() => {
-    const lang = detectLanguage();
-    const lines = TALK_LINES[lang];
-    const pick = lines[Math.floor(Math.random() * lines.length)] ?? lines[0]!;
-    figureRef.current?.cue?.("bounce");
-    say(pick);
-  }, [say]);
+    setLanguage(detectLanguage());
+    setChatOpen(true);
+  }, []);
 
+  const restingRef = useRef(resting);
+  restingRef.current = resting;
   const handleToggleRest = useCallback(() => {
-    setResting((prev) => {
-      const next = !prev;
-      figureRef.current?.stopWalk?.();
-      figureRef.current?.do?.(next ? "sleep" : "stand");
-      const lang = detectLanguage();
-      say(
-        next
-          ? lang === "zh"
-            ? "晚安，先咪一会儿…"
-            : "Zzz… resting for a bit."
-          : lang === "zh"
-            ? "醒来啦，随时待命！"
-            : "Awake and ready!",
-      );
-      void applyUpdate({ mood: { doing: next ? "sleep" : "idle" } });
-      return next;
-    });
-  }, [applyUpdate, say]);
+    const next = !restingRef.current;
+    setResting(next);
+    figureRef.current?.stopWalk?.();
+    figureRef.current?.do?.(next ? "sleep" : "stand");
+    void onPatch(petRef.current.id, { mood: { doing: next ? "sleep" : "idle" } });
+  }, [onPatch]);
 
-  const panelState = panelStateFromDoc(doc, {
+  const panelState = panelStateForPet(pet, shared, petCount, {
     resting,
-    dialogOpen,
     menuAt,
     language,
   });
 
-  const callbacks: PanelCallbacks = {
+  const menuCallbacks: PetMenuCallbacks = {
     onFeed: handleFeed,
-    onBuyFood: handleBuyFood,
-    onCheckIn: handleCheckIn,
     onChat: handleChat,
     onToggleRest: handleToggleRest,
-    onAreaChange: (area) => void applyUpdate({ pet: { area } }),
-    onTalkChange: (talk) => void applyUpdate({ pet: { talk } }),
-    onOpenSettings: () => {
-      setLanguage(detectLanguage());
-      setDialogOpen(true);
-    },
-    onCloseDialog: () => setDialogOpen(false),
+    onOpenWorkbench: () => void openWorkbenchForPet(petRef.current),
     onCloseMenu: () => setMenuAt(null),
   };
 
+  const initialLeftVw = Math.round(slotFraction * 100);
+
   return (
     <div
-      data-pet-layer
-      style={{
-        position: "fixed",
-        inset: 0,
-        pointerEvents: "none",
-        zIndex: 30,
-        overflow: "hidden",
-        userSelect: "none",
-      }}
-      className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
+      data-pet-actor={pet.id}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      className="pointer-events-none absolute inset-0"
     >
-      {/* The stage root where the figure driver appends its WebGL canvas or sprite tree */}
       <div
         ref={stageRootRef}
         data-pet-stage
@@ -680,7 +701,6 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         className="pointer-events-none absolute inset-0"
       />
 
-      {/* Speech bubble */}
       <div
         ref={bubbleRef}
         data-pet-bubble
@@ -691,7 +711,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           maxWidth: "230px",
           pointerEvents: "none",
           zIndex: 40,
-          transform: "translate3d(80vw, 75vh, 0) translate(-50%, -100%)",
+          transform: `translate3d(${initialLeftVw}vw, 75vh, 0) translate(-50%, -100%)`,
           display: bubbleText ? "block" : "none",
         }}
         className="pointer-events-none absolute z-40 max-w-[230px] rounded-md border border-line bg-overlay px-2.5 py-1.5 text-xs whitespace-pre-wrap text-fg shadow-lg"
@@ -699,7 +719,6 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         {bubbleText}
       </div>
 
-      {/* Hit circle over the pet's body: only this spot intercepts pointer events */}
       <div
         ref={hitBoxRef}
         data-pet-hit
@@ -710,14 +729,18 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           top: 0,
           width: "120px",
           height: "140px",
-          pointerEvents: "auto",
+          pointerEvents: figureReady ? "auto" : "none",
           zIndex: 30,
           cursor: "grab",
           touchAction: "none",
           borderRadius: "9999px",
-          transform: "translate3d(calc(82vw - 60px), calc(100vh - 160px), 0)",
+          transform: `translate3d(calc(${initialLeftVw}vw - 60px), calc(100vh - 160px), 0)`,
         }}
-        className="pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing"
+        className={
+          figureReady
+            ? "pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing"
+            : "pointer-events-none absolute z-30 rounded-full"
+        }
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -754,7 +777,11 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           const drag = dragRef.current;
           dragRef.current = null;
           figureRef.current?.pointer?.("up", { x: e.clientX, y: e.clientY });
-          if (drag && !drag.moved && !figureReady) {
+          if (drag?.moved) {
+            const W = Math.max(1, window.innerWidth || 800);
+            const nextFrac = Math.max(0.08, Math.min(0.92, e.clientX / W));
+            void onPatch(pet.id, { pet: { slotX: Math.round(nextFrac * 1000) / 1000 } });
+          } else if (drag && !drag.moved && !figureReady) {
             handleChat();
           }
         }}
@@ -773,102 +800,333 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         }}
       />
 
-      {/* Right-click context menu & Settings dialog */}
-      <PetMenu state={panelState} callbacks={callbacks} />
-      <PetDialog state={panelState} callbacks={callbacks} />
+      {chatOpen && (
+        <form
+          ref={chatBoxRef}
+          data-pet-chat-box
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: "300px",
+            pointerEvents: "auto",
+            zIndex: 45,
+            transform: `translate3d(${initialLeftVw}vw, calc(100vh - 24px), 0) translate(-50%, -100%)`,
+          }}
+          className={`${menuPanelClass} pointer-events-auto absolute flex flex-col gap-1.5 p-2`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const text = chatDraft.trim();
+            if (!text || chatBusy) return;
+            setChatDraft("");
+            setChatError(null);
+            void sendToAgent(text);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setChatOpen(false);
+              setChatError(null);
+            }
+          }}
+        >
+          <div className="flex items-center gap-1.5">
+            <div className="min-w-0 flex-1">
+              <Input
+                autoFocus
+                type="text"
+                size="sm"
+                value={chatDraft}
+                disabled={chatBusy}
+                onChange={(e) => {
+                  setChatDraft(e.target.value);
+                  if (chatError) setChatError(null);
+                }}
+                placeholder={
+                  language === "zh"
+                    ? `和 ${panelState.name} 说点什么…`
+                    : `Say something to ${panelState.name}…`
+                }
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={chatBusy || !chatDraft.trim()}
+            >
+              {chatBusy ? "…" : language === "zh" ? "发送" : "Send"}
+            </Button>
+            <CloseButton
+              label={language === "zh" ? "关闭对话" : "Close chat"}
+              onClose={() => {
+                setChatOpen(false);
+                setChatError(null);
+              }}
+            />
+          </div>
+          {chatError && (
+            <p
+              role="alert"
+              data-pet-chat-error
+              style={{ color: "var(--ui-tone-danger-fg, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
+              className="px-1"
+            >
+              {chatError}
+            </p>
+          )}
+        </form>
+      )}
+
+      <PetMenu state={panelState} callbacks={menuCallbacks} />
     </div>
   );
 }
 
 /**
- * The `/pet` route contributed to `WebAppModule.pages`: renders the companion's dashboard cards
- * (daily check-in, Token footprint graph, status & feeding, shop, and roam/chatter habits) as a
- * full page inside the app shell.
+ * The persistent overlay layer mounted once in `WebAppModule.layers`: coordinates shared state
+ * syncing / token mining / hunger decay and mounts one `PetActor` per visible raised pet.
  */
-export function PetPage() {
-  const [doc, setDoc] = useState<StoredPetDoc>({
-    pet: { fullness: 80, food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    mood: { doing: "idle" },
-  });
-  const [language] = useState<PetLanguage>(detectLanguage);
+export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
+  // Never mount floating desktop pets inside embedded workbench iframes (e.g. /pet/embed).
+  if (typeof window !== "undefined" && window.self !== window.top) {
+    return null;
+  }
+  return <PetStageLayerInner drivers={drivers} />;
+}
 
+function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
+  const [doc, setDoc] = useState<StoredPetDoc>({});
+  const docRef = useRef<StoredPetDoc>(doc);
+  docRef.current = doc;
+  // Bumped only by local writes so an in-flight read started before a write cannot roll it back,
+  // while overlapping 3s polls simply skip rather than canceling a slow initial/in-flight sync.
+  const writeEpochRef = useRef(0);
+
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [remoteBubbles, setRemoteBubbles] = useState<Record<string, string>>({});
+
+  const applyPetPatch = useCallback(
+    async (
+      petId: string,
+      changes: {
+        pet?: Record<string, unknown>;
+        mood?: Record<string, unknown>;
+        shared?: Record<string, unknown>;
+        makeActive?: boolean;
+      },
+    ) => {
+      writeEpochRef.current += 1;
+      const payload = buildMultiPetPatch(docRef.current, petId, changes);
+      const next = await patchPetDoc(payload);
+      if (next !== null) {
+        writeEpochRef.current += 1;
+        setDoc(next);
+        notifyPetStateUpdated();
+      }
+      return next;
+    },
+    [],
+  );
+
+  // Initial load + non-overlapping periodic state poll (decoupled from token mining).
   useEffect(() => {
-    let cancelled = false;
-    void fetchPetDoc().then((remote) => {
-      if (!cancelled && remote !== null) setDoc(remote);
-    });
+    let disposed = false;
+    let pollInFlight = false;
+    let resyncRequested = false;
+
+    const syncOnce = async (isFirst: boolean) => {
+      if (!isFirst && typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      if (pollInFlight) {
+        resyncRequested = true;
+        return;
+      }
+      pollInFlight = true;
+      const startWriteEpoch = writeEpochRef.current;
+      try {
+        const remote = await fetchPetDoc();
+        if (disposed || remote === null || startWriteEpoch !== writeEpochRef.current) return;
+        let current = remote;
+        const pool = normalizeMultiPet(current);
+
+        // Always prune queued bubbles for hidden/deleted pets (including when 0 pets remain).
+        const visibleIds = new Set(pool.pets.filter((p) => p.visible !== false).map((p) => p.id));
+        setRemoteBubbles((prev) => {
+          let changed = false;
+          const next: Record<string, string> = {};
+          for (const [id, text] of Object.entries(prev)) {
+            if (visibleIds.has(id)) next[id] = text;
+            else changed = true;
+          }
+          return changed ? next : prev;
+        });
+
+        // Only grant starter gift / process remote bubbles once at least one pet exists.
+        if (pool.pets.length > 0 && pool.activePetId !== null) {
+          if (isFirst && !pool.shared.gift) {
+            const gifted = await patchPetDoc(
+              buildMultiPetPatch(current, pool.activePetId, {
+                shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
+              }),
+            );
+            if (disposed || startWriteEpoch !== writeEpochRef.current) return;
+            if (gifted !== null) {
+              current = gifted;
+              notifyPetStateUpdated();
+            }
+          }
+
+          const curPool = normalizeMultiPet(current);
+          const legacyBubble = current.mood?.bubble;
+          if (
+            curPool.activePetId !== null &&
+            visibleIds.has(curPool.activePetId) &&
+            typeof legacyBubble === "string" &&
+            legacyBubble.trim() !== ""
+          ) {
+            setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
+            void patchPetDoc({ mood: { bubble: null } });
+          }
+          for (const p of curPool.pets) {
+            if (!visibleIds.has(p.id)) continue;
+            const b = p.mood?.bubble;
+            if (typeof b === "string" && b.trim() !== "") {
+              setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
+              void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
+            }
+          }
+        }
+
+        if (!disposed && startWriteEpoch === writeEpochRef.current) setDoc(current);
+      } finally {
+        pollInFlight = false;
+        if (isFirst && !disposed) setInitialLoaded(true);
+        if (resyncRequested && !disposed) {
+          resyncRequested = false;
+          void syncOnce(false);
+        }
+      }
+    };
+
+    void syncOnce(true);
+    const unsubscribe = subscribePetStateUpdated(() => void syncOnce(false));
+    const pollId = setInterval(() => void syncOnce(false), POLL_MS);
     return () => {
-      cancelled = true;
+      disposed = true;
+      unsubscribe();
+      clearInterval(pollId);
     };
   }, []);
 
-  const applyUpdate = useCallback(async (update: Record<string, unknown>) => {
-    const next = await patchPetDoc(update);
-    if (next !== null) setDoc(next);
+  // Independent throttled token mining: sends the total token waterline to the server, which
+  // adds earned delta coins atomically against the latest stored balance (never overwriting spends).
+  useEffect(() => {
+    let disposed = false;
+    let mining = false;
+
+    const mineOnce = async () => {
+      if (mining || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        return;
+      }
+      const pool = normalizeMultiPet(docRef.current);
+      if (pool.pets.length === 0) return;
+      mining = true;
+      try {
+        const totalTokens = await readTotalTokens();
+        if (disposed || totalTokens === null) return;
+        const latestPool = normalizeMultiPet(docRef.current);
+        if (latestPool.pets.length === 0 || totalTokens <= latestPool.shared.mined) return;
+        const updated = await patchPetDoc({ shared: { mineTokens: totalTokens } });
+        if (!disposed && updated !== null) {
+          writeEpochRef.current += 1;
+          setDoc(updated);
+          notifyPetStateUpdated();
+        }
+      } finally {
+        mining = false;
+      }
+    };
+
+    if (initialLoaded) void mineOnce();
+    const id = setInterval(() => void mineOnce(), TOKEN_MINE_MS);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+    };
+  }, [initialLoaded]);
+
+  // Hunger decay across all raised pets
+  useEffect(() => {
+    const id = setInterval(() => {
+      const curDoc = docRef.current;
+      const pool = normalizeMultiPet(curDoc);
+      if (pool.pets.length === 0 || pool.activePetId === null) return;
+      const hasPetsMap =
+        curDoc.pets !== undefined && curDoc.pets !== null && Object.keys(curDoc.pets).length > 0;
+      const petsPatch: Record<string, Record<string, unknown>> = {};
+      let any = false;
+      for (const p of pool.pets) {
+        const fullness = typeof p.fullness === "number" ? p.fullness : 80;
+        if (fullness > 0) {
+          petsPatch[p.id] = { fullness: Math.max(0, fullness - HUNGER_STEP) };
+          any = true;
+        }
+      }
+      if (!any) return;
+      const activeEntry = petsPatch[pool.activePetId];
+      void patchPetDoc({
+        ...(hasPetsMap ? { pets: petsPatch } : {}),
+        ...(activeEntry ? { pet: activeEntry } : {}),
+      }).then((next) => {
+        if (next !== null) {
+          writeEpochRef.current += 1;
+          setDoc(next);
+          notifyPetStateUpdated();
+        }
+      });
+    }, HUNGER_EVERY_MS);
+    return () => clearInterval(id);
   }, []);
 
-  const state = panelStateFromDoc(doc, {
-    resting: doc.mood?.doing === "sleep",
-    dialogOpen: false,
-    menuAt: null,
-    language,
-  });
-  const copy = PET_COPY[language] ?? PET_COPY.zh;
+  const pool = normalizeMultiPet(doc);
+  const visiblePets = pool.pets.filter((p) => p.visible !== false);
 
   return (
-    <div data-pet-page className="mx-auto max-w-2xl space-y-4 p-6">
-      <div className="space-y-1">
-        <h1 className="text-lg font-semibold text-fg">{state.name}</h1>
-        <p className="text-xs text-fg-muted">{copy.dialogSubtitle}</p>
-      </div>
-      <CheckInCard
-        state={state}
-        copy={copy}
-        onCheckIn={() => {
-          if (state.checkedInToday) return;
-          const today = localDay(new Date());
-          void applyUpdate({
-            pet: {
-              food: state.food + 1,
-              checkin: { last: today, streak: state.streak + 1 },
-            },
-          });
-        }}
-      />
-      <UsageCard open={true} copy={copy} />
-      <StatusCard
-        state={state}
-        copy={copy}
-        onFeed={() => {
-          if (state.food < 1) return;
-          void applyUpdate({
-            pet: {
-              fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED),
-              food: state.food - 1,
-            },
-            mood: { doing: "eat" },
-          });
-        }}
-      />
-      <ShopCard
-        state={state}
-        copy={copy}
-        onBuyFood={() => {
-          if (state.coins < 1) return;
-          void applyUpdate({
-            pet: {
-              coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-              food: state.food + FOOD_PER_COIN,
-            },
-          });
-        }}
-      />
-      <HabitCard
-        state={state}
-        copy={copy}
-        onAreaChange={(area) => void applyUpdate({ pet: { area } })}
-        onTalkChange={(talk) => void applyUpdate({ pet: { talk } })}
-      />
+    <div
+      data-pet-layer
+      style={{
+        position: "fixed",
+        inset: 0,
+        pointerEvents: "none",
+        zIndex: 30,
+        overflow: "hidden",
+        userSelect: "none",
+      }}
+      className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
+    >
+      {visiblePets.map((pet, idx) => (
+        <PetActor
+          key={pet.id}
+          pet={pet}
+          shared={pool.shared}
+          petCount={pool.pets.length}
+          slotFraction={defaultSlotX(idx, visiblePets.length)}
+          initialLoaded={initialLoaded}
+          drivers={drivers}
+          remoteBubble={remoteBubbles[pet.id] ?? null}
+          onClearRemoteBubble={() =>
+            setRemoteBubbles((prev) => {
+              if (!(pet.id in prev)) return prev;
+              const next = { ...prev };
+              delete next[pet.id];
+              return next;
+            })
+          }
+          onPatch={applyPetPatch}
+        />
+      ))}
     </div>
   );
 }

@@ -5,8 +5,14 @@
  * them.
  */
 import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Hono } from "hono";
 import {
+  clearDownloadedModels,
+  clearPetDriverConfigs,
   mergePetState,
   petStateChannel,
   petStateRoutes,
@@ -162,6 +168,126 @@ describe("the pet's state routes", () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it("rejects POST /cleanup when body is invalid or no option is selected", async () => {
+    const app = appWith(petStateChannel(fakeSettings(new Map()), "@penguinharness/pet"));
+    for (const body of ["null", "[]", "{}", JSON.stringify({ petState: false })]) {
+      const res = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
+        method: "POST",
+        body,
+        headers: { "content-type": "application/json" },
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("selectively cleans chat session, companion state, driver configs, and downloaded models", async () => {
+    const store = new Map<string, string>([
+      ["plugin-config:pet-live2d-coopanion", JSON.stringify({ packDir: "/tmp/whale" })],
+      ["plugin-config:pet-live2d-cubism", JSON.stringify({ modelDir: "/tmp/haru" })],
+    ]);
+    const settings = fakeSettings(store);
+    const state = petStateChannel(settings, "@penguinharness/pet");
+    state.merge({
+      pet: {
+        name: "大肥鱼",
+        fullness: 95,
+        coins: 4,
+        chatSessionId: "sess-1",
+        chatFigureKey: "coopanion-whale",
+      },
+    });
+
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "pet-cleanup-test-"));
+    try {
+      await mkdir(path.join(tmpRoot, "coopanion", "web"), { recursive: true });
+      await writeFile(path.join(tmpRoot, "coopanion", "web", "marker.txt"), "ok");
+      await mkdir(path.join(tmpRoot, "custom-keep"), { recursive: true });
+      await writeFile(path.join(tmpRoot, "custom-keep", "keep.txt"), "keep");
+
+      const app = new Hono();
+      app.route(
+        "/api/plugins/@penguinharness/pet/state",
+        petStateRoutes({
+          state,
+          clearDriverConfigs: () => clearPetDriverConfigs(settings),
+          clearDownloadedModels: () => clearDownloadedModels(tmpRoot),
+        }),
+      );
+
+      // 1) Clear only chatSession: keeps name/fullness/coins and driver configs untouched.
+      const chatOnly = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
+        method: "POST",
+        body: JSON.stringify({ chatSession: true }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(chatOnly.status).toBe(200);
+      expect(await chatOnly.json()).toMatchObject({
+        cleaned: {
+          chatSession: true,
+          petState: false,
+          driverConfigs: false,
+          downloadedModels: false,
+        },
+        state: { pet: { name: "大肥鱼", fullness: 95, coins: 4 } },
+      });
+      expect(store.get("plugin-config:pet-live2d-coopanion")).toContain("/tmp/whale");
+
+      // 2) Clear petState + sharedState + driverConfigs + downloadedModels: preserves unrelated user dir.
+      const fullClean = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
+        method: "POST",
+        body: JSON.stringify({
+          petState: true,
+          sharedState: true,
+          driverConfigs: true,
+          downloadedModels: true,
+        }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(fullClean.status).toBe(200);
+      const body = (await fullClean.json()) as {
+        state: Record<string, unknown>;
+        cleaned: { clearedDriverConfigs: string[]; removedModelDirs: string[] };
+      };
+      expect(body.state).toEqual({});
+      expect(body.cleaned.clearedDriverConfigs).toEqual([
+        "plugin-config:pet-live2d-coopanion",
+        "plugin-config:pet-live2d-cubism",
+      ]);
+      expect(store.get("plugin-config:pet-live2d-coopanion")).toBe("{}");
+      expect(store.get("plugin-config:pet-live2d-cubism")).toBe("{}");
+      expect(body.cleaned.removedModelDirs).toEqual([path.join(tmpRoot, "coopanion")]);
+      expect(existsSync(path.join(tmpRoot, "coopanion"))).toBe(false);
+      expect(existsSync(path.join(tmpRoot, "custom-keep", "keep.txt"))).toBe(true);
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("mines token rewards atomically onto the latest stored balance without overwriting spends", () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    state.merge({ shared: { coins: 2, mined: 1_000_000 } });
+    // Simulate a spend down to 1 coin before mining 1.5M new tokens (+1.5 coins).
+    state.merge({ shared: { coins: 1 } });
+    const after = state.merge({ shared: { mineTokens: 2_500_000 } }) as {
+      shared?: { coins?: number; mined?: number; mineTokens?: unknown };
+    };
+    expect(after.shared?.coins).toBe(2.5);
+    expect(after.shared?.mined).toBe(2_500_000);
+    expect(after.shared?.mineTokens).toBeUndefined();
+    // Stale lower waterline does not add coins twice.
+    const repeat = state.merge({ shared: { mineTokens: 2_000_000 } }) as {
+      shared?: { coins?: number; mined?: number };
+    };
+    expect(repeat.shared?.coins).toBe(2.5);
+    // Atomic purchase deducts against the latest mined balance without erasing mined rewards.
+    const bought = state.merge({ shared: { buyFood: 1 } }) as {
+      shared?: { coins?: number; food?: number; buyFood?: unknown };
+    };
+    expect(bought.shared?.coins).toBe(1.5);
+    expect(bought.shared?.food).toBe(2);
+    expect(bought.shared?.buyFood).toBeUndefined();
   });
 });
 

@@ -15,20 +15,43 @@ export type {
   PetFigureLayout,
   PetStage,
 } from "./contract.js";
-export { PetWebModule, default } from "./module.js";
+import { PetWebModule } from "./module.js";
+export { PetWebModule };
 export {
-  CheckInCard,
   HabitCard,
   PET_COPY,
-  PetDialog,
   PetMenu,
-  ShopCard,
   StatusCard,
   UsageCard,
   UsageGraph,
 } from "./panel.js";
-export { PetPage, PetStageLayer } from "./stage-layer.js";
-export type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+export { FolderPickerModal } from "./folder-picker.js";
+export { ModelPicker } from "./model-picker.js";
+export { PetCreatorForm } from "./pet-creator.js";
+export {
+  AppearanceCard,
+  DangerZoneCard,
+  PetIdentityCard,
+  SharedHabitsCard,
+} from "./settings-cards.js";
+export { PetEmbedPage, PetPage } from "./pet-dashboard.js";
+export { PetStageLayer } from "./stage-layer.js";
+export {
+  buildMultiPetPatch,
+  createPetId,
+  defaultSlotX,
+  normalizeMultiPet,
+  petIdOf,
+  resolveEffectiveHabits,
+} from "./multi-pet.js";
+export type {
+  NormalizedPetPool,
+  NormalizedShared,
+  PetRecord,
+  SharedPetDoc,
+  StoredPetDoc,
+} from "./multi-pet.js";
+export type { PanelState, PetLanguage, PetMenuCallbacks, RoamArea, TalkFreq } from "./types.js";
 export {
   addDays,
   dayWindow,
@@ -39,3 +62,5 @@ export {
   weekStart,
 } from "./usage.js";
 export type { DayUsage } from "./usage.js";
+
+export default { modules: [PetWebModule] } as const;
