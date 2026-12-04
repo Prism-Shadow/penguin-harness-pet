@@ -7,12 +7,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
+  CardHeader,
+  ICONS,
   Menu,
   MenuItem,
   MenuSeparator,
   Pill,
   PrefRow,
-  ProgressBar,
+  Ring,
   RuledSection,
   Select,
   SettingRow,
@@ -35,16 +37,17 @@ const COPY = {
     pantryUnit: "份",
     coinsLabel: "代币",
     coinsHint: "1M Token = 1 币",
-    feedBtn: "喂食 (+20)",
+    feedBtn: "喂食 +20",
     feedEmpty: "口粮不足",
+    feedFull: "已饱",
     shopTitle: "商店",
     kibbleTitle: "口粮 × 2",
-    kibbleDesc: "+20 饱食度 / 份 · 1 币",
-    buyBtn: "购买 (1 币)",
-    buyShort: "余额不足",
+    kibbleDesc: "+20 饱食度 / 份",
+    buyBtn: "买 2 份 (1 币)",
+    buyShort: "不足 1 币",
     checkinTitle: "每日签到",
-    checkinBtn: "签到 (+1 口粮)",
-    checkedInBtn: "已签到",
+    checkinBtn: "签到 +1",
+    checkedInBtn: "今日已签",
     streakUnit: (n: number) => `连续 ${n} 天`,
     usageTitle: "Token 用量",
     usageSub: (weeks: number) => `近 ${weeks} 周 · 1M = 1 币`,
@@ -91,15 +94,16 @@ const COPY = {
     pantryUnit: "portions",
     coinsLabel: "Coins",
     coinsHint: "1M Tokens = 1 coin",
-    feedBtn: "Feed (+20)",
+    feedBtn: "Feed +20",
     feedEmpty: "No food",
+    feedFull: "Full",
     shopTitle: "Shop",
     kibbleTitle: "Food × 2",
-    kibbleDesc: "+20 fullness each · 1 coin",
-    buyBtn: "Buy (1 coin)",
+    kibbleDesc: "+20 fullness each",
+    buyBtn: "Buy 2 (1 coin)",
     buyShort: "Need 1 coin",
     checkinTitle: "Check-in",
-    checkinBtn: "Check in (+1)",
+    checkinBtn: "Check in +1",
     checkedInBtn: "Checked in",
     streakUnit: (n: number) => `${n}d streak`,
     usageTitle: "Token Usage",
@@ -152,44 +156,110 @@ export function StatusCard({
   state,
   copy,
   onFeed,
+  onCheckIn,
+  onBuyFood,
 }: {
   state: PanelState;
   copy: Copy;
   onFeed(): void;
+  onCheckIn?(): void;
+  onBuyFood?(): void;
 }) {
-  const meterTone = state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
+  const fullnessTone =
+    state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : undefined;
+  const ringInk =
+    fullnessTone === "danger"
+      ? "text-tone-danger-fg"
+      : fullnessTone === "attention"
+        ? "text-tone-attention-fg"
+        : "text-accent";
+  const canFeed = state.food >= 1 && state.fullness < 100;
+  const canBuy = state.coins >= 1;
+
   return (
-    <RuledSection
-      title={copy.statusTitle}
-      actions={
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={state.food < 1 || state.fullness >= 100}
-          onClick={onFeed}
-        >
-          {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
-        </Button>
-      }
-    >
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between">
-            <Text variant="small" className="text-fg-muted">
-              {copy.fullnessLabel}
-            </Text>
-            <Text variant="mono" className="text-xs font-medium text-fg">
-              {state.fullness} / 100
-            </Text>
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <StatTile
+        icon={ICONS.gauge}
+        label={copy.fullnessLabel}
+        tone={fullnessTone}
+        value={
+          <span className="inline-flex items-baseline gap-1">
+            <span>{state.fullness}</span>
+            <span className="text-xs font-normal text-fg-muted">/ 100</span>
+          </span>
+        }
+        detail={
+          <div className="pt-1.5">
+            <Button
+              variant={canFeed ? "primary" : "secondary"}
+              size="xs"
+              disabled={!canFeed}
+              onClick={onFeed}
+            >
+              {state.fullness >= 100
+                ? copy.feedFull
+                : state.food < 1
+                  ? copy.feedEmpty
+                  : copy.feedBtn}
+            </Button>
           </div>
-          <ProgressBar value={state.fullness} max={100} tone={meterTone} label={copy.fullnessLabel} />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <StatTile label={copy.pantryLabel} value={`${state.food} ${copy.pantryUnit}`} />
-          <StatTile label={copy.coinsLabel} value={state.coins.toFixed(2)} detail={copy.coinsHint} />
-        </div>
-      </div>
-    </RuledSection>
+        }
+      >
+        <span className={`shrink-0 ${ringInk}`}>
+          <Ring
+            segments={[{ value: state.fullness }]}
+            max={100}
+            size={46}
+            width={5}
+            trackOpacity={0.18}
+            label={`${copy.fullnessLabel} ${state.fullness} / 100`}
+          />
+        </span>
+      </StatTile>
+
+      <StatTile
+        icon={ICONS.sparkles}
+        label={copy.pantryLabel}
+        value={
+          <span className="inline-flex items-center gap-2">
+            <span>
+              {state.food} {copy.pantryUnit}
+            </span>
+            {state.streak > 0 && <Pill tone="info">{copy.streakUnit(state.streak)}</Pill>}
+          </span>
+        }
+        detail={
+          <span className="inline-flex items-center gap-1.5">
+            <span>{copy.kibbleDesc}</span>
+            {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
+          </span>
+        }
+      >
+        {onCheckIn && (
+          <Button
+            variant={state.checkedInToday ? "secondary" : "primary"}
+            size="xs"
+            disabled={state.checkedInToday}
+            onClick={onCheckIn}
+          >
+            {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
+          </Button>
+        )}
+      </StatTile>
+
+      <StatTile
+        icon={ICONS.coin}
+        label={copy.coinsLabel}
+        value={state.coins.toFixed(2)}
+        detail={copy.coinsHint}
+      >
+        {onBuyFood && (
+          <Button variant="secondary" size="xs" disabled={!canBuy} onClick={onBuyFood}>
+            {canBuy ? copy.buyBtn : copy.buyShort}
+          </Button>
+        )}
+      </StatTile>
+    </div>
   );
 }
 
@@ -277,88 +347,82 @@ export function UsageGraph({
     weeks.push(days.slice(i, i + 7));
   }
   return (
-    <RuledSection
-      title={copy.usageTitle}
-      actions={
-        <>
-          <Text variant="caption">{copy.usageSub(weeksCount)}</Text>
-          <Pill>{copy.usageTotal(formatTokens(total))}</Pill>
-        </>
-      }
-    >
-      <Card padding="md" className="space-y-3">
-        <div className="overflow-x-auto pb-0.5">
-          <div
-            data-pet-usage-heatmap
-            style={{
-              display: "grid",
-              gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
-              gap: "3px",
-              width: "100%",
-              maxWidth: `${Math.max(1, weeks.length) * 17 - 3}px`,
-            }}
-          >
-            {weeks.map((week, wi) => (
-              <div
-                key={week[0]?.day ?? wi}
-                style={{
-                  display: "grid",
-                  gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-                  gap: "3px",
-                }}
-              >
-                {Array.from({ length: 7 }, (_, di) => {
-                  const entry = week[di];
-                  if (!entry) {
-                    return (
-                      <span
-                        key={di}
-                        style={{
-                          display: "block",
-                          width: "100%",
-                          aspectRatio: "1 / 1",
-                          borderRadius: "2px",
-                        }}
-                      />
-                    );
-                  }
-                  const level = heatLevel(entry.tokens, busiest);
+    <Card padding="md" className="space-y-3">
+      <CardHeader
+        title={copy.usageTitle}
+        description={copy.usageSub(weeksCount)}
+        actions={<Pill>{copy.usageTotal(formatTokens(total))}</Pill>}
+      />
+      <div className="overflow-x-auto pb-0.5">
+        <div
+          data-pet-usage-heatmap
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
+            gap: "3px",
+            width: "100%",
+          }}
+        >
+          {weeks.map((week, wi) => (
+            <div
+              key={week[0]?.day ?? wi}
+              style={{
+                display: "grid",
+                gridTemplateRows: "repeat(7, minmax(0, 1fr))",
+                gap: "3px",
+              }}
+            >
+              {Array.from({ length: 7 }, (_, di) => {
+                const entry = week[di];
+                if (!entry) {
                   return (
                     <span
-                      key={entry.day}
-                      title={`${entry.day}: ${formatTokens(entry.tokens)}`}
+                      key={di}
                       style={{
                         display: "block",
                         width: "100%",
                         aspectRatio: "1 / 1",
                         borderRadius: "2px",
-                        backgroundColor: HEAT_CELL_BG[level],
                       }}
                     />
                   );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center justify-end gap-1.5">
-          <Text variant="caption">{copy.usageLess}</Text>
-          {([0, 1, 2, 3, 4] as const).map((level) => (
-            <span
-              key={level}
-              style={{
-                display: "inline-block",
-                width: "10px",
-                height: "10px",
-                borderRadius: "2px",
-                backgroundColor: HEAT_CELL_BG[level],
-              }}
-            />
+                }
+                const level = heatLevel(entry.tokens, busiest);
+                return (
+                  <span
+                    key={entry.day}
+                    title={`${entry.day}: ${formatTokens(entry.tokens)}`}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      aspectRatio: "1 / 1",
+                      borderRadius: "2px",
+                      backgroundColor: HEAT_CELL_BG[level],
+                    }}
+                  />
+                );
+              })}
+            </div>
           ))}
-          <Text variant="caption">{copy.usageMore}</Text>
         </div>
-      </Card>
-    </RuledSection>
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <Text variant="caption">{copy.usageLess}</Text>
+        {([0, 1, 2, 3, 4] as const).map((level) => (
+          <span
+            key={level}
+            style={{
+              display: "inline-block",
+              width: "10px",
+              height: "10px",
+              borderRadius: "2px",
+              backgroundColor: HEAT_CELL_BG[level],
+            }}
+          />
+        ))}
+        <Text variant="caption">{copy.usageMore}</Text>
+      </div>
+    </Card>
   );
 }
 

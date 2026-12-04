@@ -18,9 +18,7 @@ import {
   PageFrame,
   PageHeader,
   Pill,
-  RuledSection,
   Segmented,
-  SettingsGroup,
   Tabs,
   menuPanelClass,
   toastError,
@@ -41,6 +39,7 @@ import {
   type PetStage,
 } from "./contract.js";
 import {
+  MODELS_API,
   PROJECTS_API,
   STATE_API,
   notifyPetStateUpdated,
@@ -59,11 +58,9 @@ import {
   type StoredPetDoc,
 } from "./multi-pet.js";
 import {
-  CheckInCard,
   HabitCard,
   PET_COPY,
   PetMenu,
-  ShopCard,
   StatusCard,
   UsageCard,
 } from "./panel.js";
@@ -1139,6 +1136,7 @@ function PetDashboard({
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [activeTab, setActiveTab] = useState<WorkbenchTabKey>("overview");
   const [createOpen, setCreateOpen] = useState(false);
+  const [brokenThumbUrl, setBrokenThumbUrl] = useState<string | null>(null);
 
   const scopedPetId =
     initialPetId ||
@@ -1242,10 +1240,29 @@ function PetDashboard({
     language,
   });
   const moodText = copy.moods[state.doing] ?? state.doing;
+  const headerThumbUrl =
+    typeof matchedPet.figure?.modelId === "string" && matchedPet.figure.modelId.trim() !== ""
+      ? `${MODELS_API}/preview?model=${encodeURIComponent(matchedPet.figure.modelId)}`
+      : null;
 
   return (
     <PageFrame contentClassName="space-y-6">
       <PageHeader
+        media={
+          headerThumbUrl && brokenThumbUrl !== headerThumbUrl ? (
+            <div
+              className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-inset p-1"
+              style={{ width: "40px", height: "40px" }}
+            >
+              <img
+                src={headerThumbUrl}
+                alt={state.name}
+                onError={() => setBrokenThumbUrl(headerThumbUrl)}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            </div>
+          ) : undefined
+        }
         title={
           <span className="flex items-center gap-2">
             <span>{state.name}</span>
@@ -1321,7 +1338,7 @@ function PetDashboard({
       />
 
       {activeTab === "overview" && (
-        <div data-pet-tab="overview" className="space-y-6">
+        <div data-pet-tab="overview" className="space-y-4">
           <StatusCard
             state={state}
             copy={copy}
@@ -1333,38 +1350,26 @@ function PetDashboard({
                 shared: { food: state.food - 1 },
               });
             }}
+            onCheckIn={() => {
+              if (state.checkedInToday) return;
+              const today = localDay(new Date());
+              void applyPatch(matchedPet.id, {
+                shared: {
+                  food: state.food + 1,
+                  checkin: { last: today, streak: state.streak + 1 },
+                },
+              });
+            }}
+            onBuyFood={() => {
+              if (state.coins < 1) return;
+              void applyPatch(matchedPet.id, {
+                shared: {
+                  coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
+                  food: state.food + FOOD_PER_COIN,
+                },
+              });
+            }}
           />
-          <RuledSection title={tabCopy.pantryTitle}>
-            <SettingsGroup>
-              <CheckInCard
-                state={state}
-                copy={copy}
-                onCheckIn={() => {
-                  if (state.checkedInToday) return;
-                  const today = localDay(new Date());
-                  void applyPatch(matchedPet.id, {
-                    shared: {
-                      food: state.food + 1,
-                      checkin: { last: today, streak: state.streak + 1 },
-                    },
-                  });
-                }}
-              />
-              <ShopCard
-                state={state}
-                copy={copy}
-                onBuyFood={() => {
-                  if (state.coins < 1) return;
-                  void applyPatch(matchedPet.id, {
-                    shared: {
-                      coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-                      food: state.food + FOOD_PER_COIN,
-                    },
-                  });
-                }}
-              />
-            </SettingsGroup>
-          </RuledSection>
           <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
         </div>
       )}
