@@ -79,11 +79,16 @@ describe("cubismModelRoutes", () => {
     }
   });
 
-  it("answers 404 through a symlink that leaves the pack", async () => {
+  it("answers 404 through a symlink that leaves the pack", async (ctx) => {
     const dir = await pack();
     const outside = await mkdtemp(path.join(tmpdir(), "pet-outside-"));
     await writeFile(path.join(outside, "secret"), "no");
-    await symlink(path.join(outside, "secret"), path.join(dir, "link"));
+    try {
+      await symlink(path.join(outside, "secret"), path.join(dir, "link"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === "EPERM") ctx.skip();
+      throw err;
+    }
     const app = cubismModelRoutes({ settings: () => ({ modelDir: dir }) });
     expect((await drive(app, "link")).status).toBe(404);
   });
@@ -138,7 +143,16 @@ describe("cubismVendorRoutes", () => {
     const coreRes = await fetchVendor("live2dcubismcore.js");
     expect(coreRes.status).toBe(200);
     expect(coreRes.headers.get("content-type")).toBe("text/javascript");
+    const etag = coreRes.headers.get("etag");
+    expect(etag).toBeTruthy();
     expect(await coreRes.text()).toBe("window.Live2DCubismCore = {};");
+
+    const notModified = await (app as { fetch(r: Request): Promise<Response> }).fetch(
+      new Request("http://localhost/vendor/live2dcubismcore.js", {
+        headers: { "if-none-match": etag! },
+      }),
+    );
+    expect(notModified.status).toBe(304);
 
     const shaderRes = await fetchVendor("shaders/FragShaderSrc.frag");
     expect(shaderRes.status).toBe(200);

@@ -79,11 +79,16 @@ describe("coopanionPackRoutes", () => {
     }
   });
 
-  it("answers 404 through a symlink that leaves the installation", async () => {
+  it("answers 404 through a symlink that leaves the installation", async (ctx) => {
     const dir = await pack();
     const outside = await mkdtemp(path.join(tmpdir(), "pet-outside-"));
     await writeFile(path.join(outside, "secret"), "no");
-    await symlink(path.join(outside, "secret"), path.join(dir, "link"));
+    try {
+      await symlink(path.join(outside, "secret"), path.join(dir, "link"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === "EPERM") ctx.skip();
+      throw err;
+    }
     const app = coopanionPackRoutes({ settings: () => ({ packDir: dir }) });
     expect((await drive(app, "link")).status).toBe(404);
   });

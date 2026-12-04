@@ -29,7 +29,6 @@ import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } fro
 
 const COPY = {
   zh: {
-    dialogSubtitle: "设置",
     statusTitle: "状态",
     fullnessLabel: "饱食度",
     pantryLabel: "口粮",
@@ -39,8 +38,6 @@ const COPY = {
     feedBtn: "喂食 +20",
     feedEmpty: "口粮不足",
     feedFull: "已饱",
-    shopTitle: "商店",
-    kibbleTitle: "口粮 × 2",
     kibbleDesc: "+20 饱食度 / 份",
     buyBtn: "买 2 份 (1 币)",
     buyShort: "不足 1 币",
@@ -86,7 +83,6 @@ const COPY = {
     menuWorkbench: "打开工作台…",
   },
   en: {
-    dialogSubtitle: "Settings",
     statusTitle: "Status",
     fullnessLabel: "Fullness",
     pantryLabel: "Food",
@@ -96,8 +92,6 @@ const COPY = {
     feedBtn: "Feed +20",
     feedEmpty: "No food",
     feedFull: "Full",
-    shopTitle: "Shop",
-    kibbleTitle: "Food × 2",
     kibbleDesc: "+20 fullness each",
     buyBtn: "Buy 2 (1 coin)",
     buyShort: "Need 1 coin",

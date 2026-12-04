@@ -23,12 +23,13 @@ import {
   toastError,
   toastSuccess,
 } from "@prismshadow/penguin-ui";
-import { describeActiveCharacter, resolvePetAgent } from "./agent-chat.js";
+import { describeActiveCharacter } from "./agent-chat.js";
 import {
   MODELS_API,
   STATE_API,
   listProjectAgents,
   notifyPetStateUpdated,
+  resolveDefaultProjectId,
   type AgentOption,
 } from "./model-client.js";
 import { ModelPicker } from "./model-picker.js";
@@ -45,6 +46,7 @@ const COPY = {
     saveName: "保存",
     agentLabel: "对话 Agent",
     agentLoading: "读取中…",
+    agentUnbound: "未绑定",
     visibleLabel: "桌面显示",
     sharedHabitsTitle: "共享默认习惯",
     sharedBadge: "多宠共享",
@@ -57,8 +59,8 @@ const COPY = {
       multi ? `删除宠物（${name}）` : "重置当前宠物",
     optStateHint: (multi: boolean) =>
       multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
-    optSharedLabel: "重置全部宠物与共享数据",
-    optSharedHint: "共享库存、代币、签到与全部宠物",
+    optSharedLabel: "重置共享数据",
+    optSharedHint: "口粮、代币、签到与共享默认习惯（保留宠物）",
     optDriverLabel: "清空驱动目录配置",
     optDriverHint: "Coopanion / Cubism 目录",
     optModelsLabel: "删除已下载的模型",
@@ -81,6 +83,7 @@ const COPY = {
     saveName: "Save",
     agentLabel: "Chat Agent",
     agentLoading: "Loading…",
+    agentUnbound: "Unbound",
     visibleLabel: "Show on desktop",
     sharedHabitsTitle: "Shared Default Habits",
     sharedBadge: "Shared",
@@ -93,8 +96,8 @@ const COPY = {
       multi ? `Delete pet (${name})` : "Reset current pet",
     optStateHint: (multi: boolean) =>
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
-    optSharedLabel: "Reset all pets & shared data",
-    optSharedHint: "Shared pantry, coins, check-ins, and all pets",
+    optSharedLabel: "Reset shared data",
+    optSharedHint: "Shared food, coins, check-ins, and default habits (keeps pets)",
     optDriverLabel: "Clear driver paths",
     optDriverHint: "Coopanion / Cubism folders",
     optModelsLabel: "Delete downloaded models",
@@ -142,15 +145,13 @@ export function PetIdentityCard({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
+    setActiveAgentId(state.agentId ?? "");
     void (async () => {
       try {
-        const resolved = await resolvePetAgent({
-          pet: { projectId: state.projectId, agentId: state.agentId },
-        });
+        const pid = await resolveDefaultProjectId(state.projectId);
         if (cancelled) return;
-        setProjectId(resolved.projectId);
-        setActiveAgentId(resolved.agentId);
-        const list = await listProjectAgents(resolved.projectId);
+        setProjectId(pid);
+        const list = await listProjectAgents(pid);
         if (!cancelled) setAgents(list);
       } finally {
         if (!cancelled) setLoading(false);
@@ -166,7 +167,9 @@ export function PetIdentityCard({
     ? currentAgent && currentAgent.name !== activeAgentId
       ? `${currentAgent.name} (${activeAgentId})`
       : activeAgentId
-    : copy.agentLoading;
+    : loading
+      ? copy.agentLoading
+      : copy.agentUnbound;
   const trimmedName = nameDraft.trim();
   const nameDirty = trimmedName.length > 0 && trimmedName !== state.name;
 
@@ -223,11 +226,14 @@ export function PetIdentityCard({
                 {agents.length === 0 ? (
                   <option value={activeAgentId}>{badgeText}</option>
                 ) : (
-                  agents.map((a) => (
-                    <option key={a.agentId} value={a.agentId}>
-                      {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
-                    </option>
-                  ))
+                  <>
+                    {!activeAgentId && <option value="">{copy.agentUnbound}</option>}
+                    {agents.map((a) => (
+                      <option key={a.agentId} value={a.agentId}>
+                        {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                      </option>
+                    ))}
+                  </>
                 )}
               </Select>
             </div>

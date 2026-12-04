@@ -10,7 +10,7 @@
  * What this package owns:
  *
  *   - `src/web/` (`PetCubismWebModule`) — the browser half: an adapter over the official
- *     Cubism Web SDK (`vendor/cubism/`, fetched by `scripts/fetch-cubism.mjs`, never
+ *     Cubism Web SDK (`vendor/cubism/`, fetched by `scripts/fetch-cubism.ts`, never
  *     committed — Core is Live2D's proprietary build, the Framework its Open Software
  *     License). It loads the model pack the configuration names, maps the pet's vocabulary
  *     onto the model's parameters through `src/web/parameter-map.json`, and answers the
@@ -198,9 +198,10 @@ export function cubismVendorRoutes(deps: { vendorDir: () => string }): Hono {
 
 async function serveContainedFile(
   c: {
+    req: { header(name: string): string | undefined };
     json(data: unknown, status: 404): Response;
     header(name: string, value: string): void;
-    body(data: ArrayBuffer): Response;
+    body(data: ArrayBuffer | null, status?: 304): Response;
   },
   dir: string,
   raw: string,
@@ -213,9 +214,15 @@ async function serveContainedFile(
   }
   const file = await containedFile(dir, rel);
   if (file === null) return c.json({ error: "not_found" }, 404);
+  const info = await stat(file);
+  const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+  c.header("etag", etag);
+  c.header("cache-control", "no-cache");
+  if (c.req.header("if-none-match") === etag) {
+    return c.body(null, 304);
+  }
   const bytes = await readFileBytes(file);
   c.header("content-type", contentTypeOf(file));
-  c.header("cache-control", "no-cache");
   return c.body(bytes);
 }
 
