@@ -110,6 +110,7 @@ let loadedPet = null;
 let catalogModels = [];
 let downloadingIds = new Set();
 let selectedChoice = "blank";
+let nameEditedByUser = false;
 
 const engineStatus = {
   coopanion: { installed: false, dir: "" },
@@ -120,6 +121,7 @@ const customState = {
   engine: "coopanion",
   dir: "",
   pack: "",
+  modelName: "",
   characters: [],
   valid: false,
   message: "",
@@ -325,6 +327,8 @@ function renderCustomPanel() {
       btn.addEventListener("click", () => {
         customState.pack = ch.id;
         customPackInput.value = ch.id;
+        nameEditedByUser = false;
+        syncDefaultNameForChoice();
         renderCustomPanel();
         renderPreviewBox();
       });
@@ -487,8 +491,47 @@ function stepSelectedChoice(delta) {
   setSelectedChoice(choices[nextIdx]);
 }
 
+function choiceNameKey(choice = selectedChoice) {
+  if (choice === "blank") return "none";
+  if (choice === "custom") {
+    const eng = ENGINES[customState.engine];
+    const pack = customState.engine === "coopanion" ? customPackInput.value.trim() || customState.pack : "";
+    return pack ? `${eng.driver}:${pack}` : eng.driver;
+  }
+  return choice;
+}
+
+function defaultNameForChoice(choice = selectedChoice) {
+  if (choice === "blank") return "Pet";
+  if (choice === "custom") {
+    if (customState.engine === "coopanion") {
+      const pack = customPackInput.value.trim() || customState.pack;
+      const ch = customState.characters.find((c) => c.id === pack);
+      if (ch?.name) return ch.name;
+      if (pack) return pack;
+      return "Coopanion";
+    }
+    return customState.modelName || "Live2D";
+  }
+  const model = findBuiltinModel(choice);
+  return model?.name || "Pet";
+}
+
+function syncDefaultNameForChoice() {
+  const key = choiceNameKey();
+  const saved = loadedPet?.figureNames?.[key];
+  const suggested =
+    typeof saved === "string" && saved.trim() ? saved.trim() : defaultNameForChoice();
+  nameInput.placeholder = suggested;
+  if (!nameEditedByUser) {
+    nameInput.value = suggested;
+  }
+}
+
 function setSelectedChoice(choice) {
+  const changed = selectedChoice !== choice;
   selectedChoice = choice;
+  if (changed) nameEditedByUser = false;
   for (const opt of modelMenu.querySelectorAll("[data-model-option]")) {
     opt.setAttribute(
       "aria-selected",
@@ -505,6 +548,7 @@ function setSelectedChoice(choice) {
   if (!builtinDetailPanel.hidden) renderBuiltinDetails();
   if (!customPanel.hidden) renderCustomPanel();
   renderPreviewBox();
+  syncDefaultNameForChoice();
 }
 
 function parseWorkbenchScope() {
@@ -657,6 +701,7 @@ async function inspectCustomFolder(saveOnValid) {
       customDirInput.value = data.dir;
     }
     if (engineId === "coopanion") {
+      customState.modelName = "";
       customState.characters = Array.isArray(data.characters) ? data.characters : [];
       const currentPack = customPackInput.value.trim();
       if (
@@ -673,6 +718,7 @@ async function inspectCustomFolder(saveOnValid) {
     } else {
       customState.characters = [];
       customState.pack = "";
+      customState.modelName = typeof data.modelName === "string" ? data.modelName.trim() : "";
     }
 
     if (customState.valid && saveOnValid) {
@@ -681,6 +727,7 @@ async function inspectCustomFolder(saveOnValid) {
     }
     renderCustomPanel();
     renderPreviewBox();
+    syncDefaultNameForChoice();
     return customState.valid;
   } catch (err) {
     customState.valid = false;
@@ -788,7 +835,10 @@ async function refreshAll(pickInitialChoice = false) {
 }
 
 function showDone(pet) {
-  const name = typeof pet?.name === "string" && pet.name.trim() ? pet.name.trim() : "Pingu";
+  const name =
+    typeof pet?.name === "string" && pet.name.trim()
+      ? pet.name.trim()
+      : defaultNameForChoice();
   const fullness = typeof pet?.fullness === "number" ? pet.fullness : 80;
   const food = typeof pet?.food === "number" ? pet.food : 3;
   doneHeading.textContent = `${name} is ready!`;
@@ -805,7 +855,6 @@ async function loadInitialState() {
       const data = await res.json();
       const pet = data?.state?.pet ?? {};
       loadedPet = pet;
-      nameInput.value = typeof pet.name === "string" && pet.name.trim() ? pet.name.trim() : "Pingu";
       if (typeof pet.area === "string" && VALID_AREAS.has(pet.area)) {
         areaSelect.value = pet.area;
       }
@@ -818,10 +867,18 @@ async function loadInitialState() {
       }
     }
   } catch {
-    nameInput.value = "Pingu";
+    loadedPet = null;
   }
 
   await refreshAll(true);
+  const existingName =
+    typeof loadedPet?.name === "string" && loadedPet.name.trim() ? loadedPet.name.trim() : "";
+  if (existingName && existingName !== "Pingu") {
+    nameInput.value = existingName;
+  } else {
+    nameEditedByUser = false;
+    syncDefaultNameForChoice();
+  }
   if (loadedPet?.onboarded === true) {
     showDone(loadedPet);
   }
@@ -1158,11 +1215,12 @@ form.addEventListener("submit", async (event) => {
         customState.engine === "coopanion"
           ? customState.characters.find((c) => c.id === pack) ?? null
           : null;
+      const characterName = activeChar?.name || customState.modelName || pack || undefined;
       figure = {
         driver: eng.driver,
         rev: Date.now(),
         ...(pack ? { pack } : {}),
-        ...(activeChar?.name ? { characterName: activeChar.name } : {}),
+        ...(characterName ? { characterName } : {}),
         ...(activeChar?.description ? { characterAbout: activeChar.description } : {}),
       };
     } else {
@@ -1198,8 +1256,16 @@ form.addEventListener("submit", async (event) => {
       prevFig.modelId !== figure.modelId ||
       prevFig.pack !== figure.pack ||
       loadedPet?.name !== name;
+    const figureKey = choiceNameKey();
+    const nextFigureNames = {
+      ...(loadedPet?.figureNames && typeof loadedPet.figureNames === "object"
+        ? loadedPet.figureNames
+        : {}),
+      [figureKey]: name,
+    };
     const petPatch = {
       name,
+      figureNames: nextFigureNames,
       area,
       talk,
       onboarded: true,
@@ -1241,5 +1307,8 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-nameInput.value = "Pingu";
+nameInput.addEventListener("input", () => {
+  nameEditedByUser = nameInput.value.trim().length > 0;
+});
+
 void loadInitialState();

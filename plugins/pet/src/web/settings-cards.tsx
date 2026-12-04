@@ -266,7 +266,12 @@ export function AppearanceCard({
       (state.figure?.modelId === activeBuiltin.id ||
         (activeBuiltin.pack !== undefined && state.figure?.pack === activeBuiltin.pack)));
 
-  const inspectCustom = async (): Promise<{ valid: boolean; dir: string; chars: DiscoveredChar[] }> => {
+  const inspectCustom = async (): Promise<{
+    valid: boolean;
+    dir: string;
+    chars: DiscoveredChar[];
+    modelName?: string;
+  }> => {
     const dir = customDir.trim();
     if (!dir) {
       setCustomValid(false);
@@ -283,6 +288,7 @@ export function AppearanceCard({
       valid?: boolean;
       dir?: string;
       message?: string;
+      modelName?: string;
       characters?: DiscoveredChar[];
     };
     const resolvedDir = data.dir || dir;
@@ -294,7 +300,14 @@ export function AppearanceCard({
     if (customEngine === "coopanion" && chars.length > 0 && !chars.some((c) => c.id === customPack)) {
       setCustomPack(chars[0]!.id);
     }
-    return { valid: Boolean(data.valid), dir: resolvedDir, chars };
+    return {
+      valid: Boolean(data.valid),
+      dir: resolvedDir,
+      chars,
+      ...(typeof data.modelName === "string" && data.modelName.trim()
+        ? { modelName: data.modelName.trim() }
+        : {}),
+    };
   };
 
   const applySelection = async () => {
@@ -313,11 +326,12 @@ export function AppearanceCard({
         await ensureDriverAndDir(customEngine, res.dir, runningModules);
         const pack = customEngine === "coopanion" ? customPack.trim() : "";
         const ch = res.chars.find((c) => c.id === pack);
+        const characterName = ch?.name || res.modelName || pack || undefined;
         onFigureChange({
           driver: ENGINE_META[customEngine].driver,
           rev: Date.now(),
           ...(pack ? { pack } : {}),
-          ...(ch?.name ? { characterName: ch.name } : {}),
+          ...(characterName ? { characterName } : {}),
           ...(ch?.description ? { characterAbout: ch.description } : {}),
         });
         return;

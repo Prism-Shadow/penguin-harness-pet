@@ -15,6 +15,8 @@ export interface PetState {
   pet?: {
     /** The pet's name; the stage, page and CLI commands print it. */
     name?: string;
+    /** Per-figure nicknames keyed by modelId or `driver[:pack]`, so each figure keeps its own name. */
+    figureNames?: Record<string, string>;
     /** How fed the pet is, 0–100; feeding raises it, the stage's idle ticks lower it. */
     fullness?: number;
     /** Portions of food in the pantry; a feed eats one. Absent = none. */

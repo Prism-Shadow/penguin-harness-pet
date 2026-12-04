@@ -17,7 +17,14 @@ import {
   menuPanelClass,
   toastError,
 } from "@prismshadow/penguin-ui";
-import { askPetAgent, formatPetChatError, type PetChatDoc } from "./agent-chat.js";
+import {
+  askPetAgent,
+  describeActiveCharacter,
+  figureNameKey,
+  formatPetChatError,
+  resolveFigureName,
+  type PetChatDoc,
+} from "./agent-chat.js";
 import { AgentCard, AppearanceCard } from "./settings-cards.js";
 import {
   listPetFigureDrivers,
@@ -127,13 +134,19 @@ function panelStateFromDoc(
   const mood = doc.mood ?? {};
   const today = localDay(new Date());
   const { checkedInToday, streak } = streakForDoc(pet.checkin, today);
+  const figName = pet.figureNames?.[figureNameKey(pet.figure)];
+  const fallbackName = pet.figure
+    ? describeActiveCharacter(doc).name
+    : ui.language === "zh"
+      ? "宠物"
+      : "Pet";
   return {
     name:
-      typeof pet.name === "string" && pet.name.trim() !== ""
-        ? pet.name
-        : ui.language === "zh"
-          ? "宠物"
-          : "Pet",
+      typeof figName === "string" && figName.trim() !== ""
+        ? figName.trim()
+        : typeof pet.name === "string" && pet.name.trim() !== ""
+          ? pet.name.trim()
+          : fallbackName,
     fullness:
       typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
     food: typeof pet.food === "number" ? Math.max(0, Math.round(pet.food)) : STARTER_FOOD,
@@ -728,8 +741,12 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     onToggleRest: handleToggleRest,
     onAreaChange: (area) => void applyUpdate({ pet: { area } }),
     onTalkChange: (talk) => void applyUpdate({ pet: { talk } }),
-    onFigureChange: (figure) =>
-      void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } }),
+    onFigureChange: (figure) => {
+      const nextName = resolveFigureName(docRef.current, figure);
+      void applyUpdate({
+        pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
+      });
+    },
     onAgentChange: (projectId, agentId) =>
       void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } }),
     onOpenSettings: () => {
@@ -1036,9 +1053,12 @@ export function PetPage() {
         <AppearanceCard
           state={state}
           open={true}
-          onFigureChange={(figure) =>
-            void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
-          }
+          onFigureChange={(figure) => {
+            const nextName = resolveFigureName(doc, figure);
+            void applyUpdate({
+              pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
+            });
+          }}
         />
         <AgentCard
           state={state}

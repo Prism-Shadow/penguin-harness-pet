@@ -4,8 +4,10 @@ import {
   buildPetPrompt,
   describeActiveCharacter,
   figureIdentityKey,
+  figureNameKey,
   formatPetChatError,
   PetAgentError,
+  resolveFigureName,
   resolvePetAgent,
   type PetChatDoc,
 } from "../src/web/agent-chat.js";
@@ -250,5 +252,38 @@ describe("pet agent-chat persona & identity", () => {
     expect((caught as PetAgentError).status).toBe(400);
     expect(formatPetChatError(caught, "zh")).toContain("默认模型");
     expect(formatPetChatError(caught, "en")).toContain("default model");
+  });
+
+  it("gives each figure its own default name and respects per-figure nicknames", () => {
+    const whale = {
+      driver: "@penguinharness/pet-live2d-coopanion",
+      modelId: "coopanion-whale",
+      pack: "whale",
+    };
+    const gemini = {
+      driver: "@penguinharness/pet-live2d-coopanion",
+      modelId: "coopanion-little-gemini",
+      pack: "little-gemini",
+    };
+    const haru = {
+      driver: "@penguinharness/pet-live2d-cubism",
+      modelId: "cubism-haru",
+    };
+
+    expect(figureNameKey(whale)).toBe("coopanion-whale");
+    expect(figureNameKey(gemini)).toBe("coopanion-little-gemini");
+    expect(resolveFigureName({}, whale)).toBe("DeepSeek Chan");
+    expect(resolveFigureName({}, gemini)).toBe("Little Gemini");
+    expect(resolveFigureName({}, haru)).toBe("Haru");
+
+    const docWithCustom: PetChatDoc = {
+      pet: {
+        name: "DeepSeek Chan",
+        figureNames: { "coopanion-little-gemini": "小哈基米" },
+        figure: whale,
+      },
+    };
+    expect(resolveFigureName(docWithCustom, gemini)).toBe("小哈基米");
+    expect(resolveFigureName(docWithCustom, haru)).toBe("Haru");
   });
 });

@@ -23,6 +23,7 @@ export interface PetChatFigure {
 export interface PetChatDoc {
   pet?: {
     name?: string;
+    figureNames?: Record<string, string>;
     fullness?: number;
     food?: number;
     projectId?: string;
@@ -101,6 +102,26 @@ export function describeActiveCharacter(doc: PetChatDoc): ActiveCharacterInfo {
   }
   const petName = typeof doc.pet?.name === "string" && doc.pet.name.trim() ? doc.pet.name.trim() : "Pet";
   return { name: petName, about: "a desktop companion" };
+}
+
+/** Stable storage key for a figure's own name (`modelId`, else `driver[:pack]`, else `"none"`). */
+export function figureNameKey(figure?: PetChatFigure): string {
+  if (!figure) return "none";
+  const modelId = typeof figure.modelId === "string" ? figure.modelId.trim() : "";
+  if (modelId) return modelId;
+  const driver = typeof figure.driver === "string" ? figure.driver.trim() : "";
+  const pack = typeof figure.pack === "string" ? figure.pack.trim() : "";
+  if (!driver || driver === "none") return "none";
+  return pack ? `${driver}:${pack}` : driver;
+}
+
+/** Resolves the display name for `figure`: its saved per-figure nickname, else its own character name. */
+export function resolveFigureName(doc: PetChatDoc, figure?: PetChatFigure): string {
+  const fig = figure ?? doc.pet?.figure;
+  const key = figureNameKey(fig);
+  const saved = doc.pet?.figureNames?.[key];
+  if (typeof saved === "string" && saved.trim()) return saved.trim();
+  return describeActiveCharacter({ pet: { figure: fig } }).name;
 }
 
 /**
