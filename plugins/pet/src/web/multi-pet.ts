@@ -163,7 +163,7 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
 
   let pets: PetRecord[];
   if (entries.length > 0) {
-    pets = entries.map(([key, raw]) => {
+    const mapped = entries.map(([key, raw]) => {
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
       return {
         ...raw,
@@ -171,6 +171,16 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
         visible: raw.visible !== false,
       };
     });
+    // Drop an empty synthetic `default` ghost entry once at least one real pet is configured.
+    const real = mapped.filter(
+      (p) =>
+        p.id !== "default" ||
+        p.onboarded === true ||
+        Boolean(p.figure) ||
+        Boolean(p.agentId) ||
+        Boolean(p.name),
+    );
+    pets = real.length > 0 ? real : mapped;
   } else {
     const legacyId = petIdOf(legacy.projectId, legacy.agentId);
     pets = [

@@ -1053,7 +1053,10 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   // Hunger decay across all raised pets
   useEffect(() => {
     const id = setInterval(() => {
-      const pool = normalizeMultiPet(docRef.current);
+      const curDoc = docRef.current;
+      const pool = normalizeMultiPet(curDoc);
+      const hasPetsMap =
+        curDoc.pets !== undefined && curDoc.pets !== null && Object.keys(curDoc.pets).length > 0;
       const petsPatch: Record<string, Record<string, unknown>> = {};
       let any = false;
       for (const p of pool.pets) {
@@ -1066,7 +1069,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       if (!any) return;
       const activeEntry = petsPatch[pool.activePetId];
       void patchPetDoc({
-        pets: petsPatch,
+        ...(hasPetsMap ? { pets: petsPatch } : {}),
         ...(activeEntry ? { pet: activeEntry } : {}),
       }).then((next) => {
         if (next !== null) setDoc(next);
