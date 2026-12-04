@@ -167,7 +167,7 @@ export function FolderPickerModal({
   );
 
   return (
-    <Modal open={open} onClose={onClose} title={copy.title} widthClass="sm:max-w-lg">
+    <Modal open={open} onClose={onClose} title={copy.title} widthClass="sm:max-w-2xl">
       <div className="space-y-3" data-pet-folder-picker>
         {places.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -229,7 +229,7 @@ export function FolderPickerModal({
 
         <div
           className="divide-y divide-line-muted overflow-y-auto rounded-md border border-line"
-          style={{ maxHeight: "240px", backgroundColor: "var(--ui-inset)" }}
+          style={{ maxHeight: "300px", backgroundColor: "var(--ui-inset)" }}
         >
           {loading ? (
             <div className="p-3 text-center text-xs text-fg-muted">{copy.loading}</div>
