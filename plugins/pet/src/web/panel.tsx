@@ -27,128 +27,116 @@ import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } fro
 
 const COPY = {
   zh: {
-    dialogSubtitle: "宠物设置与口粮商店",
+    dialogSubtitle: "设置",
     statusTitle: "状态",
     fullnessLabel: "饱食度",
-    pantryLabel: "口粮库存",
+    pantryLabel: "口粮",
     pantryUnit: "份",
-    coinsLabel: "代币余额",
-    coinsHint: "每消耗 1M Token 自动获得 1 币",
+    coinsLabel: "代币",
+    coinsHint: "1M Token = 1 币",
     feedBtn: "喂食 (+20)",
     feedEmpty: "口粮不足",
-    shopTitle: "口粮商店",
-    shopSub: "用 Token 换来的币给它买吃的",
-    kibbleTitle: "口粮 × 2 份",
-    kibbleDesc: "每份恢复 20 点饱食度 · 售价 1.0 币",
+    shopTitle: "商店",
+    kibbleTitle: "口粮 × 2",
+    kibbleDesc: "+20 饱食度 / 份 · 1 币",
     buyBtn: "购买 (1 币)",
-    buyShort: "币不足",
+    buyShort: "余额不足",
     checkinTitle: "每日签到",
-    checkinSub: "每天来看看它，领一份口粮",
-    checkinBtn: "签到 (+1 份口粮)",
-    checkedInBtn: "今日已签到",
+    checkinBtn: "签到 (+1 口粮)",
+    checkedInBtn: "已签到",
     streakUnit: (n: number) => `连续 ${n} 天`,
-    usageTitle: "Token 足迹",
-    usageSub: (weeks: number) => `过去 ${weeks} 周每日 Token 用量（1M = 1 币）`,
+    usageTitle: "Token 用量",
+    usageSub: (weeks: number) => `近 ${weeks} 周 · 1M = 1 币`,
     usageTotal: (tokens: string) => `共 ${tokens}`,
     usageLess: "少",
     usageMore: "多",
-    habitTitle: "日常习惯",
-    habitSub: "控制它在屏幕上的活动范围与说话频率（可跟随共享默认或单独设置）",
-    visibleLabel: "在桌面显示",
-    visibleDesc: "关闭后仅隐藏该宠物浮层，保留存档与配置",
-    followShared: (val: string) => `跟随共享默认（${val}）`,
-    applyShared: "同步为共享默认",
-    sharedBadge: "多宠共享",
-    areaLabel: "散步范围",
-    areaDesc: "限制它在页面上的走动区域",
-    talkLabel: "自言自语",
-    talkDesc: "闲置时主动冒气泡的频率",
+    habitTitle: "习惯",
+    visibleLabel: "桌面显示",
+    followShared: (val: string) => `跟随共享（${val}）`,
+    applyShared: "设为共享默认",
+    sharedBadge: "共享",
+    areaLabel: "活动范围",
+    talkLabel: "主动说话",
     areas: {
-      page: "全屏自由漫步",
-      lower: "下半屏活动",
-      dock: "仅底部边缘",
-      spot: "原地待命（不走动）",
+      page: "全屏",
+      lower: "下半屏",
+      dock: "底部边缘",
+      spot: "原地",
     } satisfies Record<RoamArea, string>,
     talks: {
-      off: "安静（不主动说话）",
-      rare: "偶尔（约 2 分钟）",
-      normal: "正常（约 45 秒）",
-      chatty: "话痨（约 20 秒）",
+      off: "关闭",
+      rare: "偶尔",
+      normal: "正常",
+      chatty: "频繁",
     } satisfies Record<TalkFreq, string>,
     moods: {
-      idle: "发呆中",
-      walk: "散步中",
-      sit: "坐着休息",
-      sleep: "呼呼大睡",
-      eat: "大口干饭",
+      idle: "空闲",
+      walk: "漫步",
+      sit: "小憩",
+      sleep: "睡眠",
+      eat: "进食",
     } as Record<string, string>,
-    menuFeed: (food: number) => `喂食（余 ${food} 份）`,
-    menuChat: "和它聊聊…",
-    menuRest: "去休息",
-    menuWake: "叫醒它",
-    menuSettings: "设置与商店…",
+    menuFeed: (food: number) => `喂食（${food}）`,
+    menuChat: "对话…",
+    menuRest: "休息",
+    menuWake: "唤醒",
+    menuSettings: "设置…",
   },
   en: {
-    dialogSubtitle: "Companion settings & food shop",
+    dialogSubtitle: "Settings",
     statusTitle: "Status",
     fullnessLabel: "Fullness",
-    pantryLabel: "Pantry",
+    pantryLabel: "Food",
     pantryUnit: "portions",
     coinsLabel: "Coins",
-    coinsHint: "1 coin per 1M Tokens used",
+    coinsHint: "1M Tokens = 1 coin",
     feedBtn: "Feed (+20)",
     feedEmpty: "No food",
-    shopTitle: "Food Shop",
-    shopSub: "Spend Token-mined coins on kibble",
-    kibbleTitle: "Treats × 2 portions",
-    kibbleDesc: "+20 fullness each · costs 1.0 coin",
+    shopTitle: "Shop",
+    kibbleTitle: "Food × 2",
+    kibbleDesc: "+20 fullness each · 1 coin",
     buyBtn: "Buy (1 coin)",
     buyShort: "Need 1 coin",
-    checkinTitle: "Daily Check-in",
-    checkinSub: "Say hi once a day for a free portion of treats",
-    checkinBtn: "Check in (+1 food)",
-    checkedInBtn: "Checked in today",
-    streakUnit: (n: number) => `${n}-day streak`,
-    usageTitle: "Token Footprint",
-    usageSub: (weeks: number) => `Daily Tokens over the last ${weeks} weeks (1M = 1 coin)`,
+    checkinTitle: "Check-in",
+    checkinBtn: "Check in (+1)",
+    checkedInBtn: "Checked in",
+    streakUnit: (n: number) => `${n}d streak`,
+    usageTitle: "Token Usage",
+    usageSub: (weeks: number) => `Last ${weeks}w · 1M = 1 coin`,
     usageTotal: (tokens: string) => `${tokens} total`,
     usageLess: "Less",
     usageMore: "More",
     habitTitle: "Habits",
-    habitSub: "Where she walks and how often she speaks (inherits shared defaults or overrides)",
     visibleLabel: "Show on desktop",
-    visibleDesc: "Hide this pet from the floating stage while keeping her saved state",
-    followShared: (val: string) => `Follow shared (${val})`,
-    applyShared: "Save as shared default",
+    followShared: (val: string) => `Shared (${val})`,
+    applyShared: "Set as shared default",
     sharedBadge: "Shared",
     areaLabel: "Roam area",
-    areaDesc: "How much of the page she walks across",
     talkLabel: "Chatter",
-    talkDesc: "How often she speaks on her own while idle",
     areas: {
       page: "Whole page",
       lower: "Lower half",
-      dock: "Bottom edge only",
+      dock: "Bottom edge",
       spot: "Stay in place",
     } satisfies Record<RoamArea, string>,
     talks: {
-      off: "Quiet (never)",
-      rare: "Rare (~2 min)",
-      normal: "Normal (~45 s)",
-      chatty: "Chatty (~20 s)",
+      off: "Off",
+      rare: "Rare",
+      normal: "Normal",
+      chatty: "Frequent",
     } satisfies Record<TalkFreq, string>,
     moods: {
-      idle: "Idling",
+      idle: "Idle",
       walk: "Walking",
       sit: "Sitting",
       sleep: "Sleeping",
       eat: "Eating",
     } as Record<string, string>,
-    menuFeed: (food: number) => `Feed (${food} left)`,
+    menuFeed: (food: number) => `Feed (${food})`,
     menuChat: "Chat…",
     menuRest: "Rest",
-    menuWake: "Wake up",
-    menuSettings: "Settings & Shop…",
+    menuWake: "Wake",
+    menuSettings: "Settings…",
   },
 } as const;
 
@@ -169,16 +157,13 @@ export function CheckInCard({
   onCheckIn(): void;
 }) {
   return (
-    <Card padding="md" className="space-y-2">
-      <CardHeader
-        title={copy.checkinTitle}
-        description={copy.checkinSub}
-        actions={
-          state.streak > 0 ? <Badge tone="info">{copy.streakUnit(state.streak)}</Badge> : undefined
-        }
-      />
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <span className="text-xs text-fg-muted">{copy.kibbleDesc.split("·")[0]?.trim()}</span>
+    <Card padding="md">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-fg-muted">{copy.checkinTitle}</span>
+          {state.streak > 0 && <Badge tone="info">{copy.streakUnit(state.streak)}</Badge>}
+          {state.petCount > 1 && <Badge tone="neutral">{copy.sharedBadge}</Badge>}
+        </div>
         <Button
           variant={state.checkedInToday ? "secondary" : "primary"}
           size="sm"
@@ -384,7 +369,6 @@ export function ShopCard({
     <Card padding="md" className="space-y-3">
       <CardHeader
         title={copy.shopTitle}
-        description={copy.shopSub}
         actions={state.petCount > 1 ? <Badge tone="neutral">{copy.sharedBadge}</Badge> : undefined}
       />
       <div
@@ -425,7 +409,6 @@ export function HabitCard({
     <Card padding="md" className="space-y-1">
       <CardHeader
         title={copy.habitTitle}
-        description={copy.habitSub}
         actions={
           hasOverride ? (
             <Button
@@ -441,11 +424,10 @@ export function HabitCard({
       <div className="divide-y divide-line-muted">
         <ToggleRow
           label={copy.visibleLabel}
-          hint={copy.visibleDesc}
           checked={state.visible}
           onChange={onVisibleChange}
         />
-        <PrefRow label={copy.areaLabel} hint={copy.areaDesc}>
+        <PrefRow label={copy.areaLabel}>
           <div className="w-48">
             <Select
               value={state.inheritsArea ? "shared" : state.area}
@@ -462,7 +444,7 @@ export function HabitCard({
             </Select>
           </div>
         </PrefRow>
-        <PrefRow label={copy.talkLabel} hint={copy.talkDesc}>
+        <PrefRow label={copy.talkLabel}>
           <div className="w-48">
             <Select
               value={state.inheritsTalk ? "shared" : state.talk}

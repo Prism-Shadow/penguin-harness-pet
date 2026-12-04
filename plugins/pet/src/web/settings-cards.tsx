@@ -72,114 +72,95 @@ const ENGINE_META = {
 
 const COPY = {
   zh: {
-    appearanceTitle: "Live2D 形象",
-    appearanceSub: "切换内置角色或加载本地 Live2D 模型目录",
-    prev: "上一个形象",
-    next: "下一个形象",
-    customOption: "使用本地模型目录",
-    noneOption: "暂不显示形象",
+    appearanceTitle: "形象",
+    prev: "上一个",
+    next: "下一个",
+    customOption: "本地模型目录",
+    noneOption: "隐藏形象",
     ready: "已就绪",
     notInstalled: "未下载",
     downloading: "下载中…",
-    downloadAndUse: "下载并切换",
-    apply: "应用形象",
-    applied: "当前形象",
-    engine: "渲染引擎",
-    folder: "本地目录",
-    folderPlaceholder: "输入模型目录绝对路径",
+    downloadAndUse: "下载并应用",
+    apply: "应用",
+    applied: "当前",
+    engine: "引擎",
+    folder: "目录",
+    folderPlaceholder: "模型目录绝对路径",
     load: "校验",
     character: "角色",
-    noPreview: "下载后可预览",
-    agentTitle: "对话 Agent",
-    agentSub: "当前负责宠物对话与回应的 Agent",
-    agentLabel: "当前 Agent",
+    noPreview: "未下载",
+    agentTitle: "Agent",
+    agentLabel: "对话 Agent",
     agentLoading: "读取中…",
-    agentSwitch: "切换后会自动开启新对话会话",
     dangerTitle: "危险区域",
-    dangerSub: "勾选要清理的数据项，清理后无法撤销",
-    optChatLabel: "清除当前宠物对话绑定",
-    optChatHint: "下次对话开启新会话，保留 Agent 历史记录",
+    optChatLabel: "清除对话绑定",
+    optChatHint: "保留 Agent 历史会话",
     optStateLabel: (multi: boolean, name: string) =>
-      multi ? `移除当前宠物（${name}）` : "重置宠物状态与存档",
+      multi ? `移除宠物（${name}）` : "重置宠物状态",
     optStateHint: (multi: boolean) =>
-      multi
-        ? "仅移除这只宠物的状态与形象，保留共享金币、口粮和其他宠物"
-        : "清空饱食度、口粮、金币、签到、形象昵称与当前形象",
+      multi ? "保留共享库存与其他宠物" : "饱食度、昵称、习惯与当前形象",
     optSharedLabel: "重置全部宠物与共享数据",
-    optSharedHint: "清空共享金币、口粮库存、签到记录、默认习惯及全部宠物存档",
-    optDriverLabel: "清空 Live2D 驱动路径",
-    optDriverHint: "清除 Coopanion 与 Cubism 保存的模型目录",
-    optModelsLabel: "删除已下载的模型文件",
-    optModelsHint: (count: number) =>
-      count > 0
-        ? `已下载 ${count} 个内置模型，删除后可随时重新下载`
-        : "当前没有已下载的内置模型",
+    optSharedHint: "共享库存、代币、签到与全部宠物",
+    optDriverLabel: "清空驱动目录配置",
+    optDriverHint: "Coopanion / Cubism 目录",
+    optModelsLabel: "删除已下载的模型",
+    optModelsHint: (count: number) => (count > 0 ? `${count} 个内置模型` : "无已下载模型"),
     selectAll: "全选",
     clearSelection: "取消全选",
-    selectedSummary: (count: number) =>
-      count > 0 ? `已选 ${count} 项` : "请勾选需要清理的项目",
-    cleanBtn: (count: number) => (count > 0 ? `清理所选 (${count})` : "清理所选"),
-    confirmTitle: "确认清理所选宠物数据？",
-    confirmIntro: "以下项目将被立即清理且无法撤销：",
-    confirmModelsPath: (root: string) => `模型目录：${root}`,
+    selectedSummary: (count: number) => (count > 0 ? `已选 ${count} 项` : ""),
+    cleanBtn: (count: number) => (count > 0 ? `清理 (${count})` : "清理"),
+    confirmTitle: "确认清理所选数据？",
+    confirmIntro: "以下数据将被立即清除且无法恢复：",
+    confirmModelsPath: (root: string) => root,
     confirmBtn: "确认清理",
     cancelBtn: "取消",
-    cleanedToast: (count: number) => `已清理 ${count} 项宠物数据`,
+    cleanedToast: (count: number) => `已清理 ${count} 项`,
   },
   en: {
-    appearanceTitle: "Live2D Appearance",
-    appearanceSub: "Switch built-in figures or load a local Live2D model folder",
-    prev: "Previous model",
-    next: "Next model",
-    customOption: "Use local model folder",
+    appearanceTitle: "Appearance",
+    prev: "Previous",
+    next: "Next",
+    customOption: "Local model folder",
     noneOption: "Hide figure",
     ready: "Ready",
     notInstalled: "Not downloaded",
     downloading: "Downloading…",
-    downloadAndUse: "Download & use",
+    downloadAndUse: "Download & apply",
     apply: "Apply",
     applied: "Active",
     engine: "Engine",
-    folder: "Local folder",
+    folder: "Folder",
     folderPlaceholder: "/path/to/model",
     load: "Load",
     character: "Character",
-    noPreview: "Preview available after download",
-    agentTitle: "Chat Agent",
-    agentSub: "The Agent powering this pet's dialogue",
-    agentLabel: "Active Agent",
+    noPreview: "Not downloaded",
+    agentTitle: "Agent",
+    agentLabel: "Chat Agent",
     agentLoading: "Loading…",
-    agentSwitch: "Switching starts a fresh chat session",
     dangerTitle: "Danger Zone",
-    dangerSub: "Choose which local pet data to remove. Actions cannot be undone.",
-    optChatLabel: "Clear this pet's chat link",
-    optChatHint: "Starts a fresh chat next time; Agent history is kept",
+    optChatLabel: "Clear chat link",
+    optChatHint: "Keeps Agent chat history",
     optStateLabel: (multi: boolean, name: string) =>
-      multi ? `Remove this pet (${name})` : "Reset companion state",
+      multi ? `Remove pet (${name})` : "Reset pet state",
     optStateHint: (multi: boolean) =>
-      multi
-        ? "Removes only this pet; shared coins, pantry, and other pets are kept"
-        : "Clears fullness, treats, coins, check-ins, nicknames, and active figure",
+      multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset all pets & shared data",
-    optSharedHint: "Clears shared coins, pantry, check-ins, default habits, and every pet",
-    optDriverLabel: "Clear Live2D driver paths",
-    optDriverHint: "Resets saved model folders for Coopanion and Cubism",
+    optSharedHint: "Shared pantry, coins, check-ins, and all pets",
+    optDriverLabel: "Clear driver paths",
+    optDriverHint: "Coopanion / Cubism folders",
     optModelsLabel: "Delete downloaded models",
     optModelsHint: (count: number) =>
-      count > 0
-        ? `${count} built-in model(s) downloaded; can be downloaded again later`
-        : "No built-in models downloaded",
+      count > 0 ? `${count} built-in model(s)` : "No downloaded models",
     selectAll: "Select all",
     clearSelection: "Clear all",
-    selectedSummary: (count: number) =>
-      count > 0 ? `${count} selected` : "Select items to clean",
-    cleanBtn: (count: number) => (count > 0 ? `Clean selected (${count})` : "Clean selected"),
-    confirmTitle: "Clean selected pet data?",
-    confirmIntro: "The following items will be cleared immediately and cannot be undone:",
-    confirmModelsPath: (root: string) => `Models folder: ${root}`,
-    confirmBtn: "Clean data",
+    selectedSummary: (count: number) => (count > 0 ? `${count} selected` : ""),
+    cleanBtn: (count: number) => (count > 0 ? `Clean (${count})` : "Clean"),
+    confirmTitle: "Clean selected data?",
+    confirmIntro: "The following items will be cleared immediately:",
+    confirmModelsPath: (root: string) => root,
+    confirmBtn: "Clean",
     cancelBtn: "Cancel",
-    cleanedToast: (count: number) => `Cleaned ${count} pet data item(s)`,
+    cleanedToast: (count: number) => `Cleaned ${count} item(s)`,
   },
 } as const;
 
@@ -472,7 +453,6 @@ export function AppearanceCard({
     <Card padding="md" className="space-y-3" data-pet-appearance-card>
       <CardHeader
         title={copy.appearanceTitle}
-        description={copy.appearanceSub}
         actions={
           <Badge tone="neutral">
             {currentIdx >= 0 && choices.length > 0
@@ -715,10 +695,9 @@ export function AgentCard({
     <Card padding="md" className="space-y-1" data-pet-agent-card>
       <CardHeader
         title={copy.agentTitle}
-        description={copy.agentSub}
         actions={<Badge tone="info" data-pet-active-agent={activeAgentId}>{badgeText}</Badge>}
       />
-      <PrefRow label={copy.agentLabel} hint={copy.agentSwitch}>
+      <PrefRow label={copy.agentLabel}>
         <div className="w-48">
           <Select
             value={activeAgentId}
@@ -900,7 +879,6 @@ export function DangerZoneCard({
               {copy.dangerTitle}
             </span>
           }
-          description={copy.dangerSub}
           actions={
             <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
               {allSelected ? copy.clearSelection : copy.selectAll}

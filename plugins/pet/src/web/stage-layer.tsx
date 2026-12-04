@@ -1304,7 +1304,6 @@ function PetDashboard({
     <>
       <PageHeader
         title={state.name}
-        description={copy.dialogSubtitle}
         actions={
           <Button variant="secondary" size="sm" onClick={() => void openAdoptPicker()}>
             {isZh ? "+ 养新宠物" : "+ Add pet"}
@@ -1333,7 +1332,7 @@ function PetDashboard({
                 );
               })}
               <Badge tone="neutral">
-                {isZh ? `共 ${allPets.length} 只 · 共享口粮/代币/默认习惯` : `${allPets.length} pets · Shared pantry & defaults`}
+                {isZh ? `${allPets.length} 只` : `${allPets.length} pets`}
               </Badge>
             </div>
           )}
