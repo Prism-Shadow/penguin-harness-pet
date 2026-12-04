@@ -195,62 +195,27 @@ export interface PetAgentTarget {
   agentId: string;
 }
 
-/** Resolves which Project + Agent owns the pet's conversation. */
+/**
+ * Resolves which Project + Agent owns the pet's conversation from explicit binding only.
+ * Throws `PetAgentError` (`code: "no_agent"`) when no chat Agent is bound so a pet never
+ * silently sends messages to an unrelated Agent.
+ */
 export async function resolvePetAgent(
   doc: PetChatDoc,
-  fetchImpl: typeof fetch = fetch,
+  _fetchImpl: typeof fetch = fetch,
 ): Promise<PetAgentTarget> {
-  const savedProject =
-    typeof doc.pet?.projectId === "string" && doc.pet.projectId.trim()
-      ? doc.pet.projectId.trim()
-      : null;
   const savedAgent =
     typeof doc.pet?.agentId === "string" && doc.pet.agentId.trim()
       ? doc.pet.agentId.trim()
       : null;
-  if (savedProject && savedAgent) {
-    return { projectId: savedProject, agentId: savedAgent };
+  if (!savedAgent) {
+    throw new PetAgentError("No chat agent bound to this pet", { code: "no_agent" });
   }
-
-  let projectId = savedProject ?? "default_project";
-  if (!savedProject) {
-    const projRes = await fetchImpl(PROJECTS_API, { credentials: "same-origin" });
-    if (projRes.ok) {
-      const body = (await projRes.json()) as {
-        projects?: Array<{ projectId?: string; id?: string }>;
-      };
-      const first = body.projects?.[0];
-      if (typeof first?.projectId === "string" && first.projectId) projectId = first.projectId;
-      else if (typeof first?.id === "string" && first.id) projectId = first.id;
-    }
-  }
-
-  if (savedAgent) {
-    return { projectId, agentId: savedAgent };
-  }
-
-  const agentsRes = await fetchImpl(
-    `${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`,
-    { credentials: "same-origin" },
-  );
-  if (agentsRes.ok) {
-    const body = (await agentsRes.json()) as {
-      agents?: Array<{ agentId?: string; name?: string; kind?: string; system?: boolean }>;
-    };
-    const agents = (body.agents ?? []).filter(
-      (a) => typeof a.agentId === "string" && a.agentId && a.agentId !== "system_agent" && !a.system,
-    );
-    const petAgent =
-      agents.find((a) => a.agentId === "pet") ??
-      agents.find((a) => a.agentId?.toLowerCase().includes("pet")) ??
-      agents.find((a) => a.agentId === "default_agent") ??
-      agents[0];
-    if (petAgent?.agentId) {
-      return { projectId, agentId: petAgent.agentId };
-    }
-  }
-
-  return { projectId, agentId: "default_agent" };
+  const savedProject =
+    typeof doc.pet?.projectId === "string" && doc.pet.projectId.trim()
+      ? doc.pet.projectId.trim()
+      : "default_project";
+  return { projectId: savedProject, agentId: savedAgent };
 }
 
 interface StreamLike {
@@ -293,6 +258,11 @@ export class PetAgentError extends Error {
 export function formatPetChatError(err: unknown, lang: PetLanguage): string {
   const code = err instanceof PetAgentError ? err.code : undefined;
   const status = err instanceof PetAgentError ? err.status : undefined;
+  if (code === "no_agent") {
+    return lang === "zh"
+      ? "当前宠物尚未绑定对话 Agent，请先在设置中选择一个 Agent。"
+      : "No chat agent is bound to this pet yet. Pick an agent in Settings first.";
+  }
   if (code === "no_default_model") {
     return lang === "zh"
       ? "当前项目未配置默认模型，请先到「模型」页面配置默认模型。"
@@ -337,43 +307,9 @@ async function createAgentSession(
   return body.session.sessionId;
 }
 
-async function readLatestAssistantText(
-  sessionId: string,
-  fetchImpl: typeof fetch,
-): Promise<string> {
-  const res = await fetchImpl(
-    `/api/sessions/${encodeURIComponent(sessionId)}/messages?tailLimit=1`,
-    { credentials: "same-origin" },
-  );
-  if (!res.ok) return "";
-  const body = (await res.json().catch(() => ({}))) as {
-    messages?: Array<{
-      type?: string;
-      origin?: unknown;
-      payload?: { type?: string; role?: string; text?: string };
-    }>;
-  };
-  const messages = body.messages ?? [];
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const rec = messages[i];
-    if (
-      rec &&
-      rec.type === "model_msg" &&
-      !Array.isArray(rec.origin) &&
-      rec.payload?.type === "text" &&
-      rec.payload?.role === "assistant" &&
-      typeof rec.payload.text === "string" &&
-      rec.payload.text.trim()
-    ) {
-      return rec.payload.text.trim();
-    }
-  }
-  return "";
-}
-
 /**
  * Sends one turn to the pet's Agent session and streams the reply back in real time.
- * Starts a fresh session whenever `figureIdentityKey(doc)` has changed.
+ * Starts a fresh session whenever the bound Agent or `figureIdentityKey(doc)` changes.
  */
 export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgentResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -382,7 +318,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const target = await resolvePetAgent(opts.doc, fetchImpl);
-  const figureKey = figureIdentityKey(opts.doc);
+  const figureKey = `${target.projectId}/${target.agentId}|${figureIdentityKey(opts.doc)}`;
   const savedSession =
     typeof opts.doc.pet?.chatSessionId === "string" && opts.doc.pet.chatSessionId.trim()
       ? opts.doc.pet.chatSessionId.trim()
@@ -391,11 +327,8 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
 
   let sessionId = canReuse ? savedSession : await createAgentSession(target, fetchImpl);
   let isFirstTurn = !canReuse;
-  if (!canReuse) {
-    opts.onSessionReady?.(sessionId, figureKey);
-  }
 
-  const runTurn = async (sid: string, firstTurn: boolean): Promise<string> => {
+  const runTurn = async (sid: string, firstTurn: boolean): Promise<{ text: string; sessionId: string }> => {
     const prompt = buildPetPrompt({
       doc: opts.doc,
       userMessage: opts.userMessage,
@@ -403,159 +336,178 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       isFirstTurn: firstTurn,
     });
 
+    const turnController = new AbortController();
     const stream = createES(`/api/sessions/${encodeURIComponent(sid)}/stream`);
     let partialText = "";
     let finalText = "";
     let errorMessage = "";
     let errorCode: string | undefined;
-    let sawRunning = false;
+    let taskAccepted = false;
+    let taskEnded = false;
     let settled = false;
 
+    let resolveDone!: (value: string) => void;
+    let rejectDone!: (err: Error) => void;
     const donePromise = new Promise<string>((resolve, reject) => {
-      const cleanup = () => {
+      resolveDone = resolve;
+      rejectDone = reject;
+    });
+    // Prevent unhandled rejection if POST fails or throws before `donePromise` is awaited.
+    donePromise.catch(() => undefined);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const teardown = () => {
+      if (timer !== undefined) {
         clearTimeout(timer);
-        opts.signal?.removeEventListener("abort", onAbort);
-        stream.close();
-      };
-      const finish = (err?: Error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (err) reject(err);
-        else resolve((finalText || partialText).trim());
-      };
-      const onAbort = () => finish(new Error("aborted"));
-      opts.signal?.addEventListener("abort", onAbort, { once: true });
+        timer = undefined;
+      }
+      opts.signal?.removeEventListener("abort", onAbort);
+      stream.close();
+    };
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      teardown();
+      if (err) rejectDone(err);
+      else resolveDone((finalText || partialText).trim());
+    };
+    const maybeComplete = () => {
+      if (!taskAccepted || !taskEnded) return;
+      if (!finalText && !partialText && errorMessage) {
+        finish(new PetAgentError(errorMessage, { code: errorCode }));
+      } else {
+        finish();
+      }
+    };
+    const onAbort = () => {
+      turnController.abort();
+      finish(new Error("aborted"));
+    };
 
-      const timer = setTimeout(() => {
-        finish(
-          finalText || partialText
-            ? undefined
-            : new Error("Timed out waiting for agent reply"),
-        );
-      }, timeoutMs);
+    if (opts.signal?.aborted) {
+      teardown();
+      throw new Error("aborted");
+    }
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(() => {
+      turnController.abort();
+      finish(
+        finalText || partialText ? undefined : new Error("Timed out waiting for agent reply"),
+      );
+    }, timeoutMs);
 
-      stream.onmessage = (ev: MessageEvent<string>) => {
-        let rec: {
+    stream.onmessage = (ev: MessageEvent<string>) => {
+      let rec: {
+        type?: string;
+        origin?: unknown;
+        payload?: {
           type?: string;
-          origin?: unknown;
-          payload?: {
-            type?: string;
-            role?: string;
-            event_type?: string;
-            text?: string;
-            status?: string;
-            error_code?: string;
-            error_message?: string;
-          };
+          role?: string;
+          event_type?: string;
+          text?: string;
+          status?: string;
+          error_code?: string;
+          error_message?: string;
         };
-        try {
-          rec = JSON.parse(ev.data);
-        } catch {
-          return;
-        }
-        if (Array.isArray(rec.origin) && rec.origin.length > 0) return;
-
-        if (rec.type === "model_msg" && rec.payload?.role === "assistant") {
-          if (rec.payload.type === "partial_text" && typeof rec.payload.text === "string") {
-            if (rec.payload.event_type === "start") {
-              partialText = rec.payload.text;
-            } else if (rec.payload.event_type === "delta") {
-              partialText += rec.payload.text;
-            }
-            if (partialText.trim()) opts.onDelta?.(partialText.trim());
-          } else if (rec.payload.type === "text" && typeof rec.payload.text === "string") {
-            finalText = rec.payload.text.trim();
-            if (finalText) opts.onDelta?.(finalText);
-          }
-        } else if (rec.type === "event_msg") {
-          if (rec.payload?.type === "request_end") {
-            if (rec.payload.status === "fatal" || rec.payload.status === "retryable") {
-              if (typeof rec.payload.error_message === "string") {
-                errorMessage = rec.payload.error_message;
-              }
-              if (typeof rec.payload.error_code === "string") {
-                errorCode = rec.payload.error_code;
-              }
-            }
-          } else if (rec.payload?.type === "task_end") {
-            if (!finalText && !partialText && errorMessage) {
-              finish(new PetAgentError(errorMessage, { code: errorCode }));
-            } else {
-              finish();
-            }
-          }
-        }
       };
+      try {
+        rec = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      if (Array.isArray(rec.origin) && rec.origin.length > 0) return;
 
-      stream.addEventListener("server_event", (ev: MessageEvent<string>) => {
-        try {
-          const data = JSON.parse(ev.data) as { type?: string; state?: string };
-          if (data.type === "task_state") {
-            if (data.state === "running") {
-              sawRunning = true;
-            } else if (data.state === "idle" && sawRunning) {
-              if (!finalText && !partialText && errorMessage) {
-                finish(new PetAgentError(errorMessage, { code: errorCode }));
-              } else {
-                finish();
-              }
+      if (rec.type === "model_msg" && rec.payload?.role === "assistant") {
+        if (rec.payload.type === "partial_text" && typeof rec.payload.text === "string") {
+          if (rec.payload.event_type === "start") {
+            partialText = rec.payload.text;
+          } else if (rec.payload.event_type === "delta") {
+            partialText += rec.payload.text;
+          }
+          if (partialText.trim()) opts.onDelta?.(partialText.trim());
+        } else if (rec.payload.type === "text" && typeof rec.payload.text === "string") {
+          finalText = rec.payload.text.trim();
+          if (finalText) opts.onDelta?.(finalText);
+        }
+      } else if (rec.type === "event_msg") {
+        if (rec.payload?.type === "request_end") {
+          if (rec.payload.status === "fatal" || rec.payload.status === "retryable") {
+            if (typeof rec.payload.error_message === "string") {
+              errorMessage = rec.payload.error_message;
+            }
+            if (typeof rec.payload.error_code === "string") {
+              errorCode = rec.payload.error_code;
             }
           }
-        } catch {
-          // ignore malformed server event
+        } else if (rec.payload?.type === "task_end") {
+          taskEnded = true;
+          maybeComplete();
         }
+      }
+    };
+
+    stream.onerror = () => {
+      if (taskAccepted && (finalText || partialText)) {
+        finish();
+      }
+    };
+
+    try {
+      const postRes = await fetchImpl(`/api/sessions/${encodeURIComponent(sid)}/tasks`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        signal: turnController.signal,
+        body: JSON.stringify({
+          input: [{ type: "text", text: prompt }],
+        }),
       });
 
-      stream.onerror = () => {
-        if (finalText || partialText) {
-          finish();
-        }
-      };
-    });
+      if (!postRes.ok) {
+        const errBody = (await postRes.json().catch(() => ({}))) as {
+          error?: { code?: string; message?: string };
+          message?: string;
+        };
+        throw new PetAgentError(
+          errBody.error?.message || errBody.message || `Agent request failed (${postRes.status})`,
+          { status: postRes.status, code: errBody.error?.code },
+        );
+      }
 
-    const postRes = await fetchImpl(`/api/sessions/${encodeURIComponent(sid)}/tasks`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        input: [{ type: "text", text: prompt }],
-      }),
-    });
+      const okBody = (await postRes.json().catch(() => ({}))) as { sessionId?: string };
+      const activeSid =
+        typeof okBody.sessionId === "string" && okBody.sessionId.trim()
+          ? okBody.sessionId.trim()
+          : sid;
+      if (firstTurn || activeSid !== sid) {
+        opts.onSessionReady?.(activeSid, figureKey);
+      }
+      taskAccepted = true;
+      maybeComplete();
 
-    if (!postRes.ok) {
-      stream.close();
-      const errBody = (await postRes.json().catch(() => ({}))) as {
-        error?: { code?: string; message?: string };
-        message?: string;
-      };
-      throw new PetAgentError(
-        errBody.error?.message || errBody.message || `Agent request failed (${postRes.status})`,
-        { status: postRes.status, code: errBody.error?.code },
-      );
+      const reply = await donePromise;
+      if (!reply) {
+        throw new PetAgentError(errorMessage || "Agent returned an empty reply", {
+          code: errorCode,
+        });
+      }
+      return { text: reply, sessionId: activeSid };
+    } finally {
+      settled = true;
+      teardown();
     }
-
-    let reply = await donePromise;
-    if (!reply) {
-      reply = await readLatestAssistantText(sid, fetchImpl);
-    }
-    if (!reply) {
-      throw new PetAgentError(errorMessage || "Agent returned an empty reply", { code: errorCode });
-    }
-    return reply;
   };
 
   try {
-    const text = await runTurn(sessionId, isFirstTurn);
-    return { text, sessionId, figureKey };
+    const out = await runTurn(sessionId, isFirstTurn);
+    return { text: out.text, sessionId: out.sessionId, figureKey };
   } catch (err) {
     const status = (err as { status?: number } | null)?.status;
     if (canReuse && (status === 404 || status === 410)) {
       sessionId = await createAgentSession(target, fetchImpl);
       isFirstTurn = true;
-      opts.onSessionReady?.(sessionId, figureKey);
-      const text = await runTurn(sessionId, true);
-      return { text, sessionId, figureKey };
+      const out = await runTurn(sessionId, true);
+      return { text: out.text, sessionId: out.sessionId, figureKey };
     }
     throw err;
   }

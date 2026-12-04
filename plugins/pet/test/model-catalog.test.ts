@@ -100,10 +100,16 @@ describe("pet model catalog & inspector", () => {
 
   it("downloads and installs a Coopanion built-in recipe into modelsRoot", async () => {
     const root = await makeTempDir("pet-dl-coop-");
+    const fakeBytes = "fake-tarball";
+    const fakeSha = createHash("sha256").update(fakeBytes).digest("hex");
+    const recipes = BUILTIN_MODEL_RECIPES.map((r) =>
+      r.id === "coopanion-whale" ? { ...r, sha256: fakeSha } : r,
+    );
     const status = await downloadBuiltinModel("coopanion-whale", {
       modelsRoot: root,
+      recipes,
       async downloadArchive(_url, destFile) {
-        await writeFile(destFile, "fake-tarball");
+        await writeFile(destFile, fakeBytes);
       },
       async extractArchive(_archive, format, destDir) {
         expect(format).toBe("tar.gz");
@@ -120,7 +126,6 @@ describe("pet model catalog & inspector", () => {
           path.join(webDir, "little-gemini", "figure.json"),
           JSON.stringify({ api: 2, entry: "figure.js", export: "createLittleGeminiBody" }),
         );
-        // Include a symlink to confirm copyRegularTree skips symlinks safely.
         await symlink(path.join(webDir, "kit", "body.js"), path.join(webDir, "escape.js")).catch(() => undefined);
       },
     });
@@ -135,27 +140,64 @@ describe("pet model catalog & inspector", () => {
     expect(catalog.find((m) => m.id === "coopanion-little-gemini")?.installed).toBe(true);
   });
 
-  it("enforces SHA-256 verification for pinned Cubism SDK archive", async () => {
+  it("installs only the requested Cubism sample without overwriting sibling models", async () => {
+    const root = await makeTempDir("pet-dl-cubism-single-");
+    const hiyoriDir = path.join(root, "cubism", "hiyori");
+    await mkdir(hiyoriDir, { recursive: true });
+    await writeFile(path.join(hiyoriDir, "pet.model3.json"), '{"custom":"keep"}');
+
+    const fakeBytes = "fake-cubism-zip";
+    const fakeSha = createHash("sha256").update(fakeBytes).digest("hex");
+    const recipes = BUILTIN_MODEL_RECIPES.map((r) =>
+      r.id === "cubism-haru" ? { ...r, sha256: fakeSha } : r,
+    );
+    const status = await downloadBuiltinModel("cubism-haru", {
+      modelsRoot: root,
+      recipes,
+      async downloadArchive(_url, destFile) {
+        await writeFile(destFile, fakeBytes);
+      },
+      async extractArchive(_archive, _format, destDir) {
+        const res = path.join(destDir, "Sdk", "Samples", "Resources");
+        await mkdir(path.join(res, "Haru"), { recursive: true });
+        await mkdir(path.join(res, "Hiyori"), { recursive: true });
+        await writeFile(path.join(res, "Haru", "Haru.model3.json"), '{"FileReferences":{"Moc":"Haru.moc3"}}');
+        await writeFile(path.join(res, "Hiyori", "Hiyori.model3.json"), '{"FileReferences":{"Moc":"overwritten"}}');
+      },
+    });
+    expect(status.installed).toBe(true);
+    expect(await readFile(path.join(hiyoriDir, "pet.model3.json"), "utf8")).toBe('{"custom":"keep"}');
+  });
+
+  it("enforces SHA-256 verification for pinned built-in archives", async () => {
     const root = await makeTempDir("pet-dl-cubism-bad-");
-    await expect(
-      downloadBuiltinModel("cubism-haru", {
-        modelsRoot: root,
-        async downloadArchive(_url, destFile) {
-          await writeFile(destFile, "corrupted-bytes");
-        },
-        async extractArchive() {
-          throw new Error("should not extract when sha256 mismatches");
-        },
-      }),
-    ).rejects.toThrow(/checksum mismatch/i);
+    for (const id of ["cubism-haru", "coopanion-whale"]) {
+      await expect(
+        downloadBuiltinModel(id, {
+          modelsRoot: root,
+          async downloadArchive(_url, destFile) {
+            await writeFile(destFile, "corrupted-bytes");
+          },
+          async extractArchive() {
+            throw new Error("should not extract when sha256 mismatches");
+          },
+        }),
+      ).rejects.toThrow(/checksum mismatch/i);
+    }
   });
 
   it("serves catalog, inspect, and download via HTTP routes", async () => {
     const root = await makeTempDir("pet-routes-");
+    const fakeBytes = "fake";
+    const fakeSha = createHash("sha256").update(fakeBytes).digest("hex");
+    const recipes = BUILTIN_MODEL_RECIPES.map((r) =>
+      r.id === "coopanion-whale" ? { ...r, sha256: fakeSha } : r,
+    );
     const app = petModelRoutes({
       modelsRoot: root,
+      recipes,
       async downloadArchive(_url, destFile) {
-        await writeFile(destFile, "fake");
+        await writeFile(destFile, fakeBytes);
       },
       async extractArchive(_archive, _format, destDir) {
         const webDir = path.join(destDir, "Coopanion", "packages", "cortico-world-desktop-pet", "web");

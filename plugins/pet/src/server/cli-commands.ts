@@ -46,15 +46,15 @@ function resolveActive(doc: PetState): {
 }
 
 function nameOf(doc: PetState, language: "en" | "zh"): string {
-  const { active } = resolveActive(doc);
-  return active.name ?? doc.pet?.name ?? DEFAULT_NAME[language];
+  const { active, hasMulti } = resolveActive(doc);
+  return (hasMulti ? active.name : (active.name ?? doc.pet?.name)) ?? DEFAULT_NAME[language];
 }
 
 function statusLine(doc: PetState, language: "en" | "zh"): string {
-  const { active, food, coins } = resolveActive(doc);
-  const name = active.name ?? doc.pet?.name ?? DEFAULT_NAME[language];
-  const fullness = active.fullness ?? doc.pet?.fullness ?? 0;
-  const doing = active.mood?.doing ?? doc.mood?.doing;
+  const { active, food, coins, hasMulti } = resolveActive(doc);
+  const name = (hasMulti ? active.name : (active.name ?? doc.pet?.name)) ?? DEFAULT_NAME[language];
+  const fullness = (hasMulti ? active.fullness : (active.fullness ?? doc.pet?.fullness)) ?? 0;
+  const doing = hasMulti ? active.mood?.doing : (active.mood?.doing ?? doc.mood?.doing);
   if (language === "zh") {
     const mood = doing ? `，现在${doing}` : "";
     return `${name}：饱食度 ${fullness}/100，食物 ${food} 份，币 ${coins.toFixed(1)}${mood}`;
@@ -102,7 +102,7 @@ export function registerPetCommands(
         process.exitCode = 1;
         return;
       }
-      const stored = active.fullness ?? doc.pet?.fullness ?? 0;
+      const stored = (hasMulti ? active.fullness : (active.fullness ?? doc.pet?.fullness)) ?? 0;
       const nextFullness = Math.min(100, Math.max(0, stored + FULLNESS_PER_PORTION * portions));
       const nextFood = food - portions;
       const patch: Record<string, unknown> = {

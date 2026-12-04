@@ -29,7 +29,6 @@ import {
   createPetId,
   defaultSlotX,
   normalizeMultiPet,
-  petIdOf,
   type StoredPetDoc,
 } from "./multi-pet.js";
 import type { PetLanguage } from "./types.js";
@@ -150,11 +149,9 @@ export function PetCreatorForm({
 
       const pool = normalizeMultiPet(doc);
       const existingIds = new Set(pool.pets.map((p) => p.id));
-      const candidateId = petIdOf(projectId, agentId);
-      const newPetId =
-        candidateId !== "default" && !existingIds.has(candidateId)
-          ? candidateId
-          : createPetId(existingIds);
+      // Always allocate a fresh unique ID per creation so two concurrent forms targeting the same
+      // Agent never collide on an agent-derived key.
+      const newPetId = createPetId(existingIds);
       const slotX =
         Math.round(defaultSlotX(pool.pets.length, pool.pets.length + 1) * 1000) / 1000;
 

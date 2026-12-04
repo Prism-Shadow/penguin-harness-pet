@@ -3,7 +3,7 @@
  * `/api/projects/:projectId/dirs?places=1`, built with `@prismshadow/penguin-ui`
  * (`Modal`, `SettingsList`, `ListRow`, `GlyphIcon`, `Notice`, `Pill`, `Waiting`, `SettingsEmpty`).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -92,13 +92,17 @@ export function FolderPickerModal({
   const [showHidden, setShowHidden] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const navSeqRef = useRef(0);
 
   const loadDir = useCallback(
     async (requestedPath: string, withPlaces: boolean, projIdOverride?: string) => {
+      const seq = ++navSeqRef.current;
       setLoading(true);
       setError(null);
       try {
         const pid = projIdOverride || resolvedProjectId || (await resolveDefaultProjectId(projectId));
+        if (seq !== navSeqRef.current) return;
         if (pid !== resolvedProjectId) setResolvedProjectId(pid);
         const qs = new URLSearchParams();
         if (requestedPath) qs.set("path", requestedPath);
@@ -107,6 +111,7 @@ export function FolderPickerModal({
           `${PROJECTS_API}/${encodeURIComponent(pid)}/dirs?${qs.toString()}`,
           { credentials: "same-origin" },
         );
+        if (seq !== navSeqRef.current) return;
         const data = (await res.json().catch(() => ({}))) as {
           path?: string;
           parent?: string | null;
@@ -117,11 +122,13 @@ export function FolderPickerModal({
           error?: { message?: string };
           message?: string;
         };
+        if (seq !== navSeqRef.current) return;
         if (!res.ok) {
           throw new Error(data.error?.message || data.message || `HTTP ${res.status}`);
         }
         const nextPath = typeof data.path === "string" ? data.path : requestedPath;
         setCurrentPath(nextPath);
+        setLoadedPath(nextPath);
         setPathDraft(nextPath);
         setParentPath(typeof data.parent === "string" ? data.parent : null);
         setPlatform(typeof data.platform === "string" ? data.platform : "posix");
@@ -146,26 +153,38 @@ export function FolderPickerModal({
           );
         }
       } catch (err) {
+        if (seq !== navSeqRef.current) return;
         setError(err instanceof Error ? err.message : String(err));
+        setLoadedPath(null);
         setEntries([]);
       } finally {
-        setLoading(false);
+        if (seq === navSeqRef.current) setLoading(false);
       }
     },
     [copy.home, projectId, resolvedProjectId],
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      navSeqRef.current += 1;
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
     void (async () => {
       const pid = await resolveDefaultProjectId(projectId);
+      if (cancelled) return;
       setResolvedProjectId(pid);
       await loadDir("", true, pid);
       const trimmed = initialPath?.trim() ?? "";
-      if (trimmed) {
+      if (!cancelled && trimmed) {
         await loadDir(trimmed, false, pid);
       }
     })();
+    return () => {
+      cancelled = true;
+      navSeqRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialize when opened
   }, [open]);
 
@@ -200,9 +219,10 @@ export function FolderPickerModal({
             <Button
               variant="primary"
               size="sm"
-              disabled={!currentPath || loading}
+              disabled={!loadedPath || loading || error !== null}
               onClick={() => {
-                onSelect(currentPath);
+                if (!loadedPath) return;
+                onSelect(loadedPath);
                 onClose();
               }}
             >

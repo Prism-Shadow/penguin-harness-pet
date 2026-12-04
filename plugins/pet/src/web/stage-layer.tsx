@@ -32,7 +32,9 @@ import {
 import {
   PROJECTS_API,
   STATE_API,
+  notifyPetStateUpdated,
   resolveDefaultProjectId,
+  subscribePetStateUpdated,
 } from "./model-client.js";
 import {
   STARTER_FOOD,
@@ -657,14 +659,14 @@ function PetActor({
     setChatOpen(true);
   }, []);
 
+  const restingRef = useRef(resting);
+  restingRef.current = resting;
   const handleToggleRest = useCallback(() => {
-    setResting((prev) => {
-      const next = !prev;
-      figureRef.current?.stopWalk?.();
-      figureRef.current?.do?.(next ? "sleep" : "stand");
-      void onPatch(petRef.current.id, { mood: { doing: next ? "sleep" : "idle" } });
-      return next;
-    });
+    const next = !restingRef.current;
+    setResting(next);
+    figureRef.current?.stopWalk?.();
+    figureRef.current?.do?.(next ? "sleep" : "stand");
+    void onPatch(petRef.current.id, { mood: { doing: next ? "sleep" : "idle" } });
   }, [onPatch]);
 
   const panelState = panelStateForPet(pet, shared, petCount, {
@@ -888,10 +890,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   if (typeof window !== "undefined" && window.self !== window.top) {
     return null;
   }
+  return <PetStageLayerInner drivers={drivers} />;
+}
 
+function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
   const [doc, setDoc] = useState<StoredPetDoc>({});
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
+  const syncEpochRef = useRef(0);
 
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [remoteBubbles, setRemoteBubbles] = useState<Record<string, string>>({});
@@ -906,9 +912,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         makeActive?: boolean;
       },
     ) => {
+      syncEpochRef.current += 1;
       const payload = buildMultiPetPatch(docRef.current, petId, changes);
       const next = await patchPetDoc(payload);
-      if (next !== null) setDoc(next);
+      if (next !== null) {
+        syncEpochRef.current += 1;
+        setDoc(next);
+        notifyPetStateUpdated();
+      }
       return next;
     },
     [],
@@ -919,13 +930,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     let disposed = false;
     let lastMinedAt = 0;
 
-    const syncOnce = async (isFirst: boolean, forceMine = false) => {
-      if (!isFirst && !forceMine && typeof document !== "undefined" && document.visibilityState === "hidden") {
+    const syncOnce = async (isFirst: boolean) => {
+      if (!isFirst && typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
+      const epoch = ++syncEpochRef.current;
       try {
         const remote = await fetchPetDoc();
-        if (disposed || remote === null) return;
+        if (disposed || remote === null || epoch !== syncEpochRef.current) return;
         let current = remote;
         const pool = normalizeMultiPet(current);
 
@@ -937,14 +949,26 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
                 shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
               }),
             );
-            if (disposed) return;
+            if (disposed || epoch !== syncEpochRef.current) return;
             if (gifted !== null) current = gifted;
           }
 
           const curPool = normalizeMultiPet(current);
+          const visibleIds = new Set(curPool.pets.filter((p) => p.visible !== false).map((p) => p.id));
+          setRemoteBubbles((prev) => {
+            let changed = false;
+            const next: Record<string, string> = {};
+            for (const [id, text] of Object.entries(prev)) {
+              if (visibleIds.has(id)) next[id] = text;
+              else changed = true;
+            }
+            return changed ? next : prev;
+          });
+
           const legacyBubble = current.mood?.bubble;
           if (
             curPool.activePetId !== null &&
+            visibleIds.has(curPool.activePetId) &&
             typeof legacyBubble === "string" &&
             legacyBubble.trim() !== ""
           ) {
@@ -952,6 +976,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             void patchPetDoc({ mood: { bubble: null } });
           }
           for (const p of curPool.pets) {
+            if (!visibleIds.has(p.id)) continue;
             const b = p.mood?.bubble;
             if (typeof b === "string" && b.trim() !== "") {
               setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
@@ -959,48 +984,46 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             }
           }
 
+          // Publish fetched doc before optional token mining so UI updates immediately.
+          if (!disposed && epoch === syncEpochRef.current) setDoc(current);
+
           const now = Date.now();
-          if (isFirst || forceMine || now - lastMinedAt >= TOKEN_MINE_MS) {
+          if (isFirst || now - lastMinedAt >= TOKEN_MINE_MS) {
             lastMinedAt = now;
             const totalTokens = await readTotalTokens();
-            if (!disposed && totalTokens !== null) {
-              const latestPool = normalizeMultiPet(current);
-              if (latestPool.activePetId !== null && totalTokens > latestPool.shared.mined) {
-                const deltaCoins = (totalTokens - latestPool.shared.mined) / TOKENS_PER_COIN;
-                const nextCoins = Math.round((latestPool.shared.coins + deltaCoins) * 100) / 100;
-                const updated = await patchPetDoc(
-                  buildMultiPetPatch(current, latestPool.activePetId, {
-                    shared: { mined: totalTokens, coins: nextCoins },
-                  }),
-                );
-                if (!disposed && updated !== null) current = updated;
+            if (disposed || totalTokens === null || epoch !== syncEpochRef.current) return;
+            // Re-read fresh state before computing wallet totals so concurrent spends are preserved.
+            const latestDoc = await fetchPetDoc();
+            if (disposed || latestDoc === null || epoch !== syncEpochRef.current) return;
+            const latestPool = normalizeMultiPet(latestDoc);
+            if (latestPool.activePetId !== null && totalTokens > latestPool.shared.mined) {
+              const deltaCoins = (totalTokens - latestPool.shared.mined) / TOKENS_PER_COIN;
+              const nextCoins = Math.round((latestPool.shared.coins + deltaCoins) * 100) / 100;
+              const updated = await patchPetDoc(
+                buildMultiPetPatch(latestDoc, latestPool.activePetId, {
+                  shared: { mined: totalTokens, coins: nextCoins },
+                }),
+              );
+              if (!disposed && updated !== null && epoch === syncEpochRef.current) {
+                current = updated;
+                notifyPetStateUpdated();
               }
             }
           }
         }
 
-        if (!disposed) setDoc(current);
+        if (!disposed && epoch === syncEpochRef.current) setDoc(current);
       } finally {
         if (isFirst && !disposed) setInitialLoaded(true);
       }
     };
 
     void syncOnce(true);
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin) return;
-      if (
-        ev.data &&
-        typeof ev.data === "object" &&
-        (ev.data as { type?: unknown }).type === "pet:state-updated"
-      ) {
-        void syncOnce(false, true);
-      }
-    };
-    window.addEventListener("message", onMessage);
+    const unsubscribe = subscribePetStateUpdated(() => void syncOnce(false));
     const pollId = setInterval(() => void syncOnce(false), POLL_MS);
     return () => {
       disposed = true;
-      window.removeEventListener("message", onMessage);
+      unsubscribe();
       clearInterval(pollId);
     };
   }, []);

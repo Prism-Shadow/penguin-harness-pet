@@ -21,7 +21,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 
@@ -96,6 +96,7 @@ export interface ModelDirInspection {
 
 const COOPANION_TAG = "v0.2.27";
 const COOPANION_TARBALL_URL = `https://github.com/Pal-AI-Lab/Coopanion/archive/refs/tags/${COOPANION_TAG}.tar.gz`;
+const COOPANION_TARBALL_SHA256 = "5401ef344e909f9baf6f217ce2225b2d20b052707047cba5e1df0148d6dc0192";
 const COOPANION_SOURCE_URL = "https://github.com/Pal-AI-Lab/Coopanion";
 const COOPANION_WEB_TREE_URL = `https://github.com/Pal-AI-Lab/Coopanion/tree/${COOPANION_TAG}/packages/cortico-world-desktop-pet/web`;
 const COOPANION_LICENSE = "AGPL-3.0 (code) · third-party art";
@@ -105,6 +106,17 @@ const CUBISM_SDK_SHA256 = "67064a7fb1812cf502f5c4a03bfe12cc638c75a621bb4acf06bb2
 const CUBISM_SOURCE_URL = "https://www.live2d.com/en/sdk/download/web/";
 const CUBISM_SAMPLE_PREVIEW_URL = "https://www.live2d.com/en/learn/sample/";
 const CUBISM_LICENSE = "Live2D Free Material License";
+
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  "github.com",
+  "codeload.github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "cubism.live2d.com",
+]);
+const MAX_DOWNLOAD_REDIRECTS = 5;
+const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 function coopanionRecipe(
   id: string,
@@ -127,6 +139,7 @@ function coopanionRecipe(
     sourceUrl: COOPANION_SOURCE_URL,
     previewPageUrl: `${COOPANION_WEB_TREE_URL}/${pack}`,
     downloadUrl: COOPANION_TARBALL_URL,
+    sha256: COOPANION_TARBALL_SHA256,
     licenseNote: COOPANION_LICENSE,
   };
 }
@@ -227,27 +240,39 @@ function readCoopanionFigure(packDir: string): {
   }
 }
 
+function isInsideDir(rootReal: string, targetReal: string): boolean {
+  return targetReal === rootReal || targetReal.startsWith(rootReal + path.sep);
+}
+
 /**
- * Resolves a Coopanion pack's declared `thumb` image inside `packDir` safely (no traversal,
- * no symlink escape, image extensions only). Returns null if no declared thumbnail exists.
+ * Resolves a Coopanion pack's declared `thumb` image inside `baseDir` (and optional `allowedRoot`)
+ * safely: canonicalizes the containment root first, and verifies the resolved pack, `figure.json`,
+ * and thumbnail image all remain strictly within that root (no traversal or symlink escape).
  */
 export async function resolveCoopanionLocalThumb(
   baseDir: string,
   pack: string,
+  allowedRoot?: string,
 ): Promise<{ file: string; contentType: string } | null> {
   if (!baseDir.trim()) return null;
   if (pack && (pack.includes("/") || pack.includes("\\") || pack === "." || pack === "..")) {
     return null;
   }
-  const coopDir = resolveCoopanionWebDir(baseDir);
-  const packDir = pack ? path.join(coopDir, pack) : coopDir;
-  const figure = readCoopanionFigure(packDir);
-  if (!figure?.hasLocalThumb) return null;
-
   try {
-    const rootReal = await realpath(packDir);
-    const thumbReal = await realpath(path.join(packDir, figure.relThumb));
-    if (!thumbReal.startsWith(rootReal + path.sep)) return null;
+    const rootReal = await realpath(path.resolve(allowedRoot ?? baseDir));
+    const coopDir = resolveCoopanionWebDir(baseDir);
+    const packDir = pack ? path.join(coopDir, pack) : coopDir;
+    const packReal = await realpath(packDir);
+    if (!isInsideDir(rootReal, packReal)) return null;
+
+    const manifestReal = await realpath(path.join(packReal, "figure.json"));
+    if (!isInsideDir(packReal, manifestReal)) return null;
+
+    const figure = readCoopanionFigure(packReal);
+    if (!figure?.hasLocalThumb) return null;
+
+    const thumbReal = await realpath(path.join(packReal, figure.relThumb));
+    if (!isInsideDir(packReal, thumbReal) || !isInsideDir(rootReal, thumbReal)) return null;
     if (!(await stat(thumbReal)).isFile()) return null;
     const contentType = PREVIEW_IMAGE_TYPES[path.extname(thumbReal).toLowerCase()];
     return contentType ? { file: thumbReal, contentType } : null;
@@ -358,7 +383,12 @@ export async function inspectLocalModelDir(
   }
 
   if (effectiveEngine === "cubism") {
-    const entries = await readdir(resolved, { withFileTypes: true });
+    let entries;
+    try {
+      entries = await readdir(resolved, { withFileTypes: true });
+    } catch {
+      return fail("cubism", resolved, `Could not read folder: ${resolved}`);
+    }
     const modelFiles = entries
       .filter((e) => e.isFile() && e.name.endsWith(".model3.json"))
       .map((e) => e.name)
@@ -401,7 +431,13 @@ export async function inspectLocalModelDir(
   const rootChar = discoverCharacter(coopDir, "", path.basename(coopDir));
   if (rootChar) characters.push(rootChar);
 
-  for (const entry of await readdir(coopDir, { withFileTypes: true })) {
+  let coopEntries;
+  try {
+    coopEntries = await readdir(coopDir, { withFileTypes: true });
+  } catch {
+    return fail("coopanion", coopDir, `Could not read folder: ${coopDir}`, { characters: [] });
+  }
+  for (const entry of coopEntries) {
     if (!entry.isDirectory()) continue;
     const found = discoverCharacter(path.join(coopDir, entry.name), entry.name, entry.name);
     if (found) characters.push(found);
@@ -426,18 +462,56 @@ export async function inspectLocalModelDir(
 
 export interface DownloadDeps {
   modelsRoot?: string;
+  /** Optional recipe override (primarily for tests verifying real archive hashes). */
+  recipes?: readonly PetModelRecipe[];
   downloadArchive?: (url: string, destFile: string) => Promise<void>;
   extractArchive?: (archiveFile: string, format: "tar.gz" | "zip", destDir: string) => Promise<void>;
 }
 
-/** Downloads a URL to disk via Node's standard Fetch API (respects `NODE_USE_ENV_PROXY=1`). */
-export async function defaultDownloadArchive(url: string, destFile: string): Promise<void> {
-  const res = await fetch(url, { redirect: "follow" });
-  if (!res.ok || !res.body) {
-    throw new Error(`Download failed (${res.status} ${res.statusText}) for ${url}`);
+function assertAllowedDownloadUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "https:" || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Disallowed download origin: ${parsed.origin}`);
   }
+  return parsed;
+}
+
+/**
+ * Downloads an official pinned archive to disk via Node's Fetch API (respects `NODE_USE_ENV_PROXY=1`),
+ * enforcing an HTTPS host allowlist across redirects, a total deadline, and a streaming byte cap.
+ */
+export async function defaultDownloadArchive(url: string, destFile: string): Promise<void> {
+  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  let currentUrl = assertAllowedDownloadUrl(url).toString();
+  let res: Response | null = null;
+  for (let hop = 0; hop <= MAX_DOWNLOAD_REDIRECTS; hop++) {
+    res = await fetch(currentUrl, { redirect: "manual", signal });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) throw new Error(`Redirect without location header for ${currentUrl}`);
+      currentUrl = assertAllowedDownloadUrl(new URL(loc, currentUrl).toString()).toString();
+      continue;
+    }
+    break;
+  }
+  if (!res || !res.ok || !res.body) {
+    throw new Error(
+      `Download failed (${res ? `${res.status} ${res.statusText}` : "too many redirects"}) for ${url}`,
+    );
+  }
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      received += chunk.length;
+      if (received > MAX_ARCHIVE_BYTES) {
+        cb(new Error(`Archive exceeded size limit (${MAX_ARCHIVE_BYTES} bytes)`));
+        return;
+      }
+      cb(null, chunk);
+    },
+  });
   const readable = Readable.fromWeb(res.body as unknown as import("node:stream/web").ReadableStream);
-  await pipeline(readable, createWriteStream(destFile));
+  await pipeline(readable, limiter, createWriteStream(destFile));
 }
 
 /** Extracts a `.tar.gz` or `.zip` archive using system tools. */
@@ -532,13 +606,16 @@ async function installSourceArchive(
   try {
     await download(recipe.downloadUrl, archiveFile);
 
-    if (recipe.sha256) {
-      const actual = createHash("sha256").update(await readFile(archiveFile)).digest("hex");
-      if (actual !== recipe.sha256) {
-        throw new Error(
-          `Archive checksum mismatch for ${recipe.sourceLabel}: expected ${recipe.sha256}, got ${actual}`,
-        );
-      }
+    // Trust model: both built-in archives are SHA-256 pinned and verified BEFORE extraction so
+    // tampered payloads never reach the system extractor.
+    if (!recipe.sha256) {
+      throw new Error(`Recipe ${recipe.id} is missing a pinned SHA-256 checksum.`);
+    }
+    const actual = createHash("sha256").update(await readFile(archiveFile)).digest("hex");
+    if (actual !== recipe.sha256) {
+      throw new Error(
+        `Archive checksum mismatch for ${recipe.sourceLabel}: expected ${recipe.sha256}, got ${actual}`,
+      );
     }
 
     await extract(archiveFile, format, extractDir);
@@ -572,22 +649,26 @@ async function installSourceArchive(
       throw new Error("Downloaded Cubism SDK archive did not contain Samples/Resources/.");
     }
 
-    for (const item of BUILTIN_MODEL_RECIPES) {
-      if (item.sourceKey !== "cubism-sdk-zip" || !item.sampleDir) continue;
-      const srcModelDir = path.join(resourcesDir, item.sampleDir);
-      if (!existsSync(srcModelDir)) continue;
-      const staging = path.join(workDir, `stage-${item.sampleDir.toLowerCase()}`);
-      await copyRegularTree(srcModelDir, staging);
-      const petModelJson = path.join(staging, "pet.model3.json");
-      if (!existsSync(petModelJson)) {
-        const entries = await readdir(staging);
-        const primary =
-          entries.find((f) => f === `${item.sampleDir}.model3.json`) ??
-          entries.find((f) => f.endsWith(".model3.json"));
-        if (primary) await copyFile(path.join(staging, primary), petModelJson);
-      }
-      await replaceDirSafely(staging, localDirForRecipe(modelsRoot, item));
+    // Install only the requested Cubism sample so sibling installed models (and any user edits)
+    // are never overwritten.
+    if (!recipe.sampleDir) {
+      throw new Error(`Cubism recipe "${recipe.id}" has no sampleDir.`);
     }
+    const srcModelDir = path.join(resourcesDir, recipe.sampleDir);
+    if (!existsSync(srcModelDir)) {
+      throw new Error(`Sample "${recipe.sampleDir}" not found in Cubism SDK archive.`);
+    }
+    const staging = path.join(workDir, `stage-${recipe.sampleDir.toLowerCase()}`);
+    await copyRegularTree(srcModelDir, staging);
+    const petModelJson = path.join(staging, "pet.model3.json");
+    if (!existsSync(petModelJson)) {
+      const entries = await readdir(staging);
+      const primary =
+        entries.find((f) => f === `${recipe.sampleDir}.model3.json`) ??
+        entries.find((f) => f.endsWith(".model3.json"));
+      if (primary) await copyFile(path.join(staging, primary), petModelJson);
+    }
+    await replaceDirSafely(staging, localDirForRecipe(modelsRoot, recipe));
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -597,11 +678,12 @@ export async function downloadBuiltinModel(
   modelId: string,
   deps: DownloadDeps = {},
 ): Promise<PetModelStatus> {
-  const recipe = BUILTIN_MODEL_RECIPES.find((r) => r.id === modelId);
+  const recipes = deps.recipes ?? BUILTIN_MODEL_RECIPES;
+  const recipe = recipes.find((r) => r.id === modelId);
   if (!recipe) throw new Error(`Unknown model id: ${modelId}`);
   const modelsRoot = deps.modelsRoot ?? defaultModelsRoot();
 
-  const lockKey = `${modelsRoot}::${recipe.sourceKey}`;
+  const lockKey = `${modelsRoot}::${recipe.sourceKey === "coopanion-tarball" ? recipe.sourceKey : recipe.id}`;
   if (!isRecipeInstalled(modelsRoot, recipe)) {
     let task = inflightDownloads.get(lockKey);
     if (!task) {
@@ -617,7 +699,25 @@ export async function downloadBuiltinModel(
     throw new Error(`Model "${recipe.name}" was not found after extracting ${recipe.sourceLabel}.`);
   }
 
-  return listModelCatalog(modelsRoot).find((m) => m.id === recipe.id)!;
+  return (
+    listModelCatalog(modelsRoot).find((m) => m.id === recipe.id) ?? {
+      id: recipe.id,
+      name: recipe.name,
+      nameZh: recipe.nameZh,
+      description: recipe.description,
+      engine: recipe.engine,
+      engineId: recipe.engineId,
+      driver: recipe.driver,
+      ...(recipe.pack ? { pack: recipe.pack } : {}),
+      sourceLabel: recipe.sourceLabel,
+      sourceUrl: recipe.sourceUrl,
+      previewPageUrl: recipe.previewPageUrl,
+      licenseNote: recipe.licenseNote,
+      installed: true,
+      hasLocalThumb: false,
+      localDir: localDirForRecipe(modelsRoot, recipe),
+    }
+  );
 }
 
 /**

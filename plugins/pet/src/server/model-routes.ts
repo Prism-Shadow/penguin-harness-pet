@@ -43,9 +43,11 @@ export function petModelRoutes(deps: DownloadDeps = {}): Hono {
     if (modelId) {
       const recipe = BUILTIN_MODEL_RECIPES.find((r) => r.id === modelId);
       if (recipe && recipe.engineId === "coopanion") {
+        const root = rootOf();
         resolved = await resolveCoopanionLocalThumb(
-          localDirForRecipe(rootOf(), recipe),
+          localDirForRecipe(root, recipe),
           recipe.pack ?? "",
+          root,
         );
       }
     } else if (dir) {
@@ -56,10 +58,15 @@ export function petModelRoutes(deps: DownloadDeps = {}): Hono {
       return c.json({ error: "not_found" }, 404);
     }
 
-    const bytes = await readFile(resolved.file);
+    let bytes: Awaited<ReturnType<typeof readFile>>;
+    try {
+      bytes = await readFile(resolved.file);
+    } catch {
+      return c.json({ error: "not_found" }, 404);
+    }
     c.header("content-type", resolved.contentType);
     c.header("cache-control", "no-cache");
-    return c.body(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    return c.body(new Uint8Array(bytes));
   });
 
   app.post("/inspect", async (c) => {

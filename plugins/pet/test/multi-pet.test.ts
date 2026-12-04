@@ -169,6 +169,39 @@ describe("multi-pet & shared state", () => {
     expect(after.pets.map((p) => p.id)).toEqual([petAId]);
     expect(after.shared.food).toBe(6);
     expect(after.shared.coins).toBe(2);
+
+    // Reject blank petId instead of widening to full reset.
+    const badScope = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
+      method: "POST",
+      body: JSON.stringify({ petId: "   ", petState: true }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(badScope.status).toBe(400);
+
+    // sharedState alone resets shared pantry without deleting pets.
+    const sharedOnly = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
+      method: "POST",
+      body: JSON.stringify({ sharedState: true }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(sharedOnly.status).toBe(200);
+    const afterShared = normalizeMultiPet(((await sharedOnly.json()) as { state: never }).state);
+    expect(afterShared.pets.map((p) => p.id)).toEqual([petAId]);
+    expect(afterShared.shared.coins).toBe(0);
+
+    // Legacy migration materializes full record on first mood-only write, and empty pets map stays empty.
+    const legacyDoc = {
+      pet: { name: "LegacyFish", fullness: 88, figure: { driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" } },
+    };
+    const migrated = mergePetState(
+      legacyDoc,
+      buildMultiPetPatch(legacyDoc, "default", { mood: { doing: "walk" } }),
+    );
+    const pool = normalizeMultiPet(migrated as never);
+    expect(pool.pets).toHaveLength(1);
+    expect(pool.pets[0]!.name).toBe("LegacyFish");
+    expect(pool.pets[0]!.figure).toEqual({ driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" });
+    expect(normalizeMultiPet({ pets: {}, pet: { name: "Ghost" } }).pets).toEqual([]);
   });
 });
 

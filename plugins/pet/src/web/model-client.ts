@@ -54,8 +54,19 @@ export const ENGINE_META = {
   },
 } as const;
 
+const PET_STATE_CHANNEL = "penguin:pet-state";
+
 export function notifyPetStateUpdated(): void {
   if (typeof window === "undefined") return;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(PET_STATE_CHANNEL);
+      ch.postMessage({ type: "pet:state-updated" });
+      ch.close();
+    }
+  } catch {
+    // ignore BroadcastChannel restrictions
+  }
   try {
     window.postMessage({ type: "pet:state-updated" }, window.location.origin);
     if (window.parent && window.parent !== window) {
@@ -64,6 +75,43 @@ export function notifyPetStateUpdated(): void {
   } catch {
     // ignore cross-origin framing
   }
+}
+
+/** Subscribes to same-origin `pet:state-updated` events across parent, iframes, and tabs. */
+export function subscribePetStateUpdated(onUpdate: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const onMessage = (ev: MessageEvent) => {
+    if (ev.origin !== window.location.origin) return;
+    if (
+      ev.data &&
+      typeof ev.data === "object" &&
+      (ev.data as { type?: unknown }).type === "pet:state-updated"
+    ) {
+      onUpdate();
+    }
+  };
+  window.addEventListener("message", onMessage);
+  let ch: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      ch = new BroadcastChannel(PET_STATE_CHANNEL);
+      ch.onmessage = (ev) => {
+        if (
+          ev.data &&
+          typeof ev.data === "object" &&
+          (ev.data as { type?: unknown }).type === "pet:state-updated"
+        ) {
+          onUpdate();
+        }
+      };
+    }
+  } catch {
+    ch = null;
+  }
+  return () => {
+    window.removeEventListener("message", onMessage);
+    ch?.close();
+  };
 }
 
 export async function resolveDefaultProjectId(preferred?: string): Promise<string> {
@@ -129,23 +177,15 @@ export async function ensureDriverAndDir(
       body: JSON.stringify({ specifier: meta.driver }),
     });
     if (!postRes.ok) {
-      let existing: string[] = [];
-      const getRes = await fetch(installedUrl, { credentials: "same-origin" });
-      if (getRes.ok) {
-        const data = (await getRes.json()) as {
-          plugins?: Array<{ specifier?: string; everywhere?: boolean }>;
-        };
-        existing = (data.plugins ?? [])
-          .filter((p) => typeof p.specifier === "string" && p.everywhere === true)
-          .map((p) => p.specifier!);
-      }
-      const nextList = existing.includes(meta.driver) ? existing : [...existing, meta.driver];
-      await fetch(installedUrl, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ plugins: nextList }),
-      });
+      const errBody = (await postRes.json().catch(() => ({}))) as {
+        error?: { message?: string };
+        message?: string;
+      };
+      throw new Error(
+        errBody.error?.message ||
+          errBody.message ||
+          `Could not enable ${meta.driver} (${postRes.status})`,
+      );
     }
   }
   if (dir) {

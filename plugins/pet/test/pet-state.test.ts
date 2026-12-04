@@ -234,11 +234,12 @@ describe("the pet's state routes", () => {
       });
       expect(store.get("plugin-config:pet-live2d-coopanion")).toContain("/tmp/whale");
 
-      // 2) Clear petState + driverConfigs + downloadedModels: preserves unrelated user dir.
+      // 2) Clear petState + sharedState + driverConfigs + downloadedModels: preserves unrelated user dir.
       const fullClean = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
         method: "POST",
         body: JSON.stringify({
           petState: true,
+          sharedState: true,
           driverConfigs: true,
           downloadedModels: true,
         }),

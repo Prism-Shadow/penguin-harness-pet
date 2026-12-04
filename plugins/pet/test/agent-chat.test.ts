@@ -62,36 +62,22 @@ describe("pet agent-chat persona & identity", () => {
     expect(followUp).toBe("今天怎么样");
   });
 
-  it("prefers saved projectId/agentId and falls back to discovering a pet agent", async () => {
+  it("requires an explicit agentId binding and refuses to guess unrelated agents", async () => {
     const saved = await resolvePetAgent({
       pet: { projectId: "proj_1", agentId: "pet" },
     });
     expect(saved).toEqual({ projectId: "proj_1", agentId: "pet" });
 
-    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/projects") {
-        return new Response(JSON.stringify({ projects: [{ projectId: "p_main" }] }), {
-          status: 200,
-        });
-      }
-      if (url === "/api/projects/p_main/agents") {
-        return new Response(
-          JSON.stringify({
-            agents: [
-              { agentId: "system_agent", system: true },
-              { agentId: "default_agent" },
-              { agentId: "pet" },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response("not found", { status: 404 });
-    });
-
-    const discovered = await resolvePetAgent({}, fakeFetch as unknown as typeof fetch);
-    expect(discovered).toEqual({ projectId: "p_main", agentId: "pet" });
+    let caught: unknown;
+    try {
+      await resolvePetAgent({});
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(PetAgentError);
+    expect((caught as PetAgentError).code).toBe("no_agent");
+    expect(formatPetChatError(caught, "zh")).toContain("Agent");
+    expect(formatPetChatError(caught, "en")).toContain("agent");
   });
 
   it("starts a fresh agent session when figure changes and streams assistant reply", async () => {

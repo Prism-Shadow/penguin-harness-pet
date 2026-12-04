@@ -167,12 +167,20 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
     talk: normalizeTalk(rawShared.talk ?? legacy.talk),
   };
 
-  const map = doc.pets && typeof doc.pets === "object" ? doc.pets : null;
-  const entries = map ? Object.entries(map).filter(([, v]) => v && typeof v === "object") : [];
+  const hasPetsMap =
+    doc.pets !== undefined &&
+    doc.pets !== null &&
+    typeof doc.pets === "object" &&
+    !Array.isArray(doc.pets);
+  const entries = hasPetsMap
+    ? Object.entries(doc.pets!).filter(([, v]) => v && typeof v === "object")
+    : [];
 
   let pets: PetRecord[];
-  if (entries.length > 0) {
-    const mapped = entries.map(([key, raw]) => {
+  if (hasPetsMap) {
+    // Once `doc.pets` exists (even empty `{}` after deleting the last pet), it is authoritative
+    // so removing the final entry never resurrects the legacy `doc.pet` mirror.
+    pets = entries.map(([key, raw]) => {
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
       return {
         ...raw,
@@ -180,16 +188,6 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
         visible: raw.visible !== false,
       };
     });
-    // Drop an empty synthetic `default` ghost entry once at least one real pet is configured.
-    const real = mapped.filter(
-      (p) =>
-        p.id !== "default" ||
-        p.onboarded === true ||
-        Boolean(p.figure) ||
-        Boolean(p.agentId) ||
-        Boolean(p.name),
-    );
-    pets = real;
   } else {
     const hasLegacyPet =
       legacy.onboarded === true ||
@@ -264,6 +262,7 @@ export function petRecordAsChatDoc(pet: PetRecord): PetChatDoc {
       ...(pet.chatFigureKey !== undefined ? { chatFigureKey: pet.chatFigureKey } : {}),
       ...(pet.figure !== undefined ? { figure: pet.figure } : {}),
     },
+    ...(pet.mood !== undefined ? { mood: pet.mood } : {}),
   };
 }
 
@@ -291,13 +290,24 @@ export function buildMultiPetPatch(
     out.shared = changes.shared;
   }
 
+  // When migrating a legacy single-pet document into `pets` on the first write, materialize the
+  // complete legacy record so a partial (e.g. mood-only) update never drops name/figure/settings.
+  const migratingFromLegacy = doc.pets === undefined && target !== undefined;
+
   if (changes.pet || changes.mood) {
+    const baseEntry: Record<string, unknown> = migratingFromLegacy
+      ? { ...target }
+      : {
+          ...(target?.projectId ? { projectId: target.projectId } : {}),
+          ...(target?.agentId ? { agentId: target.agentId } : {}),
+        };
     const entryPatch: Record<string, unknown> = {
+      ...baseEntry,
       id: petId,
-      ...(target?.projectId ? { projectId: target.projectId } : {}),
-      ...(target?.agentId ? { agentId: target.agentId } : {}),
       ...(changes.pet ?? {}),
-      ...(changes.mood ? { mood: changes.mood } : {}),
+      ...(changes.mood
+        ? { mood: { ...(migratingFromLegacy ? target.mood : undefined), ...changes.mood } }
+        : {}),
     };
     out.pets = { [petId]: entryPatch };
   }

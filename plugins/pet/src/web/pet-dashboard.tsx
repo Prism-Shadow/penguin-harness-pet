@@ -2,7 +2,7 @@
  * The Pet 3-Tab workbench dashboard (`PetPage` for `/pet` and `PetEmbedPage` for `/pet/embed`),
  * separated cleanly from the desktop stage overlay (`stage-layer.tsx`).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   GlyphIcon,
@@ -12,9 +12,10 @@ import {
   Pill,
   Segmented,
   Tabs,
+  toastError,
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
-import { MODELS_API, notifyPetStateUpdated } from "./model-client.js";
+import { MODELS_API, notifyPetStateUpdated, subscribePetStateUpdated } from "./model-client.js";
 import {
   buildMultiPetPatch,
   normalizeMultiPet,
@@ -98,23 +99,13 @@ function PetDashboard({
       });
     };
     refresh();
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin) return;
-      if (
-        ev.data &&
-        typeof ev.data === "object" &&
-        (ev.data as { type?: unknown }).type === "pet:state-updated"
-      ) {
-        refresh();
-      }
-    };
     const langObs = new MutationObserver(() => setLanguage(detectLanguage()));
     langObs.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-    window.addEventListener("message", onMessage);
+    const unsubscribe = subscribePetStateUpdated(refresh);
     return () => {
       cancelled = true;
       langObs.disconnect();
-      window.removeEventListener("message", onMessage);
+      unsubscribe();
     };
   }, []);
 
@@ -133,10 +124,12 @@ function PetDashboard({
       if (next !== null) {
         setDoc(next);
         notifyPetStateUpdated();
+        return next;
       }
-      return next;
+      toastError(language === "zh" ? "保存失败，请稍后重试。" : "Failed to save changes.");
+      return null;
     },
-    [],
+    [language],
   );
 
   const pool = normalizeMultiPet(doc);
@@ -343,9 +336,9 @@ function PetDashboard({
           <AppearanceCard
             state={state}
             open={true}
-            onFigureChange={(figure) => {
+            onFigureChange={async (figure) => {
               const nextName = resolveFigureName(petRecordAsChatDoc(matchedPet), figure, language);
-              void applyPatch(matchedPet.id, {
+              await applyPatch(matchedPet.id, {
                 pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
                 makeActive: true,
               });
@@ -400,21 +393,6 @@ export function PetPage() {
 
 /** Frameless `/pet/embed` route loaded by each Agent's `pet` workbench in App Center. */
 export function PetEmbedPage() {
-  // Host PR #2037 skips `/workbench-ui.css` when `data-penguin-ui` is present; keep a light
-  // one-shot mount cleanup for backwards compatibility with older PenguinHarness builds.
-  useLayoutEffect(() => {
-    if (typeof document === "undefined") return;
-    document.documentElement.setAttribute("data-penguin-ui", "");
-    for (const link of Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))) {
-      const href = link.getAttribute("href") ?? "";
-      if (href === "/workbench-ui.css" || href.endsWith("/workbench-ui.css")) {
-        link.remove();
-      } else if (href.includes("/assets/")) {
-        link.setAttribute("data-penguin-ui", "");
-      }
-    }
-  }, []);
-
   const qs =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search)

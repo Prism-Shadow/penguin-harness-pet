@@ -4,7 +4,7 @@
  * catalog loading, prev/next stepping, local folder inspection, on-demand download, driver
  * enablement, and dotted-grid character preview.
  */
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -125,8 +125,8 @@ export interface ModelPickerProps {
   onSelectionChange?: (info: ModelSelectionInfo) => void;
   /** Fired when busy state changes (downloading / applying). */
   onBusyChange?: (busy: boolean) => void;
-  /** Settings mode: applies the chosen figure directly. */
-  onApplyFigure?: (figure: Record<string, unknown>) => void;
+  /** Settings mode: applies the chosen figure directly (awaited while busy). */
+  onApplyFigure?: (figure: Record<string, unknown>) => Promise<void> | void;
 }
 
 export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(function ModelPicker(
@@ -161,6 +161,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [imgBroken, setImgBroken] = useState(false);
+  const inspectSeqRef = useRef(0);
 
   const labelOf = useCallback(
     (item: { name: string; nameZh?: string }) =>
@@ -311,13 +312,17 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     valid: boolean;
     dir: string;
     chars: DiscoveredChar[];
+    selectedPack: string;
+    message?: string;
     modelName?: string;
+    stale?: boolean;
   }> => {
+    const seq = ++inspectSeqRef.current;
     const dir = (dirOverride ?? customDir).trim();
     if (!dir) {
       setCustomValid(false);
       setCustomMsg(copy.folderPlaceholder);
-      return { valid: false, dir: "", chars: [] };
+      return { valid: false, dir: "", chars: [], selectedPack: "", message: copy.folderPlaceholder };
     }
     const res = await fetch(`${MODELS_API}/inspect`, {
       method: "POST",
@@ -334,21 +339,35 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     };
     const resolvedDir = data.dir || dir;
     const chars = Array.isArray(data.characters) ? data.characters : [];
+    const currentPack = customPack.trim();
+    const selectedPack =
+      customEngine === "coopanion"
+        ? chars.length > 0 && !chars.some((c) => c.id === currentPack)
+          ? chars[0]!.id
+          : currentPack
+        : "";
+    if (seq !== inspectSeqRef.current) {
+      return {
+        valid: false,
+        dir: resolvedDir,
+        chars,
+        selectedPack,
+        stale: true,
+      };
+    }
     setCustomDir(resolvedDir);
     setCustomChars(chars);
     setCustomValid(Boolean(data.valid));
     setCustomMsg(data.message ?? null);
-    if (
-      customEngine === "coopanion" &&
-      chars.length > 0 &&
-      !chars.some((c) => c.id === customPack)
-    ) {
-      setCustomPack(chars[0]!.id);
+    if (customEngine === "coopanion" && selectedPack !== customPack) {
+      setCustomPack(selectedPack);
     }
     return {
       valid: Boolean(data.valid),
       dir: resolvedDir,
       chars,
+      selectedPack,
+      ...(typeof data.message === "string" && data.message ? { message: data.message } : {}),
       ...(typeof data.modelName === "string" && data.modelName.trim()
         ? { modelName: data.modelName.trim() }
         : {}),
@@ -370,7 +389,6 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
         throw new Error(payload.message || `Download failed (${dlRes.status})`);
       }
       const targetDir = payload.localDir || model.localDir;
-      await ensureDriverAndDir(model.engineId, targetDir, runningModules, projectId);
       await loadCatalog();
       return targetDir;
     } finally {
@@ -384,12 +402,13 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     }
     if (selected === "custom") {
       const inspected = await inspectCustom();
+      if (inspected.stale) return null;
       if (!inspected.valid) {
-        toastError(customMsg || copy.errInvalidFolder);
+        toastError(inspected.message || copy.errInvalidFolder);
         return null;
       }
       await ensureDriverAndDir(customEngine, inspected.dir, runningModules, projectId);
-      const pack = customEngine === "coopanion" ? customPack.trim() : "";
+      const pack = inspected.selectedPack;
       const ch = inspected.chars.find((c) => c.id === pack);
       const characterName = ch?.name || inspected.modelName || pack || undefined;
       const characterNameZh = ch?.nameZh || undefined;
@@ -435,7 +454,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     setApplying(true);
     try {
       const resolved = await resolveFigure();
-      if (resolved) onApplyFigure(resolved.figure);
+      if (resolved) await onApplyFigure(resolved.figure);
     } catch (err) {
       toastError(err instanceof Error ? err.message : String(err));
     } finally {

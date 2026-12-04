@@ -250,7 +250,7 @@ export function AppearanceCard({
 }: {
   state: PanelState;
   open: boolean;
-  onFigureChange(figure: Record<string, unknown>): void;
+  onFigureChange(figure: Record<string, unknown>): Promise<void> | void;
 }) {
   if (!open) return null;
   const activeChar = describeActiveCharacter(

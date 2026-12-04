@@ -69,7 +69,14 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
       );
     }
     const opts = body as PetCleanupRequest;
-    const petId = typeof opts.petId === "string" && opts.petId.trim() ? opts.petId.trim() : null;
+    const hasPetIdField = "petId" in opts && opts.petId !== undefined;
+    if (hasPetIdField && (typeof opts.petId !== "string" || opts.petId.trim() === "")) {
+      return c.json(
+        { error: "bad_request", message: "petId must be a non-empty string when provided." },
+        400,
+      );
+    }
+    const petId = hasPetIdField ? (opts.petId as string).trim() : null;
     const chatSession = opts.chatSession === true;
     const petState = opts.petState === true;
     const sharedState = opts.sharedState === true;
@@ -84,45 +91,72 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
     }
 
     let stateDoc: unknown = deps.state.read();
-    if (sharedState || (petState && petId === null)) {
+    if (sharedState && petState && petId === null) {
       stateDoc = deps.state.reset();
-    } else if (petState && petId !== null) {
+    } else if (sharedState || petState || chatSession) {
       const cur = (stateDoc && typeof stateDoc === "object" ? stateDoc : {}) as Record<
         string,
         unknown
       >;
-      const existingPets =
-        cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
-          ? (cur.pets as Record<string, unknown>)
-          : {};
-      const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
-      const patch: Record<string, unknown> = {
-        pets: { [petId]: null },
-      };
-      if (remainingIds.length === 0) {
-        patch.pet = null;
-        patch.mood = null;
-        patch.activePetId = null;
-      } else if (cur.activePetId === petId) {
-        patch.activePetId = remainingIds[0]!;
-      }
-      stateDoc = deps.state.merge(patch);
-    } else if (chatSession) {
-      const cur = (stateDoc && typeof stateDoc === "object" ? stateDoc : {}) as Record<
-        string,
-        unknown
-      >;
-      const patch: Record<string, unknown> = {
-        pet: { chatSessionId: null, chatFigureKey: null },
-      };
       const existingPets =
         cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
           ? (cur.pets as Record<string, unknown>)
           : null;
-      if (petId && existingPets && petId in existingPets) {
-        patch.pets = { [petId]: { chatSessionId: null, chatFigureKey: null } };
+      const patch: Record<string, unknown> = {};
+      const petsPatch: Record<string, unknown> = {};
+      const legacyPetPatch: Record<string, unknown> = {};
+
+      if (sharedState) {
+        patch.shared = null;
+        for (const k of ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const) {
+          legacyPetPatch[k] = null;
+        }
       }
-      stateDoc = deps.state.merge(patch);
+
+      if (petState && petId === null) {
+        patch.pets = {};
+        patch.pet = null;
+        patch.mood = null;
+        patch.activePetId = null;
+      } else if (petState && petId !== null) {
+        const remainingIds = Object.keys(existingPets ?? {}).filter((id) => id !== petId);
+        petsPatch[petId] = null;
+        if (remainingIds.length === 0) {
+          patch.pet = null;
+          patch.mood = null;
+          patch.activePetId = null;
+        } else if (cur.activePetId === petId) {
+          patch.activePetId = remainingIds[0]!;
+        }
+      } else if (chatSession) {
+        if (petId !== null) {
+          if (existingPets && petId in existingPets) {
+            petsPatch[petId] = { chatSessionId: null, chatFigureKey: null };
+          }
+          if (!existingPets || cur.activePetId === petId) {
+            legacyPetPatch.chatSessionId = null;
+            legacyPetPatch.chatFigureKey = null;
+          }
+        } else {
+          legacyPetPatch.chatSessionId = null;
+          legacyPetPatch.chatFigureKey = null;
+          if (existingPets) {
+            for (const id of Object.keys(existingPets)) {
+              petsPatch[id] = { chatSessionId: null, chatFigureKey: null };
+            }
+          }
+        }
+      }
+
+      if (patch.pets === undefined && Object.keys(petsPatch).length > 0) {
+        patch.pets = petsPatch;
+      }
+      if (patch.pet === undefined && Object.keys(legacyPetPatch).length > 0) {
+        patch.pet = legacyPetPatch;
+      }
+      if (Object.keys(patch).length > 0) {
+        stateDoc = deps.state.merge(patch);
+      }
     }
 
     const clearedDriverConfigs = driverConfigs ? (deps.clearDriverConfigs?.() ?? []) : [];
@@ -133,8 +167,8 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
     return c.json({
       package: PACKAGE_NAME,
       cleaned: {
-        chatSession: chatSession || petState || sharedState,
-        petState: petState || sharedState,
+        chatSession: chatSession || petState,
+        petState,
         sharedState,
         driverConfigs,
         downloadedModels,
