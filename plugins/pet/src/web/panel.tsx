@@ -47,7 +47,7 @@ const COPY = {
     checkedInBtn: "今日已签到",
     streakUnit: (n: number) => `连续 ${n} 天`,
     usageTitle: "Token 足迹",
-    usageSub: "过去 24 周每日 Token 用量（1M = 1 币）",
+    usageSub: (weeks: number) => `过去 ${weeks} 周每日 Token 用量（1M = 1 币）`,
     usageTotal: (tokens: string) => `共 ${tokens}`,
     usageLess: "少",
     usageMore: "多",
@@ -104,7 +104,7 @@ const COPY = {
     checkedInBtn: "Checked in today",
     streakUnit: (n: number) => `${n}-day streak`,
     usageTitle: "Token Footprint",
-    usageSub: "Daily Tokens over the last 24 weeks (1M = 1 coin)",
+    usageSub: (weeks: number) => `Daily Tokens over the last ${weeks} weeks (1M = 1 coin)`,
     usageTotal: (tokens: string) => `${tokens} total`,
     usageLess: "Less",
     usageMore: "More",
@@ -191,7 +191,15 @@ const HEAT_CELL_BG: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
 
 const USAGE_WEEKS = 24;
 
-export function UsageGraph({ days, copy }: { days: readonly DayUsage[]; copy: Copy }) {
+export function UsageGraph({
+  days,
+  copy,
+  weeksCount = USAGE_WEEKS,
+}: {
+  days: readonly DayUsage[];
+  copy: Copy;
+  weeksCount?: number;
+}) {
   const busiest = days.reduce((max, d) => (d.tokens > max ? d.tokens : max), 0);
   const total = days.reduce((sum, d) => sum + d.tokens, 0);
   const weeks: DayUsage[][] = [];
@@ -202,58 +210,62 @@ export function UsageGraph({ days, copy }: { days: readonly DayUsage[]; copy: Co
     <Card padding="md" className="space-y-3">
       <CardHeader
         title={copy.usageTitle}
-        description={copy.usageSub}
+        description={copy.usageSub(weeksCount)}
         actions={<Badge tone="neutral">{copy.usageTotal(formatTokens(total))}</Badge>}
       />
-      <div
-        data-pet-usage-heatmap
-        style={{
-          display: "grid",
-          gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(0, 1fr))`,
-          gap: "4px",
-        }}
-      >
-        {weeks.map((week, wi) => (
-          <div
-            key={week[0]?.day ?? wi}
-            style={{
-              display: "grid",
-              gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-              gap: "4px",
-            }}
-          >
-            {Array.from({ length: 7 }, (_, di) => {
-              const entry = week[di];
-              if (!entry) {
+      <div className="overflow-x-auto pb-0.5">
+        <div
+          data-pet-usage-heatmap
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
+            gap: "3px",
+            width: "100%",
+            maxWidth: `${Math.max(1, weeks.length) * 17 - 3}px`,
+          }}
+        >
+          {weeks.map((week, wi) => (
+            <div
+              key={week[0]?.day ?? wi}
+              style={{
+                display: "grid",
+                gridTemplateRows: "repeat(7, minmax(0, 1fr))",
+                gap: "3px",
+              }}
+            >
+              {Array.from({ length: 7 }, (_, di) => {
+                const entry = week[di];
+                if (!entry) {
+                  return (
+                    <span
+                      key={di}
+                      style={{
+                        display: "block",
+                        width: "100%",
+                        aspectRatio: "1 / 1",
+                        borderRadius: "2px",
+                      }}
+                    />
+                  );
+                }
+                const level = heatLevel(entry.tokens, busiest);
                 return (
                   <span
-                    key={di}
+                    key={entry.day}
+                    title={`${entry.day}: ${formatTokens(entry.tokens)}`}
                     style={{
                       display: "block",
                       width: "100%",
                       aspectRatio: "1 / 1",
                       borderRadius: "2px",
+                      backgroundColor: HEAT_CELL_BG[level],
                     }}
                   />
                 );
-              }
-              const level = heatLevel(entry.tokens, busiest);
-              return (
-                <span
-                  key={entry.day}
-                  title={`${entry.day}: ${formatTokens(entry.tokens)}`}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    aspectRatio: "1 / 1",
-                    borderRadius: "2px",
-                    backgroundColor: HEAT_CELL_BG[level],
-                  }}
-                />
-              );
-            })}
-          </div>
-        ))}
+              })}
+            </div>
+          ))}
+        </div>
       </div>
       <div
         className="flex items-center justify-end gap-1.5 text-fg-muted"
@@ -278,13 +290,21 @@ export function UsageGraph({ days, copy }: { days: readonly DayUsage[]; copy: Co
   );
 }
 
-export function UsageCard({ open, copy }: { open: boolean; copy: Copy }) {
-  const [days, setDays] = useState<DayUsage[]>(() => dayWindow(USAGE_WEEKS));
+export function UsageCard({
+  open,
+  copy,
+  weeks = USAGE_WEEKS,
+}: {
+  open: boolean;
+  copy: Copy;
+  weeks?: number;
+}) {
+  const [days, setDays] = useState<DayUsage[]>(() => dayWindow(weeks));
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setDays(dayWindow(USAGE_WEEKS));
-    readDailyUsage(USAGE_WEEKS).then(
+    setDays(dayWindow(weeks));
+    readDailyUsage(weeks).then(
       (loaded) => {
         if (!cancelled) setDays(loaded);
       },
@@ -293,8 +313,8 @@ export function UsageCard({ open, copy }: { open: boolean; copy: Copy }) {
     return () => {
       cancelled = true;
     };
-  }, [open]);
-  return <UsageGraph days={days} copy={copy} />;
+  }, [open, weeks]);
+  return <UsageGraph days={days} copy={copy} weeksCount={weeks} />;
 }
 
 export function StatusCard({

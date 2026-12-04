@@ -998,34 +998,36 @@ export function PetPage() {
             });
           }}
         />
-        <UsageCard open={true} copy={copy} />
-        <StatusCard
-          state={state}
-          copy={copy}
-          onFeed={() => {
-            if (state.food < 1) return;
-            void applyUpdate({
-              pet: {
-                fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED),
-                food: state.food - 1,
-              },
-              mood: { doing: "eat" },
-            });
-          }}
-        />
-        <ShopCard
-          state={state}
-          copy={copy}
-          onBuyFood={() => {
-            if (state.coins < 1) return;
-            void applyUpdate({
-              pet: {
-                coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-                food: state.food + FOOD_PER_COIN,
-              },
-            });
-          }}
-        />
+        <UsageCard open={true} copy={copy} weeks={52} />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <StatusCard
+            state={state}
+            copy={copy}
+            onFeed={() => {
+              if (state.food < 1) return;
+              void applyUpdate({
+                pet: {
+                  fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED),
+                  food: state.food - 1,
+                },
+                mood: { doing: "eat" },
+              });
+            }}
+          />
+          <ShopCard
+            state={state}
+            copy={copy}
+            onBuyFood={() => {
+              if (state.coins < 1) return;
+              void applyUpdate({
+                pet: {
+                  coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
+                  food: state.food + FOOD_PER_COIN,
+                },
+              });
+            }}
+          />
+        </div>
         <HabitCard
           state={state}
           copy={copy}
