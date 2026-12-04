@@ -17,7 +17,6 @@ import {
   Ring,
   RuledSection,
   Select,
-  SettingRow,
   SettingsGroup,
   StatTile,
   Text,
@@ -258,64 +257,6 @@ export function StatusCard({
         )}
       </StatTile>
     </div>
-  );
-}
-
-export function CheckInCard({
-  state,
-  copy,
-  onCheckIn,
-}: {
-  state: PanelState;
-  copy: Copy;
-  onCheckIn(): void;
-}) {
-  return (
-    <SettingRow
-      title={
-        <span className="inline-flex items-center gap-2">
-          <span>{copy.checkinTitle}</span>
-          {state.streak > 0 && <Pill tone="info">{copy.streakUnit(state.streak)}</Pill>}
-          {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
-        </span>
-      }
-    >
-      <Button
-        variant={state.checkedInToday ? "secondary" : "primary"}
-        size="sm"
-        disabled={state.checkedInToday}
-        onClick={onCheckIn}
-      >
-        {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
-      </Button>
-    </SettingRow>
-  );
-}
-
-export function ShopCard({
-  state,
-  copy,
-  onBuyFood,
-}: {
-  state: PanelState;
-  copy: Copy;
-  onBuyFood(): void;
-}) {
-  const canBuy = state.coins >= 1;
-  return (
-    <SettingRow
-      title={
-        <span className="inline-flex items-center gap-2">
-          <span>{copy.kibbleTitle}</span>
-          {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
-        </span>
-      }
-      description={copy.kibbleDesc}
-    >
-      <Button variant="secondary" size="sm" disabled={!canBuy} onClick={onBuyFood}>
-        {canBuy ? copy.buyBtn : copy.buyShort}
-      </Button>
-    </SettingRow>
   );
 }
 

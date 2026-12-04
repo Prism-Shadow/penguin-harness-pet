@@ -430,22 +430,8 @@ export interface DownloadDeps {
   extractArchive?: (archiveFile: string, format: "tar.gz" | "zip", destDir: string) => Promise<void>;
 }
 
-/** Downloads a URL to disk, honoring HTTP_PROXY/HTTPS_PROXY cleanly across platforms. */
+/** Downloads a URL to disk via Node's standard Fetch API (respects `NODE_USE_ENV_PROXY=1`). */
 export async function defaultDownloadArchive(url: string, destFile: string): Promise<void> {
-  const hasProxyEnv = Boolean(
-    process.env.HTTPS_PROXY ||
-      process.env.https_proxy ||
-      process.env.HTTP_PROXY ||
-      process.env.http_proxy,
-  );
-  if (hasProxyEnv && process.env.NODE_USE_ENV_PROXY !== "1") {
-    const curlBin = process.platform === "win32" ? "curl.exe" : "curl";
-    await execFileAsync(curlBin, ["-fsSL", "--retry", "2", "-o", destFile, url], {
-      maxBuffer: 10 * 1024 * 1024,
-    });
-    return;
-  }
-
   const res = await fetch(url, { redirect: "follow" });
   if (!res.ok || !res.body) {
     throw new Error(`Download failed (${res.status} ${res.statusText}) for ${url}`);

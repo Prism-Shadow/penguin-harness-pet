@@ -1,7 +1,7 @@
 /**
  * Settings sections mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`),
  * built with `@prismshadow/penguin-ui` (`RuledSection`, `SettingsGroup`, `PrefRow`, `ToggleRow`,
- * `Card`, `Pill`, `GlyphIcon`, `Link`, `Field`, `Notice`, `Checkbox`, `ConfirmModal`, `ImpactList`).
+ * `Card`, `Pill`, `GlyphIcon`, `Checkbox`, `ConfirmModal`, `ImpactList`).
  */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -9,13 +9,10 @@ import {
   Card,
   Checkbox,
   ConfirmModal,
-  Field,
   GlyphIcon,
   ICONS,
   ImpactList,
   Input,
-  Link,
-  Notice,
   Pill,
   PrefRow,
   RuledSection,
@@ -27,20 +24,15 @@ import {
   toastSuccess,
 } from "@prismshadow/penguin-ui";
 import { describeActiveCharacter, resolvePetAgent } from "./agent-chat.js";
-import { FolderPickerModal } from "./folder-picker.js";
 import {
-  CONTRIBUTIONS_API,
-  ENGINE_META,
   MODELS_API,
-  PLUGIN_CONFIG_API,
   STATE_API,
-  ensureDriverAndDir,
   listProjectAgents,
   notifyPetStateUpdated,
   type AgentOption,
-  type CatalogModel,
-  type DiscoveredChar,
 } from "./model-client.js";
+import { ModelPicker } from "./model-picker.js";
+import { PET_COPY } from "./panel.js";
 import type { PanelState, RoamArea, TalkFreq } from "./types.js";
 
 const AREA_KEYS: readonly RoamArea[] = ["page", "lower", "dock", "spot"];
@@ -54,32 +46,10 @@ const COPY = {
     agentLabel: "对话 Agent",
     agentLoading: "读取中…",
     visibleLabel: "桌面显示",
-    appearanceTitle: "形象",
-    prev: "上一个",
-    next: "下一个",
-    customOption: "本地模型目录",
-    noneOption: "隐藏形象",
-    ready: "已就绪",
-    notInstalled: "未下载",
-    downloading: "下载中…",
-    downloadAndUse: "下载并应用",
-    apply: "应用",
-    applied: "当前",
-    officialPreview: "官方预览",
-    engine: "渲染引擎",
-    folderLabel: "模型目录",
-    folderPlaceholder: "模型目录绝对路径",
-    browse: "浏览…",
-    load: "校验",
-    character: "角色",
-    previewWaitDownload: "下载后可预览",
-    previewNone: "暂无预览图",
     sharedHabitsTitle: "共享默认习惯",
     sharedBadge: "多宠共享",
     areaLabel: "默认活动范围",
     talkLabel: "默认主动说话",
-    areas: { page: "全屏", lower: "下半屏", dock: "底部边缘", spot: "原地" } as Record<RoamArea, string>,
-    talks: { off: "关闭", rare: "偶尔", normal: "正常", chatty: "频繁" } as Record<TalkFreq, string>,
     dangerTitle: "危险区域",
     optChatLabel: "清除对话绑定",
     optChatHint: "保留 Agent 历史会话",
@@ -112,37 +82,10 @@ const COPY = {
     agentLabel: "Chat Agent",
     agentLoading: "Loading…",
     visibleLabel: "Show on desktop",
-    appearanceTitle: "Appearance",
-    prev: "Previous",
-    next: "Next",
-    customOption: "Local model folder",
-    noneOption: "Hide figure",
-    ready: "Ready",
-    notInstalled: "Not downloaded",
-    downloading: "Downloading…",
-    downloadAndUse: "Download & apply",
-    apply: "Apply",
-    applied: "Active",
-    officialPreview: "Official preview",
-    engine: "Engine",
-    folderLabel: "Model folder",
-    folderPlaceholder: "/path/to/model",
-    browse: "Browse…",
-    load: "Check",
-    character: "Character",
-    previewWaitDownload: "Download to preview",
-    previewNone: "No preview",
     sharedHabitsTitle: "Shared Default Habits",
     sharedBadge: "Shared",
     areaLabel: "Default roam area",
     talkLabel: "Default chatter",
-    areas: {
-      page: "Whole page",
-      lower: "Lower half",
-      dock: "Bottom edge",
-      spot: "Stay in place",
-    } as Record<RoamArea, string>,
-    talks: { off: "Off", rare: "Rare", normal: "Normal", chatty: "Frequent" } as Record<TalkFreq, string>,
     dangerTitle: "Danger Zone",
     optChatLabel: "Clear chat link",
     optChatHint: "Keeps Agent chat history",
@@ -309,454 +252,20 @@ export function AppearanceCard({
   open: boolean;
   onFigureChange(figure: Record<string, unknown>): void;
 }) {
-  const copy = COPY[state.language] ?? COPY.zh;
-  const [models, setModels] = useState<CatalogModel[]>([]);
-  const [runningModules, setRunningModules] = useState<ReadonlySet<string>>(() => new Set());
-  const [selected, setSelected] = useState<string>("");
-  const [busy, setBusy] = useState(false);
-  const [customEngine, setCustomEngine] = useState<"coopanion" | "cubism">("coopanion");
-  const [customDir, setCustomDir] = useState("");
-  const [customPack, setCustomPack] = useState("");
-  const [customChars, setCustomChars] = useState<DiscoveredChar[]>([]);
-  const [customMsg, setCustomMsg] = useState<string | null>(null);
-  const [customValid, setCustomValid] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-
-  const loadCatalog = useCallback(async () => {
-    try {
-      const [modelsRes, contribRes, cfgRes] = await Promise.all([
-        fetch(MODELS_API, { credentials: "same-origin" }),
-        fetch(CONTRIBUTIONS_API, { credentials: "same-origin" }),
-        fetch(PLUGIN_CONFIG_API, { credentials: "same-origin" }),
-      ]);
-      let list: CatalogModel[] = [];
-      if (modelsRes.ok) {
-        const data = (await modelsRes.json()) as { models?: CatalogModel[] };
-        list = Array.isArray(data.models) ? data.models : [];
-        setModels(list);
-      }
-      if (contribRes.ok) {
-        const data = (await contribRes.json()) as { modules?: string[] };
-        setRunningModules(new Set((data.modules ?? []).map(String)));
-      }
-      const dirByGroup = new Map<string, Record<string, unknown>>();
-      if (cfgRes.ok) {
-        const data = (await cfgRes.json()) as {
-          plugins?: Array<{ name?: string; values?: Record<string, unknown> }>;
-        };
-        for (const group of data.plugins ?? []) {
-          if (group.name) dirByGroup.set(group.name, group.values ?? {});
-        }
-      }
-      const fig = state.figure;
-      if (fig?.driver === "none") {
-        setSelected("none");
-      } else if (fig?.modelId && list.some((m) => m.id === fig.modelId)) {
-        setSelected(fig.modelId);
-      } else if (fig?.driver === ENGINE_META.cubism.driver) {
-        const dir = String(dirByGroup.get("pet-live2d-cubism")?.modelDir ?? "");
-        setCustomEngine("cubism");
-        setCustomDir(dir);
-        setSelected("custom");
-      } else if (fig?.driver === ENGINE_META.coopanion.driver) {
-        const match = list.find((m) => m.pack && m.pack === fig.pack);
-        if (match) {
-          setSelected(match.id);
-        } else {
-          const dir = String(dirByGroup.get("pet-live2d-coopanion")?.packDir ?? "");
-          setCustomEngine("coopanion");
-          setCustomDir(dir);
-          setCustomPack(fig.pack ?? "");
-          setSelected("custom");
-        }
-      } else if (list.length > 0) {
-        setSelected(list[0]!.id);
-      }
-    } catch {
-      // ignore initial load error
-    }
-  }, [state.petId, state.figure?.driver, state.figure?.modelId, state.figure?.pack]);
-
-  useEffect(() => {
-    if (!open) return;
-    void loadCatalog();
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin) return;
-      if (
-        ev.data &&
-        typeof ev.data === "object" &&
-        (ev.data as { type?: unknown }).type === "pet:state-updated"
-      ) {
-        void loadCatalog();
-      }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [open, loadCatalog]);
-
-  const choices = [...models.map((m) => m.id), "custom", "none"];
-  const currentIdx = choices.indexOf(selected);
-  const stepChoice = (delta: number) => {
-    if (choices.length <= 1) return;
-    const nextIdx = ((currentIdx < 0 ? 0 : currentIdx) + delta + choices.length) % choices.length;
-    setSelected(choices[nextIdx]!);
-  };
-
-  const activeBuiltin = models.find((m) => m.id === selected) ?? null;
-  const isCurrentActive =
-    (selected === "none" && state.figure?.driver === "none") ||
-    (activeBuiltin !== null &&
-      state.figure?.driver === activeBuiltin.driver &&
-      (state.figure?.modelId === activeBuiltin.id ||
-        (activeBuiltin.pack !== undefined && state.figure?.pack === activeBuiltin.pack)));
-
-  const inspectCustom = async (
-    dirOverride?: string,
-  ): Promise<{
-    valid: boolean;
-    dir: string;
-    chars: DiscoveredChar[];
-    modelName?: string;
-  }> => {
-    const dir = (dirOverride ?? customDir).trim();
-    if (!dir) {
-      setCustomValid(false);
-      setCustomMsg(copy.folderPlaceholder);
-      return { valid: false, dir: "", chars: [] };
-    }
-    const res = await fetch(`${MODELS_API}/inspect`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dir, engine: customEngine }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      valid?: boolean;
-      dir?: string;
-      message?: string;
-      modelName?: string;
-      characters?: DiscoveredChar[];
-    };
-    const resolvedDir = data.dir || dir;
-    const chars = Array.isArray(data.characters) ? data.characters : [];
-    setCustomDir(resolvedDir);
-    setCustomChars(chars);
-    setCustomValid(Boolean(data.valid));
-    setCustomMsg(data.message ?? null);
-    if (customEngine === "coopanion" && chars.length > 0 && !chars.some((c) => c.id === customPack)) {
-      setCustomPack(chars[0]!.id);
-    }
-    return {
-      valid: Boolean(data.valid),
-      dir: resolvedDir,
-      chars,
-      ...(typeof data.modelName === "string" && data.modelName.trim()
-        ? { modelName: data.modelName.trim() }
-        : {}),
-    };
-  };
-
-  const applySelection = async () => {
-    setBusy(true);
-    try {
-      if (selected === "none") {
-        onFigureChange({ driver: "none", rev: Date.now() });
-        return;
-      }
-      if (selected === "custom") {
-        const res = await inspectCustom();
-        if (!res.valid) {
-          toastError(customMsg || "Invalid model folder.");
-          return;
-        }
-        await ensureDriverAndDir(customEngine, res.dir, runningModules, state.projectId);
-        const pack = customEngine === "coopanion" ? customPack.trim() : "";
-        const ch = res.chars.find((c) => c.id === pack);
-        const characterName = ch?.name || res.modelName || pack || undefined;
-        const characterNameZh = ch?.nameZh || undefined;
-        onFigureChange({
-          driver: ENGINE_META[customEngine].driver,
-          rev: Date.now(),
-          ...(pack ? { pack } : {}),
-          ...(characterName ? { characterName } : {}),
-          ...(characterNameZh ? { characterNameZh } : {}),
-          ...(ch?.description ? { characterAbout: ch.description } : {}),
-        });
-        return;
-      }
-      if (!activeBuiltin) return;
-      let targetDir = activeBuiltin.localDir;
-      if (!activeBuiltin.installed) {
-        const dlRes = await fetch(`${MODELS_API}/${encodeURIComponent(activeBuiltin.id)}/download`, {
-          method: "POST",
-          credentials: "same-origin",
-        });
-        const payload = (await dlRes.json().catch(() => ({}))) as {
-          localDir?: string;
-          message?: string;
-        };
-        if (!dlRes.ok) {
-          throw new Error(payload.message || `Download failed (${dlRes.status})`);
-        }
-        if (payload.localDir) targetDir = payload.localDir;
-      }
-      await ensureDriverAndDir(activeBuiltin.engineId, targetDir, runningModules, state.projectId);
-      onFigureChange({
-        driver: activeBuiltin.driver,
-        modelId: activeBuiltin.id,
-        characterName: activeBuiltin.name,
-        ...(activeBuiltin.nameZh ? { characterNameZh: activeBuiltin.nameZh } : {}),
-        characterAbout: activeBuiltin.description,
-        rev: Date.now(),
-        ...(activeBuiltin.pack ? { pack: activeBuiltin.pack } : {}),
-      });
-      await loadCatalog();
-    } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const labelOf = (item: { name: string; nameZh?: string }) =>
-    state.language === "zh" ? item.nameZh || item.name : item.name;
+  if (!open) return null;
   const activeChar = describeActiveCharacter(
     { pet: { name: state.name, figure: state.figure } },
     state.language,
   );
-  const thumbUrl =
-    activeBuiltin && activeBuiltin.installed && activeBuiltin.hasLocalThumb
-      ? `${MODELS_API}/preview?model=${encodeURIComponent(activeBuiltin.id)}`
-      : null;
-
   return (
     <div data-pet-appearance-card>
-      <RuledSection
-        title={copy.appearanceTitle}
-        actions={
-          <Pill>
-            {currentIdx >= 0 && choices.length > 0
-              ? `${activeChar.displayName} · ${currentIdx + 1}/${choices.length}`
-              : activeChar.displayName}
-          </Pill>
-        }
-      >
-        <Card padding="md" className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              aria-label={copy.prev}
-              disabled={choices.length <= 1 || busy}
-              onClick={() => stepChoice(-1)}
-            >
-              <GlyphIcon d={ICONS.chevronLeft} size={14} />
-            </Button>
-            <div className="min-w-0 flex-1">
-              <Select
-                value={selected}
-                onChange={(e) => setSelected(e.target.value)}
-                aria-label={copy.appearanceTitle}
-                size="sm"
-                disabled={busy}
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
-                  </option>
-                ))}
-                <option value="custom">{copy.customOption}</option>
-                <option value="none">{copy.noneOption}</option>
-              </Select>
-            </div>
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              aria-label={copy.next}
-              disabled={choices.length <= 1 || busy}
-              onClick={() => stepChoice(1)}
-            >
-              <GlyphIcon d={ICONS.chevronRight} size={14} />
-            </Button>
-          </div>
-
-          {activeBuiltin && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "128px minmax(0, 1fr)",
-                gap: "16px",
-                alignItems: "center",
-              }}
-            >
-              <div
-                className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-inset p-2"
-                style={{
-                  width: "128px",
-                  height: "128px",
-                  backgroundImage:
-                    "radial-gradient(rgba(148, 163, 184, 0.24) 1px, transparent 1px)",
-                  backgroundSize: "12px 12px",
-                }}
-              >
-                {thumbUrl ? (
-                  <img
-                    src={thumbUrl}
-                    alt={labelOf(activeBuiltin)}
-                    style={{ maxWidth: "100%", maxHeight: "108px", objectFit: "contain" }}
-                  />
-                ) : (
-                  <Text variant="caption" className="text-center">
-                    {activeBuiltin.installed ? copy.previewNone : copy.previewWaitDownload}
-                  </Text>
-                )}
-              </div>
-
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-sm font-medium text-fg">
-                      {labelOf(activeBuiltin)}
-                    </span>
-                    <Pill tone="info">{activeBuiltin.engine}</Pill>
-                  </div>
-                  <Pill tone={activeBuiltin.installed ? "success" : "neutral"}>
-                    {busy
-                      ? copy.downloading
-                      : activeBuiltin.installed
-                        ? copy.ready
-                        : copy.notInstalled}
-                  </Pill>
-                </div>
-                <Text variant="small" className="block text-fg-muted">
-                  {activeBuiltin.description}
-                </Text>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button
-                    variant={isCurrentActive ? "secondary" : "primary"}
-                    size="sm"
-                    disabled={busy || isCurrentActive}
-                    loading={busy}
-                    onClick={() => void applySelection()}
-                  >
-                    {busy
-                      ? copy.downloading
-                      : isCurrentActive
-                        ? copy.applied
-                        : activeBuiltin.installed
-                          ? copy.apply
-                          : copy.downloadAndUse}
-                  </Button>
-                  {activeBuiltin.previewPageUrl && (
-                    <Link
-                      href={activeBuiltin.previewPageUrl}
-                      external
-                      variant="standalone"
-                      className="text-xs"
-                    >
-                      {copy.officialPreview}
-                    </Link>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {selected === "custom" && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field label={copy.engine}>
-                  <Select
-                    value={customEngine}
-                    onChange={(e) => {
-                      setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
-                      setCustomChars([]);
-                      setCustomValid(false);
-                      setCustomMsg(null);
-                    }}
-                    size="sm"
-                  >
-                    <option value="coopanion">Coopanion</option>
-                    <option value="cubism">Live2D Cubism 5</option>
-                  </Select>
-                </Field>
-                <div className="sm:col-span-2">
-                  <Field label={copy.folderLabel}>
-                    <div className="flex gap-2">
-                      <div className="min-w-0 flex-1">
-                        <Input
-                          value={customDir}
-                          onChange={(e) => setCustomDir(e.target.value)}
-                          placeholder={copy.folderPlaceholder}
-                          size="sm"
-                        />
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        leading={<GlyphIcon d={ICONS.folder} size={13} />}
-                        onClick={() => setPickerOpen(true)}
-                      >
-                        {copy.browse}
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={() => void inspectCustom()}>
-                        {copy.load}
-                      </Button>
-                    </div>
-                  </Field>
-                </div>
-              </div>
-              {customEngine === "coopanion" && customChars.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text variant="label">{copy.character}</Text>
-                  {customChars.map((ch) => (
-                    <Button
-                      key={ch.id}
-                      size="xs"
-                      variant={customPack === ch.id ? "primary" : "secondary"}
-                      onClick={() => setCustomPack(ch.id)}
-                    >
-                      {labelOf(ch) || ch.id}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {customMsg && (
-                <Notice tone={customValid ? "success" : "danger"}>{customMsg}</Notice>
-              )}
-              <div className="flex justify-end">
-                <Button variant="primary" size="sm" disabled={busy} onClick={() => void applySelection()}>
-                  {copy.apply}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {selected === "none" && (
-            <div className="flex justify-end">
-              <Button
-                variant={isCurrentActive ? "secondary" : "primary"}
-                size="sm"
-                disabled={busy || isCurrentActive}
-                onClick={() => void applySelection()}
-              >
-                {isCurrentActive ? copy.applied : copy.apply}
-              </Button>
-            </div>
-          )}
-        </Card>
-      </RuledSection>
-
-      <FolderPickerModal
-        open={pickerOpen}
+      <ModelPicker
         language={state.language}
-        initialPath={customDir}
+        mode="settings"
         projectId={state.projectId}
-        onClose={() => setPickerOpen(false)}
-        onSelect={(dir) => {
-          setCustomDir(dir);
-          void inspectCustom(dir);
-        }}
+        activeFigure={state.figure}
+        activeDisplayName={activeChar.displayName}
+        onApplyFigure={onFigureChange}
       />
     </div>
   );
@@ -770,6 +279,7 @@ export function SharedHabitsCard({
   onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
+  const sharedCopy = PET_COPY[state.language] ?? PET_COPY.zh;
   return (
     <div data-pet-shared-habits-card>
       <RuledSection title={copy.sharedHabitsTitle} actions={<Pill>{copy.sharedBadge}</Pill>}>
@@ -784,7 +294,7 @@ export function SharedHabitsCard({
               >
                 {AREA_KEYS.map((value) => (
                   <option key={value} value={value}>
-                    {copy.areas[value]}
+                    {sharedCopy.areas[value]}
                   </option>
                 ))}
               </Select>
@@ -800,7 +310,7 @@ export function SharedHabitsCard({
               >
                 {TALK_KEYS.map((value) => (
                   <option key={value} value={value}>
-                    {copy.talks[value]}
+                    {sharedCopy.talks[value]}
                   </option>
                 ))}
               </Select>

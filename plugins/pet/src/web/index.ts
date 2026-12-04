@@ -18,16 +18,15 @@ export type {
 import { PetWebModule } from "./module.js";
 export { PetWebModule };
 export {
-  CheckInCard,
   HabitCard,
   PET_COPY,
   PetMenu,
-  ShopCard,
   StatusCard,
   UsageCard,
   UsageGraph,
 } from "./panel.js";
 export { FolderPickerModal } from "./folder-picker.js";
+export { ModelPicker } from "./model-picker.js";
 export { PetCreatorForm } from "./pet-creator.js";
 export {
   AppearanceCard,
@@ -35,7 +34,8 @@ export {
   PetIdentityCard,
   SharedHabitsCard,
 } from "./settings-cards.js";
-export { PetEmbedPage, PetPage, PetStageLayer } from "./stage-layer.js";
+export { PetEmbedPage, PetPage } from "./pet-dashboard.js";
+export { PetStageLayer } from "./stage-layer.js";
 export {
   buildMultiPetPatch,
   createPetId,

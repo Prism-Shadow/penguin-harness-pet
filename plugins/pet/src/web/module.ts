@@ -15,7 +15,8 @@ import {
   type CreatePetFigure,
   type PetFigureDriverContribution,
 } from "./contract.js";
-import { PetEmbedPage, PetPage, PetStageLayer } from "./stage-layer.js";
+import { PetEmbedPage, PetPage } from "./pet-dashboard.js";
+import { PetStageLayer } from "./stage-layer.js";
 
 @Module({
   contributes: {
