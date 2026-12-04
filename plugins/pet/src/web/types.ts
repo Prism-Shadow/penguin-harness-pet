@@ -43,25 +43,14 @@ export interface PanelState {
   checkedInToday: boolean;
   /** Consecutive days signed in (including today once taken, or the streak that continues today). */
   streak: number;
-  dialogOpen: boolean;
   /** Screen position for the right-click context menu; `null` = closed. */
   menuAt: { x: number; y: number } | null;
 }
 
-export interface PanelCallbacks {
+export interface PetMenuCallbacks {
   onFeed(): void;
-  onBuyFood(): void;
-  onCheckIn(): void;
   onChat(): void;
   onToggleRest(): void;
-  onAreaChange(area: RoamArea | "shared"): void;
-  onTalkChange(talk: TalkFreq | "shared"): void;
-  onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
-  onVisibleChange(visible: boolean): void;
-  onFigureChange(figure: Record<string, unknown>): void;
-  onAgentChange(projectId: string, agentId: string): void;
-  onCleaned(nextState: Record<string, unknown>): void;
-  onOpenSettings(): void;
-  onCloseDialog(): void;
+  onOpenWorkbench(): void;
   onCloseMenu(): void;
 }

@@ -21,16 +21,24 @@ export {
   CheckInCard,
   HabitCard,
   PET_COPY,
-  PetDialog,
   PetMenu,
   ShopCard,
   StatusCard,
   UsageCard,
   UsageGraph,
 } from "./panel.js";
+export { FolderPickerModal } from "./folder-picker.js";
+export { CreatePetModal, PetCreatorForm } from "./pet-creator.js";
+export {
+  AppearanceCard,
+  DangerZoneCard,
+  PetIdentityCard,
+  SharedHabitsCard,
+} from "./settings-cards.js";
 export { PetEmbedPage, PetPage, PetStageLayer } from "./stage-layer.js";
 export {
   buildMultiPetPatch,
+  createPetId,
   defaultSlotX,
   normalizeMultiPet,
   petIdOf,
@@ -43,7 +51,7 @@ export type {
   SharedPetDoc,
   StoredPetDoc,
 } from "./multi-pet.js";
-export type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+export type { PanelState, PetLanguage, PetMenuCallbacks, RoamArea, TalkFreq } from "./types.js";
 export {
   addDays,
   dayWindow,

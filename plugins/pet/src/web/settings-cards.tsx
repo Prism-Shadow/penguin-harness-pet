@@ -1,9 +1,9 @@
 /**
- * Settings cards shared by the pet's right-click settings dialog (`PetDialog`) and `/pet` page
- * (`PetPage`):
- *   - `AppearanceCard` — switch Live2D / Coopanion models with Prev/Next, dropdown, preview,
- *     on-demand download, or a custom local folder.
- *   - `AgentCard` — view and pick which Agent drives the pet's live conversation.
+ * Settings cards mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`):
+ *   - `PetIdentityCard`  — rename pet, pick chat Agent (shared Agents allowed), toggle desktop visibility.
+ *   - `AppearanceCard`   — switch built-in Live2D/Coopanion models, download, or browse a local folder.
+ *   - `SharedHabitsCard` — configure shared default roam area & chatter inherited across pets.
+ *   - `DangerZoneCard`   — selective, confirmed cleanup of pet state, shared data, driver paths, or models.
  */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -16,62 +16,38 @@ import {
   Input,
   PrefRow,
   Select,
+  ToggleRow,
   toastError,
   toastSuccess,
 } from "@prismshadow/penguin-ui";
 import { describeActiveCharacter, resolvePetAgent } from "./agent-chat.js";
-import type { PanelState, PetLanguage } from "./types.js";
+import { FolderPickerModal } from "./folder-picker.js";
+import {
+  CONTRIBUTIONS_API,
+  ENGINE_META,
+  MODELS_API,
+  PLUGIN_CONFIG_API,
+  STATE_API,
+  ensureDriverAndDir,
+  listProjectAgents,
+  notifyPetStateUpdated,
+  type AgentOption,
+  type CatalogModel,
+  type DiscoveredChar,
+} from "./model-client.js";
+import type { PanelState, RoamArea, TalkFreq } from "./types.js";
 
-const STATE_API = "/api/plugins/@penguinharness/pet/state";
-const MODELS_API = "/api/plugins/@penguinharness/pet/models";
-const CONTRIBUTIONS_API = "/api/contributions";
-const PLUGIN_CONFIG_API = "/api/admin/plugin-config";
-const PROJECTS_API = "/api/projects";
-
-interface CatalogModel {
-  id: string;
-  name: string;
-  nameZh?: string;
-  description: string;
-  engine: "Coopanion" | "Live2D Cubism 5";
-  engineId: "coopanion" | "cubism";
-  driver: string;
-  pack?: string;
-  installed: boolean;
-  hasLocalThumb: boolean;
-  localDir: string;
-}
-
-interface DiscoveredChar {
-  id: string;
-  name: string;
-  nameZh?: string;
-  description: string;
-  hasLocalThumb: boolean;
-}
-
-interface AgentOption {
-  agentId: string;
-  name: string;
-}
-
-const ENGINE_META = {
-  coopanion: {
-    driver: "@penguinharness/pet-live2d-coopanion",
-    serverModule: "PetLive2dCoopanion",
-    configGroup: "pet-live2d-coopanion",
-    dirKey: "packDir",
-  },
-  cubism: {
-    driver: "@penguinharness/pet-live2d-cubism",
-    serverModule: "PetLive2dCubism",
-    configGroup: "pet-live2d-cubism",
-    dirKey: "modelDir",
-  },
-} as const;
+const AREA_KEYS: readonly RoamArea[] = ["page", "lower", "dock", "spot"];
+const TALK_KEYS: readonly TalkFreq[] = ["off", "rare", "normal", "chatty"];
 
 const COPY = {
   zh: {
+    identityTitle: "基本信息",
+    nameLabel: "名称",
+    saveName: "保存",
+    agentLabel: "对话 Agent",
+    agentLoading: "读取中…",
+    visibleLabel: "桌面显示",
     appearanceTitle: "形象",
     prev: "上一个",
     next: "下一个",
@@ -84,21 +60,24 @@ const COPY = {
     apply: "应用",
     applied: "当前",
     engine: "引擎",
-    folder: "目录",
     folderPlaceholder: "模型目录绝对路径",
+    browse: "浏览…",
     load: "校验",
     character: "角色",
     noPreview: "未下载",
-    agentTitle: "Agent",
-    agentLabel: "对话 Agent",
-    agentLoading: "读取中…",
+    sharedHabitsTitle: "共享默认习惯",
+    sharedBadge: "多宠共享",
+    areaLabel: "默认活动范围",
+    talkLabel: "默认主动说话",
+    areas: { page: "全屏", lower: "下半屏", dock: "底部边缘", spot: "原地" } as Record<RoamArea, string>,
+    talks: { off: "关闭", rare: "偶尔", normal: "正常", chatty: "频繁" } as Record<TalkFreq, string>,
     dangerTitle: "危险区域",
     optChatLabel: "清除对话绑定",
     optChatHint: "保留 Agent 历史会话",
     optStateLabel: (multi: boolean, name: string) =>
-      multi ? `移除宠物（${name}）` : "重置宠物状态",
+      multi ? `删除宠物（${name}）` : "重置当前宠物",
     optStateHint: (multi: boolean) =>
-      multi ? "保留共享库存与其他宠物" : "饱食度、昵称、习惯与当前形象",
+      multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
     optSharedLabel: "重置全部宠物与共享数据",
     optSharedHint: "共享库存、代币、签到与全部宠物",
     optDriverLabel: "清空驱动目录配置",
@@ -115,8 +94,15 @@ const COPY = {
     confirmBtn: "确认清理",
     cancelBtn: "取消",
     cleanedToast: (count: number) => `已清理 ${count} 项`,
+    savedToast: "已保存",
   },
   en: {
+    identityTitle: "Basics",
+    nameLabel: "Name",
+    saveName: "Save",
+    agentLabel: "Chat Agent",
+    agentLoading: "Loading…",
+    visibleLabel: "Show on desktop",
     appearanceTitle: "Appearance",
     prev: "Previous",
     next: "Next",
@@ -129,19 +115,27 @@ const COPY = {
     apply: "Apply",
     applied: "Active",
     engine: "Engine",
-    folder: "Folder",
     folderPlaceholder: "/path/to/model",
+    browse: "Browse…",
     load: "Load",
     character: "Character",
     noPreview: "Not downloaded",
-    agentTitle: "Agent",
-    agentLabel: "Chat Agent",
-    agentLoading: "Loading…",
+    sharedHabitsTitle: "Shared Default Habits",
+    sharedBadge: "Shared",
+    areaLabel: "Default roam area",
+    talkLabel: "Default chatter",
+    areas: {
+      page: "Whole page",
+      lower: "Lower half",
+      dock: "Bottom edge",
+      spot: "Stay in place",
+    } as Record<RoamArea, string>,
+    talks: { off: "Off", rare: "Rare", normal: "Normal", chatty: "Frequent" } as Record<TalkFreq, string>,
     dangerTitle: "Danger Zone",
     optChatLabel: "Clear chat link",
     optChatHint: "Keeps Agent chat history",
     optStateLabel: (multi: boolean, name: string) =>
-      multi ? `Remove pet (${name})` : "Reset pet state",
+      multi ? `Delete pet (${name})` : "Reset current pet",
     optStateHint: (multi: boolean) =>
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset all pets & shared data",
@@ -161,70 +155,136 @@ const COPY = {
     confirmBtn: "Clean",
     cancelBtn: "Cancel",
     cleanedToast: (count: number) => `Cleaned ${count} item(s)`,
+    savedToast: "Saved",
   },
 } as const;
 
-async function resolveDefaultProjectId(): Promise<string> {
-  try {
-    const res = await fetch(PROJECTS_API, { credentials: "same-origin" });
-    if (!res.ok) return "default_project";
-    const body = (await res.json()) as {
-      projects?: Array<{ projectId?: string; id?: string }>;
-    };
-    const first = body.projects?.[0];
-    return first?.projectId || first?.id || "default_project";
-  } catch {
-    return "default_project";
-  }
-}
+export function PetIdentityCard({
+  state,
+  open,
+  onRename,
+  onAgentChange,
+  onVisibleChange,
+}: {
+  state: PanelState;
+  open: boolean;
+  onRename(name: string): void;
+  onAgentChange(projectId: string, agentId: string): void;
+  onVisibleChange(visible: boolean): void;
+}) {
+  const copy = COPY[state.language] ?? COPY.zh;
+  const [nameDraft, setNameDraft] = useState(state.name);
+  const [projectId, setProjectId] = useState(state.projectId ?? "");
+  const [activeAgentId, setActiveAgentId] = useState(state.agentId ?? "");
+  const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [loading, setLoading] = useState(false);
 
-async function ensureDriverAndDir(
-  engineId: "coopanion" | "cubism",
-  dir: string,
-  runningModules: ReadonlySet<string>,
-): Promise<void> {
-  const meta = ENGINE_META[engineId];
-  if (!runningModules.has(meta.serverModule)) {
-    const projectId = await resolveDefaultProjectId();
-    const installedUrl = `${PROJECTS_API}/${encodeURIComponent(projectId)}/plugins/installed`;
-    // Prefer POST (this server's own plugin table) so drivers can be uninstalled cleanly via UI.
-    const postRes = await fetch(installedUrl, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ specifier: meta.driver }),
-    });
-    if (!postRes.ok) {
-      let existing: string[] = [];
-      const getRes = await fetch(installedUrl, { credentials: "same-origin" });
-      if (getRes.ok) {
-        const data = (await getRes.json()) as {
-          plugins?: Array<{ specifier?: string; everywhere?: boolean }>;
-        };
-        existing = (data.plugins ?? [])
-          .filter((p) => typeof p.specifier === "string" && p.everywhere === true)
-          .map((p) => p.specifier!);
+  useEffect(() => {
+    setNameDraft(state.name);
+  }, [state.petId, state.name]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const resolved = await resolvePetAgent({
+          pet: { projectId: state.projectId, agentId: state.agentId },
+        });
+        if (cancelled) return;
+        setProjectId(resolved.projectId);
+        setActiveAgentId(resolved.agentId);
+        const list = await listProjectAgents(resolved.projectId);
+        if (!cancelled) setAgents(list);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      const nextList = existing.includes(meta.driver) ? existing : [...existing, meta.driver];
-      await fetch(installedUrl, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ plugins: nextList }),
-      });
-    }
-  }
-  if (dir) {
-    const cfgRes = await fetch(PLUGIN_CONFIG_API, {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: meta.configGroup, values: { [meta.dirKey]: dir } }),
-    });
-    if (!cfgRes.ok) {
-      throw new Error(`Could not save model folder (${cfgRes.status})`);
-    }
-  }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, state.petId, state.projectId, state.agentId]);
+
+  const currentAgent = agents.find((a) => a.agentId === activeAgentId);
+  const badgeText = activeAgentId
+    ? currentAgent && currentAgent.name !== activeAgentId
+      ? `${currentAgent.name} (${activeAgentId})`
+      : activeAgentId
+    : copy.agentLoading;
+  const trimmedName = nameDraft.trim();
+  const nameDirty = trimmedName.length > 0 && trimmedName !== state.name;
+
+  return (
+    <Card padding="md" className="space-y-1" data-pet-identity-card>
+      <CardHeader
+        title={copy.identityTitle}
+        actions={
+          <Badge tone="info" data-pet-active-agent={activeAgentId}>
+            {badgeText}
+          </Badge>
+        }
+      />
+      <div className="divide-y divide-line-muted">
+        <PrefRow label={copy.nameLabel}>
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!nameDirty) return;
+              onRename(trimmedName);
+              toastSuccess(copy.savedToast);
+            }}
+          >
+            <div className="w-40">
+              <Input
+                size="sm"
+                maxLength={40}
+                value={nameDraft}
+                aria-label={copy.nameLabel}
+                onChange={(e) => setNameDraft(e.target.value)}
+              />
+            </div>
+            <Button type="submit" size="sm" variant="secondary" disabled={!nameDirty}>
+              {copy.saveName}
+            </Button>
+          </form>
+        </PrefRow>
+        <PrefRow label={copy.agentLabel}>
+          <div className="w-56">
+            <Select
+              value={activeAgentId}
+              disabled={loading || agents.length === 0}
+              aria-label={copy.agentLabel}
+              size="sm"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setActiveAgentId(nextId);
+                if (projectId && nextId) {
+                  onAgentChange(projectId, nextId);
+                }
+              }}
+            >
+              {agents.length === 0 ? (
+                <option value={activeAgentId}>{badgeText}</option>
+              ) : (
+                agents.map((a) => (
+                  <option key={a.agentId} value={a.agentId}>
+                    {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                  </option>
+                ))
+              )}
+            </Select>
+          </div>
+        </PrefRow>
+        <ToggleRow
+          label={copy.visibleLabel}
+          checked={state.visible}
+          onChange={onVisibleChange}
+        />
+      </div>
+    </Card>
+  );
 }
 
 export function AppearanceCard({
@@ -247,6 +307,7 @@ export function AppearanceCard({
   const [customChars, setCustomChars] = useState<DiscoveredChar[]>([]);
   const [customMsg, setCustomMsg] = useState<string | null>(null);
   const [customValid, setCustomValid] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -301,14 +362,18 @@ export function AppearanceCard({
     } catch {
       // ignore initial load error
     }
-  }, [state.figure?.driver, state.figure?.modelId, state.figure?.pack]);
+  }, [state.petId, state.figure?.driver, state.figure?.modelId, state.figure?.pack]);
 
   useEffect(() => {
     if (!open) return;
     void loadCatalog();
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return;
-      if (ev.data && typeof ev.data === "object" && (ev.data as { type?: unknown }).type === "pet:state-updated") {
+      if (
+        ev.data &&
+        typeof ev.data === "object" &&
+        (ev.data as { type?: unknown }).type === "pet:state-updated"
+      ) {
         void loadCatalog();
       }
     };
@@ -332,13 +397,15 @@ export function AppearanceCard({
       (state.figure?.modelId === activeBuiltin.id ||
         (activeBuiltin.pack !== undefined && state.figure?.pack === activeBuiltin.pack)));
 
-  const inspectCustom = async (): Promise<{
+  const inspectCustom = async (
+    dirOverride?: string,
+  ): Promise<{
     valid: boolean;
     dir: string;
     chars: DiscoveredChar[];
     modelName?: string;
   }> => {
-    const dir = customDir.trim();
+    const dir = (dirOverride ?? customDir).trim();
     if (!dir) {
       setCustomValid(false);
       setCustomMsg(copy.folderPlaceholder);
@@ -389,7 +456,7 @@ export function AppearanceCard({
           toastError(customMsg || "Invalid model folder.");
           return;
         }
-        await ensureDriverAndDir(customEngine, res.dir, runningModules);
+        await ensureDriverAndDir(customEngine, res.dir, runningModules, state.projectId);
         const pack = customEngine === "coopanion" ? customPack.trim() : "";
         const ch = res.chars.find((c) => c.id === pack);
         const characterName = ch?.name || res.modelName || pack || undefined;
@@ -420,7 +487,7 @@ export function AppearanceCard({
         }
         if (payload.localDir) targetDir = payload.localDir;
       }
-      await ensureDriverAndDir(activeBuiltin.engineId, targetDir, runningModules);
+      await ensureDriverAndDir(activeBuiltin.engineId, targetDir, runningModules, state.projectId);
       onFigureChange({
         driver: activeBuiltin.driver,
         modelId: activeBuiltin.id,
@@ -514,7 +581,13 @@ export function AppearanceCard({
           ) : (
             <div
               className="flex items-center justify-center rounded border border-line text-center text-fg-muted"
-              style={{ width: "56px", height: "56px", fontSize: "10px", padding: "4px", flexShrink: 0 }}
+              style={{
+                width: "56px",
+                height: "56px",
+                fontSize: "10px",
+                padding: "4px",
+                flexShrink: 0,
+              }}
             >
               {activeBuiltin.engine === "Coopanion" ? copy.noPreview : "Live2D"}
             </div>
@@ -569,12 +642,17 @@ export function AppearanceCard({
               <option value="cubism">Live2D Cubism 5</option>
             </Select>
             <div className="flex gap-1.5 sm:col-span-2">
-              <Input
-                value={customDir}
-                onChange={(e) => setCustomDir(e.target.value)}
-                placeholder={copy.folderPlaceholder}
-                size="sm"
-              />
+              <div className="min-w-0 flex-1">
+                <Input
+                  value={customDir}
+                  onChange={(e) => setCustomDir(e.target.value)}
+                  placeholder={copy.folderPlaceholder}
+                  size="sm"
+                />
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => setPickerOpen(true)}>
+                {copy.browse}
+              </Button>
               <Button variant="secondary" size="sm" onClick={() => void inspectCustom()}>
                 {copy.load}
               </Button>
@@ -586,11 +664,11 @@ export function AppearanceCard({
               {customChars.map((ch) => (
                 <Button
                   key={ch.id}
-                  size="sm"
+                  size="xs"
                   variant={customPack === ch.id ? "primary" : "secondary"}
                   onClick={() => setCustomPack(ch.id)}
                 >
-                  {ch.name || ch.id}
+                  {labelOf(ch) || ch.id}
                 </Button>
               ))}
             </div>
@@ -598,7 +676,11 @@ export function AppearanceCard({
           {customMsg && (
             <div
               className="text-xs"
-              style={{ color: customValid ? "var(--ui-success, #15803d)" : "var(--ui-danger, #dc2626)" }}
+              style={{
+                color: customValid
+                  ? "var(--ui-success, #15803d)"
+                  : "var(--ui-tone-danger-fg, #dc2626)",
+              }}
             >
               {customMsg}
             </div>
@@ -623,107 +705,70 @@ export function AppearanceCard({
           </Button>
         </div>
       )}
+
+      <FolderPickerModal
+        open={pickerOpen}
+        language={state.language}
+        initialPath={customDir}
+        projectId={state.projectId}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(dir) => {
+          setCustomDir(dir);
+          void inspectCustom(dir);
+        }}
+      />
     </Card>
   );
 }
 
-export function AgentCard({
+export function SharedHabitsCard({
   state,
-  open,
-  onAgentChange,
+  onSharedHabitChange,
 }: {
   state: PanelState;
-  open: boolean;
-  onAgentChange(projectId: string, agentId: string): void;
+  onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
-  const [projectId, setProjectId] = useState(state.projectId ?? "");
-  const [activeAgentId, setActiveAgentId] = useState(state.agentId ?? "");
-  const [agents, setAgents] = useState<AgentOption[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      try {
-        const resolved = await resolvePetAgent({
-          pet: { projectId: state.projectId, agentId: state.agentId },
-        });
-        if (cancelled) return;
-        setProjectId(resolved.projectId);
-        setActiveAgentId(resolved.agentId);
-        const res = await fetch(
-          `${PROJECTS_API}/${encodeURIComponent(resolved.projectId)}/agents`,
-          { credentials: "same-origin" },
-        );
-        if (!res.ok || cancelled) return;
-        const body = (await res.json()) as {
-          agents?: Array<{ agentId?: string; name?: string; system?: boolean }>;
-        };
-        const list = (body.agents ?? [])
-          .filter(
-            (a) =>
-              typeof a.agentId === "string" &&
-              a.agentId !== "" &&
-              a.agentId !== "system_agent" &&
-              !a.system,
-          )
-          .map((a) => ({
-            agentId: a.agentId!,
-            name: typeof a.name === "string" && a.name.trim() ? a.name.trim() : a.agentId!,
-          }));
-        if (!cancelled) setAgents(list);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, state.projectId, state.agentId]);
-
-  const currentAgent = agents.find((a) => a.agentId === activeAgentId);
-  const badgeText = activeAgentId
-    ? currentAgent && currentAgent.name !== activeAgentId
-      ? `${currentAgent.name} (${activeAgentId})`
-      : activeAgentId
-    : copy.agentLoading;
-
   return (
-    <Card padding="md" className="space-y-1" data-pet-agent-card>
+    <Card padding="md" className="space-y-1" data-pet-shared-habits-card>
       <CardHeader
-        title={copy.agentTitle}
-        actions={<Badge tone="info" data-pet-active-agent={activeAgentId}>{badgeText}</Badge>}
+        title={copy.sharedHabitsTitle}
+        actions={<Badge tone="neutral">{copy.sharedBadge}</Badge>}
       />
-      <PrefRow label={copy.agentLabel}>
-        <div className="w-48">
-          <Select
-            value={activeAgentId}
-            disabled={loading || agents.length === 0}
-            aria-label={copy.agentLabel}
-            size="sm"
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setActiveAgentId(nextId);
-              if (projectId && nextId) {
-                onAgentChange(projectId, nextId);
-              }
-            }}
-          >
-            {agents.length === 0 ? (
-              <option value={activeAgentId}>{badgeText}</option>
-            ) : (
-              agents.map((a) => (
-                <option key={a.agentId} value={a.agentId}>
-                  {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+      <div className="divide-y divide-line-muted">
+        <PrefRow label={copy.areaLabel}>
+          <div className="w-48">
+            <Select
+              size="sm"
+              value={state.sharedArea}
+              aria-label={copy.areaLabel}
+              onChange={(e) => onSharedHabitChange({ area: e.target.value as RoamArea })}
+            >
+              {AREA_KEYS.map((value) => (
+                <option key={value} value={value}>
+                  {copy.areas[value]}
                 </option>
-              ))
-            )}
-          </Select>
-        </div>
-      </PrefRow>
+              ))}
+            </Select>
+          </div>
+        </PrefRow>
+        <PrefRow label={copy.talkLabel}>
+          <div className="w-48">
+            <Select
+              size="sm"
+              value={state.sharedTalk}
+              aria-label={copy.talkLabel}
+              onChange={(e) => onSharedHabitChange({ talk: e.target.value as TalkFreq })}
+            >
+              {TALK_KEYS.map((value) => (
+                <option key={value} value={value}>
+                  {copy.talks[value]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </PrefRow>
+      </div>
     </Card>
   );
 }
@@ -782,7 +827,11 @@ export function DangerZoneCard({
     void loadModelsInfo();
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return;
-      if (ev.data && typeof ev.data === "object" && (ev.data as { type?: unknown }).type === "pet:state-updated") {
+      if (
+        ev.data &&
+        typeof ev.data === "object" &&
+        (ev.data as { type?: unknown }).type === "pet:state-updated"
+      ) {
         void loadModelsInfo();
       }
     };
@@ -853,14 +902,7 @@ export function DangerZoneCard({
       setConfirmOpen(false);
       setSelection(EMPTY_CLEANUP_SELECTION);
       onCleaned(payload.state && typeof payload.state === "object" ? payload.state : {});
-      window.postMessage({ type: "pet:state-updated" }, window.location.origin);
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "pet:state-updated" }, window.location.origin);
-        }
-      } catch {
-        // ignore cross-origin framing
-      }
+      notifyPetStateUpdated();
       void loadModelsInfo();
       toastSuccess(copy.cleanedToast(count));
     } catch (err) {
@@ -875,9 +917,7 @@ export function DangerZoneCard({
       <Card padding="md" className="space-y-1" data-pet-danger-zone>
         <CardHeader
           title={
-            <span style={{ color: "var(--ui-tone-danger-fg, #dc2626)" }}>
-              {copy.dangerTitle}
-            </span>
+            <span style={{ color: "var(--ui-tone-danger-fg, #dc2626)" }}>{copy.dangerTitle}</span>
           }
           actions={
             <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
@@ -928,7 +968,9 @@ export function DangerZoneCard({
           className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted"
           style={{ paddingTop: "12px", paddingLeft: "12px", paddingRight: "4px" }}
         >
-          <span className="text-xs text-fg-muted">{copy.selectedSummary(selectedItems.length)}</span>
+          <span className="text-xs text-fg-muted">
+            {copy.selectedSummary(selectedItems.length)}
+          </span>
           <Button
             variant="danger"
             size="sm"

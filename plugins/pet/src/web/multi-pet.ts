@@ -78,7 +78,16 @@ export interface NormalizedShared {
 export interface NormalizedPetPool {
   shared: NormalizedShared;
   pets: PetRecord[];
-  activePetId: string;
+  activePetId: string | null;
+}
+
+/** Generates a unique weak-bound pet id so multiple pets may share the same Agent. */
+export function createPetId(existingIds: ReadonlySet<string> = new Set()): string {
+  const base = `pet_${Date.now().toString(36)}`;
+  if (!existingIds.has(base)) return base;
+  let seq = 2;
+  while (existingIds.has(`${base}_${seq}`)) seq++;
+  return `${base}_${seq}`;
 }
 
 export function petIdOf(projectId?: string | null, agentId?: string | null): string {
@@ -180,34 +189,45 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
         Boolean(p.agentId) ||
         Boolean(p.name),
     );
-    pets = real.length > 0 ? real : mapped;
+    pets = real;
   } else {
-    const legacyId = petIdOf(legacy.projectId, legacy.agentId);
-    pets = [
-      {
-        id: legacyId,
-        ...(legacy.projectId ? { projectId: legacy.projectId } : {}),
-        ...(legacy.agentId ? { agentId: legacy.agentId } : {}),
-        ...(legacy.name ? { name: legacy.name } : {}),
-        ...(legacy.figureNames ? { figureNames: legacy.figureNames } : {}),
-        ...(typeof legacy.fullness === "number" ? { fullness: legacy.fullness } : {}),
-        ...(legacy.area ? { area: legacy.area } : {}),
-        ...(legacy.talk ? { talk: legacy.talk } : {}),
-        visible: legacy.visible !== false,
-        ...(typeof legacy.slotX === "number" ? { slotX: legacy.slotX } : {}),
-        ...(legacy.onboarded === true ? { onboarded: true } : {}),
-        ...(legacy.chatSessionId ? { chatSessionId: legacy.chatSessionId } : {}),
-        ...(legacy.chatFigureKey ? { chatFigureKey: legacy.chatFigureKey } : {}),
-        ...(legacy.figure ? { figure: legacy.figure } : {}),
-        ...(doc.mood ? { mood: doc.mood } : {}),
-      },
-    ];
+    const hasLegacyPet =
+      legacy.onboarded === true ||
+      Boolean(legacy.figure) ||
+      (typeof legacy.name === "string" && legacy.name.trim() !== "") ||
+      (typeof legacy.agentId === "string" && legacy.agentId.trim() !== "");
+    if (hasLegacyPet) {
+      const legacyId = petIdOf(legacy.projectId, legacy.agentId);
+      pets = [
+        {
+          id: legacyId,
+          ...(legacy.projectId ? { projectId: legacy.projectId } : {}),
+          ...(legacy.agentId ? { agentId: legacy.agentId } : {}),
+          ...(legacy.name ? { name: legacy.name } : {}),
+          ...(legacy.figureNames ? { figureNames: legacy.figureNames } : {}),
+          ...(typeof legacy.fullness === "number" ? { fullness: legacy.fullness } : {}),
+          ...(legacy.area ? { area: legacy.area } : {}),
+          ...(legacy.talk ? { talk: legacy.talk } : {}),
+          visible: legacy.visible !== false,
+          ...(typeof legacy.slotX === "number" ? { slotX: legacy.slotX } : {}),
+          ...(legacy.onboarded === true ? { onboarded: true } : {}),
+          ...(legacy.chatSessionId ? { chatSessionId: legacy.chatSessionId } : {}),
+          ...(legacy.chatFigureKey ? { chatFigureKey: legacy.chatFigureKey } : {}),
+          ...(legacy.figure ? { figure: legacy.figure } : {}),
+          ...(doc.mood ? { mood: doc.mood } : {}),
+        },
+      ];
+    } else {
+      pets = [];
+    }
   }
 
   const activePetId =
-    typeof doc.activePetId === "string" && pets.some((p) => p.id === doc.activePetId)
-      ? doc.activePetId
-      : pets[0]!.id;
+    pets.length === 0
+      ? null
+      : typeof doc.activePetId === "string" && pets.some((p) => p.id === doc.activePetId)
+        ? doc.activePetId
+        : pets[0]!.id;
 
   return { shared, pets, activePetId };
 }
@@ -263,7 +283,8 @@ export function buildMultiPetPatch(
 ): Record<string, unknown> {
   const pool = normalizeMultiPet(doc);
   const target = pool.pets.find((p) => p.id === petId);
-  const isPrimary = petId === pool.activePetId || changes.makeActive === true;
+  const isPrimary =
+    pool.activePetId === null || petId === pool.activePetId || changes.makeActive === true;
   const out: Record<string, unknown> = {};
 
   if (changes.shared && Object.keys(changes.shared).length > 0) {

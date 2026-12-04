@@ -14,6 +14,7 @@ import {
 import {
   PetWebModule,
   buildMultiPetPatch,
+  createPetId,
   defaultSlotX,
   normalizeMultiPet,
   resolveEffectiveHabits,
@@ -31,6 +32,31 @@ function fakeSettings(store: Map<string, string>): SettingsStore {
 }
 
 describe("multi-pet & shared state", () => {
+  it("returns an empty pet list for a fresh or reset store so native onboarding shows", () => {
+    const empty = normalizeMultiPet({});
+    expect(empty.pets).toEqual([]);
+    expect(empty.activePetId).toBeNull();
+  });
+
+  it("supports weak-bound multiple pets sharing the same Agent with unique ids", () => {
+    const id1 = createPetId(new Set());
+    const id2 = createPetId(new Set([id1]));
+    expect(id2).not.toBe(id1);
+
+    const doc = mergePetState(
+      {},
+      {
+        pets: {
+          [id1]: { id: id1, projectId: "p1", agentId: "shared-agent", name: "大肥鱼" },
+          [id2]: { id: id2, projectId: "p1", agentId: "shared-agent", name: "小哈基米" },
+        },
+      },
+    );
+    const pool = normalizeMultiPet(doc);
+    expect(pool.pets).toHaveLength(2);
+    expect(pool.pets.every((p) => p.agentId === "shared-agent")).toBe(true);
+  });
+
   it("migrates a legacy single-pet document transparently into shared + pets", () => {
     const pool = normalizeMultiPet({
       pet: {
@@ -157,15 +183,19 @@ describe("Pet workbench ownership (Agent workbench, not System Agent)", () => {
     }
   });
 
-  it("declares the `pet` Agent workbench with ES module package.json and appCenter.show=true", () => {
+  it("declares only the unified `pet` Agent workbench with onboarding pointed at `pet`", () => {
     const meta = (Pet as unknown as Record<symbol, { contributes?: Record<string, unknown[]> }>)[META];
+    const cards = (meta?.contributes?.["PluginLibraryModule.cards"] ?? []) as Array<
+      Record<string, unknown>
+    >;
+    expect(cards[0]?.onboarding).toBe("pet");
+
     const workbenches = (meta?.contributes?.["PluginLibraryModule.workbenches"] ?? []) as Array<
       Record<string, unknown>
     >;
-    expect(workbenches.some((w) => w.name === "pet" && w.path === "workbenches/pet")).toBe(true);
-    expect(
-      workbenches.some((w) => w.name === "pet-onboarding" && w.path === "workbenches/pet-onboarding"),
-    ).toBe(true);
+    expect(workbenches).toEqual([
+      { id: "pet.workbench.pet", name: "pet", path: "workbenches/pet" },
+    ]);
 
     const pkg = JSON.parse(
       readFileSync(path.resolve(HERE, "../workbenches/pet/package.json"), "utf8"),

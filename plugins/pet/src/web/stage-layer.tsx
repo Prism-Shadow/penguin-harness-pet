@@ -1,21 +1,22 @@
 /**
- * The pet's stage layer (`WebAppModule.layers`) and dashboard pages (`WebAppModule.pages`:
- * `/pet` and `/pet/embed`), running directly inside the Web App's own document and React root.
+ * The pet's stage layer (`WebAppModule.layers`) and 3-Tab workbench dashboard
+ * (`WebAppModule.pages`: `/pet` and `/pet/embed`), running directly inside the Web App's React
+ * tree using `@prismshadow/penguin-ui`.
  *
- * Supports multiple raised pets sharing wallet/pantry/check-in/default habits (`shared`) while
- * keeping per-pet figure, fullness, nicknames, roam/talk overrides, visibility, position, and
- * Agent conversation sessions (`pets[petId]`).
+ * Weak-bound multi-pet model: each raised pet is an independent entity (`pets[petId]`) with its
+ * own appearance, name, fullness, desktop visibility/slot, chat session, and freely chosen chat
+ * Agent (multiple pets may share one Agent), while coins, food pantry, daily check-in, model
+ * library, and default habits are shared (`shared`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Badge,
   Button,
-  Card,
   CloseButton,
   Input,
   PageFrame,
   PageHeader,
-  Select,
+  Tabs,
   menuPanelClass,
   toastError,
 } from "@prismshadow/penguin-ui";
@@ -26,7 +27,6 @@ import {
   formatPetChatError,
   resolveFigureName,
 } from "./agent-chat.js";
-import { AgentCard, AppearanceCard, DangerZoneCard } from "./settings-cards.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -35,6 +35,12 @@ import {
   type PetFigureInstance,
   type PetStage,
 } from "./contract.js";
+import {
+  PROJECTS_API,
+  STATE_API,
+  notifyPetStateUpdated,
+  resolveDefaultProjectId,
+} from "./model-client.js";
 import {
   STARTER_FOOD,
   buildMultiPetPatch,
@@ -51,17 +57,20 @@ import {
   CheckInCard,
   HabitCard,
   PET_COPY,
-  PetDialog,
   PetMenu,
   ShopCard,
   StatusCard,
   UsageCard,
 } from "./panel.js";
-import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { CreatePetModal, PetCreatorForm } from "./pet-creator.js";
+import {
+  AppearanceCard,
+  DangerZoneCard,
+  PetIdentityCard,
+  SharedHabitsCard,
+} from "./settings-cards.js";
+import type { PanelState, PetLanguage, PetMenuCallbacks } from "./types.js";
 import { localDay } from "./usage.js";
-
-const STATE_API = "/api/plugins/@penguinharness/pet/state";
-const PROJECTS_API = "/api/projects";
 
 const FULLNESS_PER_FEED = 20;
 const HUNGER_STEP = 1;
@@ -69,6 +78,25 @@ const HUNGER_EVERY_MS = 180_000;
 const POLL_MS = 3_000;
 const TOKENS_PER_COIN = 1_000_000;
 const FOOD_PER_COIN = 2;
+
+type WorkbenchTabKey = "overview" | "settings" | "manage";
+
+const TAB_COPY = {
+  zh: {
+    overview: "概览",
+    settings: "设置",
+    manage: "共享与数据",
+    newPet: "+ 新建宠物",
+    hiddenMark: "已隐藏",
+  },
+  en: {
+    overview: "Overview",
+    settings: "Settings",
+    manage: "Shared & Data",
+    newPet: "+ New pet",
+    hiddenMark: "hidden",
+  },
+} as const;
 
 function detectLanguage(): PetLanguage {
   if (typeof document !== "undefined") {
@@ -87,16 +115,64 @@ function isDarkDocument(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
-function broadcastPetStateUpdated(): void {
+function spaNavigate(url: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.postMessage({ type: "pet:state-updated" }, window.location.origin);
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "pet:state-updated" }, window.location.origin);
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  } catch {
+    window.location.assign(url);
+  }
+}
+
+async function openWorkbenchForPet(pet: PetRecord): Promise<void> {
+  const petParam = encodeURIComponent(pet.id);
+  const projectId = await resolveDefaultProjectId(pet.projectId);
+  const candidates: string[] = [];
+  if (pet.agentId) candidates.push(pet.agentId);
+  try {
+    const agentsRes = await fetch(`${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`, {
+      credentials: "same-origin",
+    });
+    if (agentsRes.ok) {
+      const body = (await agentsRes.json()) as {
+        agents?: Array<{ agentId?: string; system?: boolean }>;
+      };
+      for (const a of body.agents ?? []) {
+        if (a.agentId && !a.system && a.agentId !== "system_agent" && !candidates.includes(a.agentId)) {
+          candidates.push(a.agentId);
+        }
+      }
     }
   } catch {
-    // ignore cross-origin framing
+    // fallback below
   }
+
+  for (const agentId of candidates) {
+    try {
+      const wbRes = await fetch(
+        `${PROJECTS_API}/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/workbenches`,
+        { credentials: "same-origin" },
+      );
+      if (!wbRes.ok) continue;
+      const body = (await wbRes.json()) as {
+        workbenches?: Array<{ id?: string; enabled?: boolean }>;
+      };
+      const hasPetWb = (body.workbenches ?? []).some(
+        (w) => w.id === "pet" && w.enabled !== false,
+      );
+      if (hasPetWb) {
+        const appKey = encodeURIComponent(`${agentId}/pet`);
+        const at = encodeURIComponent(`?petId=${pet.id}`);
+        spaNavigate(`/apps?app=${appKey}&at=${at}`);
+        return;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  spaNavigate(`/pet?petId=${petParam}`);
 }
 
 function streakForDoc(
@@ -136,7 +212,6 @@ function panelStateForPet(
   petCount: number,
   ui: {
     resting: boolean;
-    dialogOpen: boolean;
     menuAt: { x: number; y: number } | null;
     language: PetLanguage;
   },
@@ -144,7 +219,8 @@ function panelStateForPet(
   const today = localDay(new Date());
   const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
   const habits = resolveEffectiveHabits(pet, shared);
-  const doing = typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
+  const doing =
+    typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
   return {
     petId: pet.id,
     petCount,
@@ -168,7 +244,6 @@ function panelStateForPet(
     ...(pet.figure ? { figure: pet.figure } : {}),
     checkedInToday,
     streak,
-    dialogOpen: ui.dialogOpen,
     menuAt: ui.menuAt,
   };
 }
@@ -262,12 +337,11 @@ function resolveDriverForPet(
 
 /**
  * One floating pet actor on the desktop stage: owns its own figure driver instance, hit circle,
- * speech bubble, quick-chat composer, right-click menu, and settings dialog.
+ * speech bubble, quick-chat composer, and lightweight right-click menu.
  */
 function PetActor({
   pet,
   shared,
-  doc,
   petCount,
   slotFraction,
   initialLoaded,
@@ -275,11 +349,9 @@ function PetActor({
   remoteBubble,
   onClearRemoteBubble,
   onPatch,
-  onDocReplaced,
 }: {
   pet: PetRecord;
   shared: NormalizedShared;
-  doc: StoredPetDoc;
   petCount: number;
   slotFraction: number;
   initialLoaded: boolean;
@@ -295,7 +367,6 @@ function PetActor({
       makeActive?: boolean;
     },
   ): Promise<StoredPetDoc | null>;
-  onDocReplaced(next: StoredPetDoc): void;
 }) {
   const stageRootRef = useRef<HTMLDivElement>(null);
   const hitBoxRef = useRef<HTMLDivElement>(null);
@@ -309,7 +380,6 @@ function PetActor({
   sharedRef.current = shared;
 
   const [resting, setResting] = useState(pet.mood?.doing === "sleep");
-  const [dialogOpen, setDialogOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
@@ -405,7 +475,6 @@ function PetActor({
     [onPatch, say],
   );
 
-  // Boot or switch this pet's figure driver.
   const resolvedDriver = initialLoaded ? resolveDriverForPet(pet, drivers) : null;
   const driverConfigKey = resolvedDriver
     ? stableJson([pet.id, resolvedDriver.driverId, resolvedDriver.figureConfig])
@@ -535,11 +604,11 @@ function PetActor({
     if (!fig) return;
     fig.set?.({
       roam: effectiveHabits.area === "spot" || resting || chatOpen ? "off" : "free",
-      dialogOpen: dialogOpen || chatOpen,
+      dialogOpen: chatOpen,
       state: resting ? "sleep" : (pet.mood?.doing ?? "idle"),
       dark: isDarkDocument(),
     });
-  }, [effectiveHabits.area, pet.mood?.doing, resting, dialogOpen, chatOpen, figureReady]);
+  }, [effectiveHabits.area, pet.mood?.doing, resting, chatOpen, figureReady]);
 
   useEffect(() => {
     let rafId = 0;
@@ -590,7 +659,7 @@ function PetActor({
 
   useEffect(() => {
     const id = setInterval(() => {
-      if (resting || dialogOpen || chatOpen) return;
+      if (resting || chatOpen) return;
       const fig = figureRef.current;
       if (!fig) return;
       const habits = resolveEffectiveHabits(petRef.current, sharedRef.current);
@@ -602,63 +671,25 @@ function PetActor({
       }
     }, 10_000);
     return () => clearInterval(id);
-  }, [resting, dialogOpen, chatOpen]);
+  }, [resting, chatOpen]);
 
   const handleFeed = useCallback(() => {
     const food = sharedRef.current.food;
     const fullness = typeof petRef.current.fullness === "number" ? petRef.current.fullness : 80;
     const lang = detectLanguage();
     if (food < 1) {
-      say(
-        lang === "zh" ? "口粮吃光啦，去商店补一点吧～" : "Out of treats! Grab some in the shop~",
-      );
+      say(lang === "zh" ? "口粮不足" : "Out of food");
       return;
     }
     const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
     figureRef.current?.cue?.("cheer");
     figureRef.current?.do?.("excited");
-    say(lang === "zh" ? "好吃！(+20)" : "Yum! (+20)");
+    say(lang === "zh" ? "饱食度 +20" : "+20 fullness");
     void onPatch(petRef.current.id, {
       pet: { fullness: nextFullness },
       mood: { doing: "eat" },
       shared: { food: food - 1 },
       makeActive: true,
-    });
-  }, [onPatch, say]);
-
-  const handleBuyFood = useCallback(() => {
-    const { coins, food } = sharedRef.current;
-    if (coins < 1) return;
-    figureRef.current?.cue?.("cheer");
-    const lang = detectLanguage();
-    say(lang === "zh" ? "耶！口粮补满啦～" : "Yay! Pantry restocked~");
-    void onPatch(petRef.current.id, {
-      shared: {
-        coins: Math.max(0, Math.round((coins - 1) * 100) / 100),
-        food: food + FOOD_PER_COIN,
-      },
-    });
-  }, [onPatch, say]);
-
-  const handleCheckIn = useCallback(() => {
-    const today = localDay(new Date());
-    const { checkedInToday, streak } = streakForDoc(sharedRef.current.checkin, today);
-    if (checkedInToday) return;
-    const nextStreak = streak + 1;
-    const food = sharedRef.current.food;
-    figureRef.current?.cue?.("cheer");
-    figureRef.current?.do?.("happy");
-    const lang = detectLanguage();
-    say(
-      lang === "zh"
-        ? `签到成功！连续 ${nextStreak} 天，获得 1 份口粮～`
-        : `Checked in! ${nextStreak}-day streak, +1 portion of treats~`,
-    );
-    void onPatch(petRef.current.id, {
-      shared: {
-        food: food + 1,
-        checkin: { last: today, streak: nextStreak },
-      },
     });
   }, [onPatch, say]);
 
@@ -672,67 +703,24 @@ function PetActor({
       const next = !prev;
       figureRef.current?.stopWalk?.();
       figureRef.current?.do?.(next ? "sleep" : "stand");
-      const lang = detectLanguage();
-      say(
-        next
-          ? lang === "zh"
-            ? "晚安，先咪一会儿…"
-            : "Zzz… resting for a bit."
-          : lang === "zh"
-            ? "醒来啦，随时待命！"
-            : "Awake and ready!",
-      );
       void onPatch(petRef.current.id, { mood: { doing: next ? "sleep" : "idle" } });
       return next;
     });
-  }, [onPatch, say]);
+  }, [onPatch]);
 
   const panelState = panelStateForPet(pet, shared, petCount, {
     resting,
-    dialogOpen,
     menuAt,
     language,
   });
 
-  const callbacks: PanelCallbacks = {
+  const menuCallbacks: PetMenuCallbacks = {
     onFeed: handleFeed,
-    onBuyFood: handleBuyFood,
-    onCheckIn: handleCheckIn,
     onChat: handleChat,
     onToggleRest: handleToggleRest,
-    onAreaChange: (area) =>
-      void onPatch(pet.id, { pet: { area: area === "shared" ? null : area } }),
-    onTalkChange: (talk) =>
-      void onPatch(pet.id, { pet: { talk: talk === "shared" ? null : talk } }),
-    onSharedHabitChange: (patch) => void onPatch(pet.id, { shared: patch }),
-    onVisibleChange: (visible) => void onPatch(pet.id, { pet: { visible } }),
-    onFigureChange: (figure) => {
-      const nextName = resolveFigureName(petRecordAsChatDoc(petRef.current), figure, detectLanguage());
-      void onPatch(pet.id, {
-        pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
-        makeActive: true,
-      });
-    },
-    onAgentChange: (projectId, agentId) =>
-      void onPatch(pet.id, {
-        pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null },
-        makeActive: true,
-      }),
-    onCleaned: (nextState) => {
-      onDocReplaced(nextState as StoredPetDoc);
-      setChatError(null);
-      setBubbleText(null);
-    },
-    onOpenSettings: () => {
-      setLanguage(detectLanguage());
-      setDialogOpen(true);
-    },
-    onCloseDialog: () => setDialogOpen(false),
+    onOpenWorkbench: () => void openWorkbenchForPet(petRef.current),
     onCloseMenu: () => setMenuAt(null),
   };
-
-  // Unused param lint guard: keep doc reference synced for callbacks
-  void doc;
 
   const initialLeftVw = Math.round(slotFraction * 100);
 
@@ -918,7 +906,7 @@ function PetActor({
             <p
               role="alert"
               data-pet-chat-error
-              style={{ color: "var(--ui-danger, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
+              style={{ color: "var(--ui-tone-danger-fg, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
               className="px-1"
             >
               {chatError}
@@ -927,8 +915,7 @@ function PetActor({
         </form>
       )}
 
-      <PetMenu state={panelState} callbacks={callbacks} />
-      <PetDialog state={panelState} callbacks={callbacks} />
+      <PetMenu state={panelState} callbacks={menuCallbacks} />
     </div>
   );
 }
@@ -943,11 +930,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     return null;
   }
 
-  const [doc, setDoc] = useState<StoredPetDoc>({
-    shared: { food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    pet: { fullness: 80, food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    mood: { doing: "idle" },
-  });
+  const [doc, setDoc] = useState<StoredPetDoc>({});
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
 
@@ -972,7 +955,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     [],
   );
 
-  // Initial load + starter gift + periodic state poll & shared token mining
+  // Initial load + periodic state poll & shared token mining
   useEffect(() => {
     let disposed = false;
 
@@ -983,44 +966,49 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
         let current = remote;
         const pool = normalizeMultiPet(current);
 
-        if (isFirst && !pool.shared.gift) {
-          const gifted = await patchPetDoc(
-            buildMultiPetPatch(current, pool.activePetId, {
-              shared: { gift: true, food: pool.shared.food },
-            }),
-          );
-          if (disposed) return;
-          if (gifted !== null) current = gifted;
-        }
-
-        // Remote bubble from `penguin pet say`
-        const curPool = normalizeMultiPet(current);
-        const legacyBubble = current.mood?.bubble;
-        if (typeof legacyBubble === "string" && legacyBubble.trim() !== "") {
-          setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId]: legacyBubble }));
-          void patchPetDoc({ mood: { bubble: null } });
-        }
-        for (const p of curPool.pets) {
-          const b = p.mood?.bubble;
-          if (typeof b === "string" && b.trim() !== "") {
-            setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
-            void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
-          }
-        }
-
-        // Mine shared coins from total Token usage once across all pets
-        const totalTokens = await readTotalTokens();
-        if (!disposed && totalTokens !== null) {
-          const latestPool = normalizeMultiPet(current);
-          if (totalTokens > latestPool.shared.mined) {
-            const deltaCoins = (totalTokens - latestPool.shared.mined) / TOKENS_PER_COIN;
-            const nextCoins = Math.round((latestPool.shared.coins + deltaCoins) * 100) / 100;
-            const updated = await patchPetDoc(
-              buildMultiPetPatch(current, latestPool.activePetId, {
-                shared: { mined: totalTokens, coins: nextCoins },
+        // Only grant starter gift / mine coins once at least one pet exists.
+        if (pool.pets.length > 0 && pool.activePetId !== null) {
+          if (isFirst && !pool.shared.gift) {
+            const gifted = await patchPetDoc(
+              buildMultiPetPatch(current, pool.activePetId, {
+                shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
               }),
             );
-            if (!disposed && updated !== null) current = updated;
+            if (disposed) return;
+            if (gifted !== null) current = gifted;
+          }
+
+          const curPool = normalizeMultiPet(current);
+          const legacyBubble = current.mood?.bubble;
+          if (
+            curPool.activePetId !== null &&
+            typeof legacyBubble === "string" &&
+            legacyBubble.trim() !== ""
+          ) {
+            setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
+            void patchPetDoc({ mood: { bubble: null } });
+          }
+          for (const p of curPool.pets) {
+            const b = p.mood?.bubble;
+            if (typeof b === "string" && b.trim() !== "") {
+              setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
+              void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
+            }
+          }
+
+          const totalTokens = await readTotalTokens();
+          if (!disposed && totalTokens !== null) {
+            const latestPool = normalizeMultiPet(current);
+            if (latestPool.activePetId !== null && totalTokens > latestPool.shared.mined) {
+              const deltaCoins = (totalTokens - latestPool.shared.mined) / TOKENS_PER_COIN;
+              const nextCoins = Math.round((latestPool.shared.coins + deltaCoins) * 100) / 100;
+              const updated = await patchPetDoc(
+                buildMultiPetPatch(current, latestPool.activePetId, {
+                  shared: { mined: totalTokens, coins: nextCoins },
+                }),
+              );
+              if (!disposed && updated !== null) current = updated;
+            }
           }
         }
 
@@ -1055,6 +1043,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     const id = setInterval(() => {
       const curDoc = docRef.current;
       const pool = normalizeMultiPet(curDoc);
+      if (pool.pets.length === 0 || pool.activePetId === null) return;
       const hasPetsMap =
         curDoc.pets !== undefined && curDoc.pets !== null && Object.keys(curDoc.pets).length > 0;
       const petsPatch: Record<string, Record<string, unknown>> = {};
@@ -1099,7 +1088,6 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           key={pet.id}
           pet={pet}
           shared={pool.shared}
-          doc={doc}
           petCount={pool.pets.length}
           slotFraction={defaultSlotX(idx, visiblePets.length)}
           initialLoaded={initialLoaded}
@@ -1114,55 +1102,50 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             })
           }
           onPatch={applyPetPatch}
-          onDocReplaced={(next) => setDoc(next)}
         />
       ))}
     </div>
   );
 }
 
-interface AdoptableAgent {
-  projectId: string;
-  agentId: string;
-  name: string;
-}
-
 /**
- * Shared dashboard content used by both `/pet` (`PetPage`) and `/pet/embed` (`PetEmbedPage`,
- * opened inside an Agent's `pet` workbench in App Center).
+ * Shared 3-Tab workbench dashboard used by `/pet` (`PetPage`) and `/pet/embed` (`PetEmbedPage`).
+ * Shows the unified native React onboarding card when 0 pets exist, and the tabbed multi-pet
+ * workspace (`Overview` / `Settings` / `Shared & Data`) + `CreatePetModal` once 1+ pets exist.
  */
 function PetDashboard({
   embedded,
   initialProjectId,
   initialAgentId,
+  initialPetId,
 }: {
   embedded: boolean;
   initialProjectId?: string;
   initialAgentId?: string;
+  initialPetId?: string;
 }) {
-  const [doc, setDoc] = useState<StoredPetDoc>({
-    shared: { food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    pet: { fullness: 80, food: STARTER_FOOD, coins: 0, area: "page", talk: "normal" },
-    mood: { doing: "idle" },
-  });
+  const [doc, setDoc] = useState<StoredPetDoc>({});
+  const [loaded, setLoaded] = useState(false);
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
 
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
-  const scopedPetId =
-    initialProjectId || initialAgentId ? petIdOf(initialProjectId, initialAgentId) : null;
-  const [selectedPetId, setSelectedPetId] = useState<string | null>(scopedPetId);
+  const [activeTab, setActiveTab] = useState<WorkbenchTabKey>("overview");
+  const [createOpen, setCreateOpen] = useState(false);
 
-  const [adoptOpen, setAdoptOpen] = useState(false);
-  const [adoptCandidates, setAdoptCandidates] = useState<AdoptableAgent[]>([]);
-  const [adoptPick, setAdoptPick] = useState("");
-  const [adoptLoading, setAdoptLoading] = useState(false);
+  const scopedPetId =
+    initialPetId ||
+    (initialProjectId || initialAgentId ? petIdOf(initialProjectId, initialAgentId) : null);
+  const [selectedPetId, setSelectedPetId] = useState<string | null>(scopedPetId);
 
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
       void fetchPetDoc().then((remote) => {
-        if (!cancelled && remote !== null) setDoc(remote);
+        if (!cancelled) {
+          if (remote !== null) setDoc(remote);
+          setLoaded(true);
+        }
       });
     };
     refresh();
@@ -1186,28 +1169,6 @@ function PetDashboard({
     };
   }, []);
 
-  const pool = normalizeMultiPet(doc);
-  const matchedPet =
-    (selectedPetId ? pool.pets.find((p) => p.id === selectedPetId) : undefined) ??
-    (scopedPetId
-      ? pool.pets.find(
-          (p) => p.id === scopedPetId || (initialAgentId && p.agentId === initialAgentId),
-        )
-      : undefined) ??
-    (scopedPetId
-      ? ({
-          id: scopedPetId,
-          ...(initialProjectId ? { projectId: initialProjectId } : {}),
-          ...(initialAgentId ? { agentId: initialAgentId } : {}),
-          visible: true,
-          fullness: 80,
-        } satisfies PetRecord)
-      : pool.pets.find((p) => p.id === pool.activePetId) ?? pool.pets[0]!);
-
-  const allPets = pool.pets.some((p) => p.id === matchedPet.id)
-    ? pool.pets
-    : [...pool.pets, matchedPet];
-
   const applyPatch = useCallback(
     async (
       petId: string,
@@ -1222,179 +1183,109 @@ function PetDashboard({
       const next = await patchPetDoc(payload);
       if (next !== null) {
         setDoc(next);
-        broadcastPetStateUpdated();
+        notifyPetStateUpdated();
       }
       return next;
     },
     [],
   );
 
-  const openAdoptPicker = async () => {
-    setAdoptOpen((v) => !v);
-    if (adoptOpen) return;
-    setAdoptLoading(true);
-    try {
-      const projectId =
-        initialProjectId ||
-        matchedPet.projectId ||
-        (await fetch(PROJECTS_API, { credentials: "same-origin" })
-          .then((r) => (r.ok ? r.json() : {}))
-          .then((b: { projects?: Array<{ projectId?: string; id?: string }> }) => {
-            const first = b.projects?.[0];
-            return first?.projectId || first?.id || "default_project";
-          })
-          .catch(() => "default_project"));
-      const res = await fetch(`${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`, {
-        credentials: "same-origin",
-      });
-      if (!res.ok) return;
-      const body = (await res.json()) as {
-        agents?: Array<{ agentId?: string; name?: string; system?: boolean }>;
-      };
-      const usedIds = new Set(allPets.map((p) => p.id));
-      const candidates = (body.agents ?? [])
-        .filter(
-          (a) =>
-            typeof a.agentId === "string" &&
-            a.agentId !== "" &&
-            a.agentId !== "system_agent" &&
-            !a.system &&
-            !usedIds.has(petIdOf(projectId, a.agentId)),
-        )
-        .map((a) => ({
-          projectId,
-          agentId: a.agentId!,
-          name: typeof a.name === "string" && a.name.trim() ? a.name.trim() : a.agentId!,
-        }));
-      setAdoptCandidates(candidates);
-      setAdoptPick(candidates[0]?.agentId ?? "");
-    } finally {
-      setAdoptLoading(false);
-    }
-  };
+  const pool = normalizeMultiPet(doc);
+  const tabCopy = TAB_COPY[language] ?? TAB_COPY.zh;
+  const copy = PET_COPY[language] ?? PET_COPY.zh;
 
-  const confirmAdopt = async () => {
-    const picked = adoptCandidates.find((c) => c.agentId === adoptPick);
-    if (!picked) return;
-    const newId = petIdOf(picked.projectId, picked.agentId);
-    const nextSlot = defaultSlotX(allPets.length, allPets.length + 1);
-    await applyPatch(newId, {
-      pet: {
-        id: newId,
-        projectId: picked.projectId,
-        agentId: picked.agentId,
-        name: picked.name,
-        fullness: 80,
-        visible: true,
-        slotX: Math.round(nextSlot * 1000) / 1000,
-      },
-      makeActive: true,
-    });
-    setSelectedPetId(newId);
-    setAdoptOpen(false);
-  };
+  if (!loaded) {
+    return <PageFrame contentClassName="space-y-4">{null}</PageFrame>;
+  }
 
-  const state = panelStateForPet(matchedPet, pool.shared, allPets.length, {
+  // First-time onboarding state: 0 pets raised yet -> unified native React creator card.
+  if (pool.pets.length === 0) {
+    return (
+      <PageFrame contentClassName="space-y-4">
+        <PetCreatorForm
+          doc={doc}
+          language={language}
+          mode="onboarding"
+          defaultProjectId={initialProjectId}
+          defaultAgentId={initialAgentId}
+          onCreated={(petId, nextDoc) => {
+            setDoc(nextDoc);
+            setSelectedPetId(petId);
+            setActiveTab("overview");
+          }}
+        />
+      </PageFrame>
+    );
+  }
+
+  const matchedPet =
+    (selectedPetId ? pool.pets.find((p) => p.id === selectedPetId) : undefined) ??
+    (initialPetId ? pool.pets.find((p) => p.id === initialPetId) : undefined) ??
+    (initialAgentId ? pool.pets.find((p) => p.agentId === initialAgentId) : undefined) ??
+    (pool.activePetId ? pool.pets.find((p) => p.id === pool.activePetId) : undefined) ??
+    pool.pets[0]!;
+
+  const state = panelStateForPet(matchedPet, pool.shared, pool.pets.length, {
     resting: matchedPet.mood?.doing === "sleep",
-    dialogOpen: false,
     menuAt: null,
     language,
   });
-  const copy = PET_COPY[language] ?? PET_COPY.zh;
-  const isZh = language === "zh";
+  const moodText = copy.moods[state.doing] ?? state.doing;
 
-  const body = (
-    <>
+  return (
+    <PageFrame contentClassName="space-y-4">
       <PageHeader
-        title={state.name}
+        title={
+          <span className="flex items-center gap-2">
+            <span>{state.name}</span>
+            <Badge tone={state.resting ? "neutral" : "info"}>{moodText}</Badge>
+          </span>
+        }
         actions={
-          <Button variant="secondary" size="sm" onClick={() => void openAdoptPicker()}>
-            {isZh ? "+ 养新宠物" : "+ Add pet"}
+          <Button
+            variant="secondary"
+            size="sm"
+            data-pet-new-btn
+            onClick={() => setCreateOpen(true)}
+          >
+            {tabCopy.newPet}
           </Button>
         }
       />
 
-      {(allPets.length > 1 || adoptOpen) && (
-        <Card padding="sm" className="space-y-2.5" data-pet-switcher>
-          {allPets.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {allPets.map((p) => {
-                const active = p.id === matchedPet.id;
-                const label = displayNameForPet(p, language);
-                return (
-                  <Button
-                    key={p.id}
-                    size="sm"
-                    variant={active ? "primary" : "secondary"}
-                    onClick={() => setSelectedPetId(p.id)}
-                  >
-                    {label}
-                    {p.agentId ? ` · ${p.agentId}` : ""}
-                    {p.visible === false ? (isZh ? " (已隐藏)" : " (hidden)") : ""}
-                  </Button>
-                );
-              })}
-              <Badge tone="neutral">
-                {isZh ? `${allPets.length} 只` : `${allPets.length} pets`}
-              </Badge>
-            </div>
-          )}
-          {adoptOpen && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-line-muted pt-2">
-              {adoptLoading ? (
-                <span className="text-xs text-fg-muted">{isZh ? "加载 Agent 列表…" : "Loading agents…"}</span>
-              ) : adoptCandidates.length === 0 ? (
-                <span className="text-xs text-fg-muted">
-                  {isZh
-                    ? "当前 Project 的所有 Agent 都已经作为宠物领养了；新建一个 Agent 即可再养一只。"
-                    : "All Agents in this Project are already adopted as pets. Create another Agent to adopt more."}
-                </span>
-              ) : (
-                <>
-                  <div className="w-56">
-                    <Select
-                      size="sm"
-                      value={adoptPick}
-                      aria-label={isZh ? "选择要领养的 Agent" : "Choose an Agent to adopt"}
-                      onChange={(e) => setAdoptPick(e.target.value)}
-                    >
-                      {adoptCandidates.map((c) => (
-                        <option key={c.agentId} value={c.agentId}>
-                          {c.name !== c.agentId ? `${c.name} (${c.agentId})` : c.agentId}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <Button size="sm" variant="primary" onClick={() => void confirmAdopt()}>
-                    {isZh ? "确认领养" : "Adopt"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setAdoptOpen(false)}>
-                    {isZh ? "取消" : "Cancel"}
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
-        </Card>
+      {pool.pets.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5" data-pet-roster>
+          {pool.pets.map((p) => {
+            const active = p.id === matchedPet.id;
+            const label = displayNameForPet(p, language);
+            return (
+              <Button
+                key={p.id}
+                size="sm"
+                variant={active ? "primary" : "secondary"}
+                onClick={() => setSelectedPetId(p.id)}
+              >
+                {label}
+                {p.agentId ? ` · ${p.agentId}` : ""}
+                {p.visible === false ? ` (${tabCopy.hiddenMark})` : ""}
+              </Button>
+            );
+          })}
+        </div>
       )}
 
-      <div data-pet-page className="space-y-4">
-        <CheckInCard
-          state={state}
-          copy={copy}
-          onCheckIn={() => {
-            if (state.checkedInToday) return;
-            const today = localDay(new Date());
-            void applyPatch(matchedPet.id, {
-              shared: {
-                food: state.food + 1,
-                checkin: { last: today, streak: state.streak + 1 },
-              },
-            });
-          }}
-        />
-        <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <Tabs<WorkbenchTabKey>
+        items={[
+          { key: "overview", label: tabCopy.overview },
+          { key: "settings", label: tabCopy.settings },
+          { key: "manage", label: tabCopy.manage },
+        ]}
+        active={activeTab}
+        onChange={setActiveTab}
+      />
+
+      {activeTab === "overview" && (
+        <div data-pet-tab="overview" className="space-y-4">
           <StatusCard
             state={state}
             copy={copy}
@@ -1407,82 +1298,151 @@ function PetDashboard({
               });
             }}
           />
-          <ShopCard
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <CheckInCard
+              state={state}
+              copy={copy}
+              onCheckIn={() => {
+                if (state.checkedInToday) return;
+                const today = localDay(new Date());
+                void applyPatch(matchedPet.id, {
+                  shared: {
+                    food: state.food + 1,
+                    checkin: { last: today, streak: state.streak + 1 },
+                  },
+                });
+              }}
+            />
+            <ShopCard
+              state={state}
+              copy={copy}
+              onBuyFood={() => {
+                if (state.coins < 1) return;
+                void applyPatch(matchedPet.id, {
+                  shared: {
+                    coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
+                    food: state.food + FOOD_PER_COIN,
+                  },
+                });
+              }}
+            />
+          </div>
+          <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
+        </div>
+      )}
+
+      {activeTab === "settings" && (
+        <div data-pet-tab="settings" className="space-y-4">
+          <PetIdentityCard
             state={state}
-            copy={copy}
-            onBuyFood={() => {
-              if (state.coins < 1) return;
+            open={true}
+            onRename={(nextName) => {
+              const key = figureNameKey(matchedPet.figure);
               void applyPatch(matchedPet.id, {
-                shared: {
-                  coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-                  food: state.food + FOOD_PER_COIN,
+                pet: {
+                  name: nextName,
+                  figureNames: { ...(matchedPet.figureNames ?? {}), [key]: nextName },
                 },
+                makeActive: true,
+              });
+            }}
+            onAgentChange={(projectId, agentId) =>
+              void applyPatch(matchedPet.id, {
+                pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null },
+                makeActive: true,
+              })
+            }
+            onVisibleChange={(visible) => void applyPatch(matchedPet.id, { pet: { visible } })}
+          />
+          <AppearanceCard
+            state={state}
+            open={true}
+            onFigureChange={(figure) => {
+              const nextName = resolveFigureName(petRecordAsChatDoc(matchedPet), figure, language);
+              void applyPatch(matchedPet.id, {
+                pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
+                makeActive: true,
               });
             }}
           />
+          <HabitCard
+            state={state}
+            copy={copy}
+            onAreaChange={(area) =>
+              void applyPatch(matchedPet.id, { pet: { area: area === "shared" ? null : area } })
+            }
+            onTalkChange={(talk) =>
+              void applyPatch(matchedPet.id, { pet: { talk: talk === "shared" ? null : talk } })
+            }
+            onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
+          />
         </div>
-        <HabitCard
-          state={state}
-          copy={copy}
-          onAreaChange={(area) =>
-            void applyPatch(matchedPet.id, { pet: { area: area === "shared" ? null : area } })
-          }
-          onTalkChange={(talk) =>
-            void applyPatch(matchedPet.id, { pet: { talk: talk === "shared" ? null : talk } })
-          }
-          onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
-          onVisibleChange={(visible) => void applyPatch(matchedPet.id, { pet: { visible } })}
-        />
-        <AppearanceCard
-          state={state}
-          open={true}
-          onFigureChange={(figure) => {
-            const nextName = resolveFigureName(petRecordAsChatDoc(matchedPet), figure, language);
-            void applyPatch(matchedPet.id, {
-              pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
-              makeActive: true,
-            });
-          }}
-        />
-        <AgentCard
-          state={state}
-          open={true}
-          onAgentChange={(projectId, agentId) =>
-            void applyPatch(matchedPet.id, {
-              pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null },
-              makeActive: true,
-            })
-          }
-        />
-        <DangerZoneCard
-          state={state}
-          open={true}
-          onCleaned={(nextState) => {
-            setDoc(nextState as StoredPetDoc);
-            broadcastPetStateUpdated();
-          }}
-        />
-      </div>
-    </>
-  );
+      )}
 
-  return <PageFrame contentClassName="space-y-4">{body}</PageFrame>;
+      {activeTab === "manage" && (
+        <div data-pet-tab="manage" className="space-y-4">
+          <SharedHabitsCard
+            state={state}
+            onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
+          />
+          <DangerZoneCard
+            state={state}
+            open={true}
+            onCleaned={(nextState) => {
+              const nextDoc = nextState as StoredPetDoc;
+              setDoc(nextDoc);
+              const nextPool = normalizeMultiPet(nextDoc);
+              setSelectedPetId(nextPool.activePetId);
+              notifyPetStateUpdated();
+            }}
+          />
+        </div>
+      )}
+
+      <CreatePetModal
+        open={createOpen}
+        doc={doc}
+        language={language}
+        defaultProjectId={initialProjectId ?? matchedPet.projectId}
+        defaultAgentId={initialAgentId ?? matchedPet.agentId}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(petId, nextDoc) => {
+          setDoc(nextDoc);
+          setSelectedPetId(petId);
+          setActiveTab("overview");
+        }}
+      />
+    </PageFrame>
+  );
 }
 
 /** Direct `/pet` route inside the app shell. */
 export function PetPage() {
-  return <PetDashboard embedded={false} />;
+  const qs =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : new URLSearchParams();
+  const petId = qs.get("petId") || undefined;
+  return <PetDashboard embedded={false} initialPetId={petId} />;
 }
 
 /** Frameless `/pet/embed` route loaded by each Agent's `pet` workbench in App Center. */
 export function PetEmbedPage() {
   const qs =
-    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : new URLSearchParams();
   const projectId = qs.get("projectId") || undefined;
   const agentId = qs.get("agentId") || undefined;
+  const petId = qs.get("petId") || undefined;
   return (
     <div className="min-h-dvh overflow-y-auto bg-canvas text-fg">
-      <PetDashboard embedded={true} initialProjectId={projectId} initialAgentId={agentId} />
+      <PetDashboard
+        embedded={true}
+        initialProjectId={projectId}
+        initialAgentId={agentId}
+        initialPetId={petId}
+      />
     </div>
   );
 }

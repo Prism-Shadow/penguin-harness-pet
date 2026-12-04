@@ -17,6 +17,14 @@
           const projectId = document.documentElement.getAttribute("data-project-id");
           if (projectId) qs.set("projectId", projectId);
         }
+        const searchParams = new URLSearchParams(window.location.search);
+        let petId = searchParams.get("petId") || "";
+        if (!petId && window.location.hash) {
+          const hashStr = window.location.hash.replace(/^#\/?/, "");
+          const hashParams = new URLSearchParams(hashStr.includes("?") ? hashStr.split("?")[1] : hashStr);
+          petId = hashParams.get("petId") || "";
+        }
+        if (petId) qs.set("petId", petId);
         const query = qs.toString();
         window.location.replace(query ? `/pet/embed?${query}` : "/pet/embed");
       })();

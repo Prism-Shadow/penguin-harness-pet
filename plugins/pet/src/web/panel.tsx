@@ -11,16 +11,13 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
-  Modal,
   PrefRow,
   ProgressBar,
   Select,
   StatTile,
-  ToggleRow,
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
-import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
-import { AgentCard, AppearanceCard, DangerZoneCard } from "./settings-cards.js";
+import type { PanelState, PetLanguage, PetMenuCallbacks, RoamArea, TalkFreq } from "./types.js";
 import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
 
 /* ---------- copy ---------- */
@@ -80,7 +77,7 @@ const COPY = {
     menuChat: "对话…",
     menuRest: "休息",
     menuWake: "唤醒",
-    menuSettings: "设置…",
+    menuWorkbench: "打开工作台…",
   },
   en: {
     dialogSubtitle: "Settings",
@@ -136,7 +133,7 @@ const COPY = {
     menuChat: "Chat…",
     menuRest: "Rest",
     menuWake: "Wake",
-    menuSettings: "Settings…",
+    menuWorkbench: "Open workbench…",
   },
 } as const;
 
@@ -395,14 +392,12 @@ export function HabitCard({
   onAreaChange,
   onTalkChange,
   onSharedHabitChange,
-  onVisibleChange,
 }: {
   state: PanelState;
   copy: Copy;
   onAreaChange(area: RoamArea | "shared"): void;
   onTalkChange(talk: TalkFreq | "shared"): void;
   onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
-  onVisibleChange(visible: boolean): void;
 }) {
   const hasOverride = !state.inheritsArea || !state.inheritsTalk;
   return (
@@ -422,11 +417,6 @@ export function HabitCard({
         }
       />
       <div className="divide-y divide-line-muted">
-        <ToggleRow
-          label={copy.visibleLabel}
-          checked={state.visible}
-          onChange={onVisibleChange}
-        />
         <PrefRow label={copy.areaLabel}>
           <div className="w-48">
             <Select
@@ -466,49 +456,13 @@ export function HabitCard({
   );
 }
 
-export function PetDialog({ state, callbacks }: { state: PanelState; callbacks: PanelCallbacks }) {
-  const copy = COPY[state.language] ?? COPY.zh;
-  return (
-    <Modal
-      open={state.dialogOpen}
-      onClose={callbacks.onCloseDialog}
-      title={`${state.name} · ${copy.dialogSubtitle}`}
-      widthClass="sm:max-w-lg"
-    >
-      <div className="space-y-3">
-        <CheckInCard state={state} copy={copy} onCheckIn={callbacks.onCheckIn} />
-        <UsageCard open={state.dialogOpen} copy={copy} />
-        <StatusCard state={state} copy={copy} onFeed={callbacks.onFeed} />
-        <ShopCard state={state} copy={copy} onBuyFood={callbacks.onBuyFood} />
-        <HabitCard
-          state={state}
-          copy={copy}
-          onAreaChange={callbacks.onAreaChange}
-          onTalkChange={callbacks.onTalkChange}
-          onSharedHabitChange={callbacks.onSharedHabitChange}
-          onVisibleChange={callbacks.onVisibleChange}
-        />
-        <AppearanceCard
-          state={state}
-          open={state.dialogOpen}
-          onFigureChange={callbacks.onFigureChange}
-        />
-        <AgentCard
-          state={state}
-          open={state.dialogOpen}
-          onAgentChange={callbacks.onAgentChange}
-        />
-        <DangerZoneCard
-          state={state}
-          open={state.dialogOpen}
-          onCleaned={callbacks.onCleaned}
-        />
-      </div>
-    </Modal>
-  );
-}
-
-export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: PanelCallbacks }) {
+export function PetMenu({
+  state,
+  callbacks,
+}: {
+  state: PanelState;
+  callbacks: PetMenuCallbacks;
+}) {
   const at = state.menuAt;
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -587,10 +541,10 @@ export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: Pa
         />
         <MenuSeparator />
         <MenuItem
-          label={copy.menuSettings}
+          label={copy.menuWorkbench}
           onSelect={() => {
             callbacks.onCloseMenu();
-            callbacks.onOpenSettings();
+            callbacks.onOpenWorkbench();
           }}
         />
       </Menu>
