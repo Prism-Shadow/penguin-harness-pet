@@ -62,7 +62,7 @@ import {
   StatusCard,
   UsageCard,
 } from "./panel.js";
-import { CreatePetModal, PetCreatorForm } from "./pet-creator.js";
+import { PetCreatorForm } from "./pet-creator.js";
 import {
   AppearanceCard,
   DangerZoneCard,
@@ -1110,8 +1110,8 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
 
 /**
  * Shared 3-Tab workbench dashboard used by `/pet` (`PetPage`) and `/pet/embed` (`PetEmbedPage`).
- * Shows the unified native React onboarding card when 0 pets exist, and the tabbed multi-pet
- * workspace (`Overview` / `Settings` / `Shared & Data`) + `CreatePetModal` once 1+ pets exist.
+ * Shows the full-page `PetCreatorForm` when 0 pets exist or when "+ New pet" is open, and the
+ * tabbed multi-pet workspace (`Overview` / `Settings` / `Shared & Data`) once 1+ pets exist.
  */
 function PetDashboard({
   embedded,
@@ -1198,19 +1198,23 @@ function PetDashboard({
     return <PageFrame contentClassName="space-y-4">{null}</PageFrame>;
   }
 
-  // First-time onboarding state: 0 pets raised yet -> unified native React creator card.
-  if (pool.pets.length === 0) {
+  // First-time onboarding (0 pets) or "+ New pet" full-page creator view.
+  if (pool.pets.length === 0 || createOpen) {
+    const isFirst = pool.pets.length === 0;
+    const fallbackPet = pool.pets[0];
     return (
       <PageFrame contentClassName="space-y-4">
         <PetCreatorForm
           doc={doc}
           language={language}
-          mode="onboarding"
-          defaultProjectId={initialProjectId}
-          defaultAgentId={initialAgentId}
+          mode={isFirst ? "onboarding" : "new"}
+          defaultProjectId={initialProjectId ?? fallbackPet?.projectId}
+          defaultAgentId={initialAgentId ?? fallbackPet?.agentId}
+          onCancel={isFirst ? undefined : () => setCreateOpen(false)}
           onCreated={(petId, nextDoc) => {
             setDoc(nextDoc);
             setSelectedPetId(petId);
+            setCreateOpen(false);
             setActiveTab("overview");
           }}
         />
@@ -1398,20 +1402,6 @@ function PetDashboard({
           />
         </div>
       )}
-
-      <CreatePetModal
-        open={createOpen}
-        doc={doc}
-        language={language}
-        defaultProjectId={initialProjectId ?? matchedPet.projectId}
-        defaultAgentId={initialAgentId ?? matchedPet.agentId}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(petId, nextDoc) => {
-          setDoc(nextDoc);
-          setSelectedPetId(petId);
-          setActiveTab("overview");
-        }}
-      />
     </PageFrame>
   );
 }

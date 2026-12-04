@@ -28,7 +28,7 @@ export {
   UsageGraph,
 } from "./panel.js";
 export { FolderPickerModal } from "./folder-picker.js";
-export { CreatePetModal, PetCreatorForm } from "./pet-creator.js";
+export { PetCreatorForm } from "./pet-creator.js";
 export {
   AppearanceCard,
   DangerZoneCard,

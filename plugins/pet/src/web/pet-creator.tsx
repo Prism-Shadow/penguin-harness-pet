@@ -1,7 +1,8 @@
 /**
- * Unified native React pet creation / first-time onboarding form (`PetCreatorForm`) and modal
- * (`CreatePetModal`). Replaces the legacy vanilla HTML `pet-onboarding` workbench so first-time
- * setup and "+ New pet" share the exact same `@prismshadow/penguin-ui` controls, theme, and i18n.
+ * Unified full-page native React pet creation / first-time onboarding view (`PetCreatorForm`).
+ * Preserves the polished two-card layout from the original onboarding workbench (full-width model
+ * selector + 204px dotted-grid preview stage + rich detail/download/local-folder panel + bottom
+ * settings & submit card) while using `@prismshadow/penguin-ui` controls, tokens, and i18n natively.
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import {
@@ -10,8 +11,7 @@ import {
   Card,
   FieldLabel,
   Input,
-  Modal,
-  Segmented,
+  PageHeader,
   Select,
   toastError,
 } from "@prismshadow/penguin-ui";
@@ -41,68 +41,100 @@ import {
 } from "./multi-pet.js";
 import type { PetLanguage } from "./types.js";
 
-type AppearanceSource = "builtin" | "custom" | "none";
-
 const COPY = {
   zh: {
-    onboardingTitle: "创建你的第一只宠物",
-    modalTitle: "新建宠物",
-    appearanceLabel: "选择形象",
-    sourceBuiltin: "内置形象",
-    sourceCustom: "本地目录",
-    sourceNone: "暂不显示",
-    noneNote: "暂不在桌面显示形象，稍后可随时在「设置」中切换模型。",
+    onboardingTitle: "设置你的宠物",
+    newPetTitle: "新建宠物",
+    back: "返回",
+    modelSection: "模型",
+    refresh: "刷新",
+    prev: "上一个模型",
+    next: "下一个模型",
+    groupCoopanion: "内置模型 · Coopanion",
+    groupCubism: "内置模型 · Live2D Cubism 5",
+    groupOther: "其他",
+    customOption: "使用本地模型目录…",
+    noneOption: "暂不显示形象 / 让 Agent 帮我配置",
     ready: "已就绪",
     notInstalled: "未下载",
     downloading: "下载中…",
-    downloadNow: "立即下载",
-    autoDownloadHint: "未下载的模型会在创建时自动下载",
-    engine: "渲染引擎",
-    folderLabel: "模型目录",
-    folderPlaceholder: "输入或浏览本地模型目录路径",
+    download: "下载",
+    officialPreview: "官方预览 ↗",
+    previewWaitDownload: "下载后可预览",
+    previewNone: "暂无预览图",
+    setFolder: "待选择目录",
+    engineLabel: "渲染引擎",
+    dirLabelCoopanion: "模型目录 (web/)",
+    dirLabelCubism: "模型目录",
+    folderPlaceholder: "输入或浏览本地模型目录",
     browse: "浏览…",
     load: "校验",
-    character: "角色",
-    nameLabel: "名称",
+    characterLabel: "角色",
+    agentPrompt: "请帮我配置 @penguinharness/pet 的 Live2D 模型（Coopanion 或 Live2D Cubism 5）。",
+    copyPrompt: "复制提示词",
+    copied: "已复制",
+    nameLabel: "宠物名称",
     namePlaceholder: "输入宠物名称",
     agentLabel: "对话 Agent",
     agentLoading: "读取中…",
     agentNone: "暂无可用 Agent",
-    submitFirst: "创建宠物",
+    areaLabel: "活动范围",
+    talkLabel: "聊天频率",
+    inheritShared: "跟随共享默认",
+    areas: { page: "全屏", lower: "下半屏", dock: "底部停靠", spot: "原地不动" },
+    talks: { normal: "适中", quiet: "安静", rare: "偶尔", chatty: "话痨" },
+    submitFirst: "完成设置",
     submitNew: "创建宠物",
-    creating: "创建中…",
+    creating: "保存中…",
     cancel: "取消",
     errEnterName: "请输入宠物名称",
     errInvalidFolder: "请先选择有效的本地模型目录",
     defaultPetName: "宠物",
   },
   en: {
-    onboardingTitle: "Create your first pet",
-    modalTitle: "New pet",
-    appearanceLabel: "Appearance",
-    sourceBuiltin: "Built-in",
-    sourceCustom: "Local folder",
-    sourceNone: "No figure",
-    noneNote: "No desktop figure will be shown yet. You can pick one later in Settings.",
+    onboardingTitle: "Set up your Pet",
+    newPetTitle: "New pet",
+    back: "Back",
+    modelSection: "Model",
+    refresh: "Refresh",
+    prev: "Previous model",
+    next: "Next model",
+    groupCoopanion: "Built-in · Coopanion",
+    groupCubism: "Built-in · Live2D Cubism 5",
+    groupOther: "Other",
+    customOption: "Use my own model folder…",
+    noneOption: "Leave blank / Ask Agent",
     ready: "Ready",
     notInstalled: "Not downloaded",
     downloading: "Downloading…",
-    downloadNow: "Download now",
-    autoDownloadHint: "Uninstalled models download automatically on create",
-    engine: "Engine",
-    folderLabel: "Model folder",
-    folderPlaceholder: "Enter or browse local model directory",
+    download: "Download",
+    officialPreview: "Official preview ↗",
+    previewWaitDownload: "Preview is not available until download.",
+    previewNone: "No preview image.",
+    setFolder: "Set folder",
+    engineLabel: "Engine",
+    dirLabelCoopanion: "Folder (web/)",
+    dirLabelCubism: "Model folder",
+    folderPlaceholder: "/path/to/model",
     browse: "Browse…",
-    load: "Check",
-    character: "Character",
-    nameLabel: "Name",
-    namePlaceholder: "Enter pet name",
+    load: "Load",
+    characterLabel: "Character",
+    agentPrompt: "Help me set up a model for @penguinharness/pet (Coopanion or Live2D Cubism 5).",
+    copyPrompt: "Copy prompt",
+    copied: "Copied",
+    nameLabel: "Pet name",
+    namePlaceholder: "Pet name",
     agentLabel: "Chat Agent",
     agentLoading: "Loading…",
     agentNone: "No Agents available",
-    submitFirst: "Create pet",
+    areaLabel: "Roam area",
+    talkLabel: "Chatter",
+    inheritShared: "Use shared default",
+    areas: { page: "Whole page", lower: "Lower half", dock: "Bottom edge", spot: "Stay in place" },
+    talks: { normal: "Normal", quiet: "Quiet", rare: "Rare", chatty: "Chatty" },
+    submitFirst: "Complete setup",
     submitNew: "Create pet",
-    creating: "Creating…",
+    creating: "Saving…",
     cancel: "Cancel",
     errEnterName: "Enter a pet name",
     errInvalidFolder: "Choose a valid local model folder",
@@ -110,39 +142,72 @@ const COPY = {
   },
 } as const;
 
+function PawIcon() {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        width: "44px",
+        height: "44px",
+        borderRadius: "12px",
+        border: "1px solid var(--ui-line)",
+        backgroundColor: "var(--ui-surface)",
+        color: "var(--ui-fg)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        height="24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="5.5" cy="9.5" r="1.75" />
+        <circle cx="9.7" cy="6" r="1.85" />
+        <circle cx="14.3" cy="6" r="1.85" />
+        <circle cx="18.5" cy="9.5" r="1.75" />
+        <path d="M12 11c-2.5 0-4.9 2.2-5.1 4.8-.15 1.8 1.25 3.2 3 3.2.85 0 1.45-.35 2.1-.35s1.25.35 2.1.35c1.75 0 3.15-1.4 3-3.2-.2-2.6-2.6-4.8-5.1-4.8Z" />
+      </svg>
+    </div>
+  );
+}
+
 export function PetCreatorForm({
   doc,
   language,
   mode,
   defaultProjectId,
   defaultAgentId,
-  formId,
-  hideActions,
-  onBusyChange,
   onCancel,
   onCreated,
 }: {
   doc: StoredPetDoc;
   language: PetLanguage;
-  mode: "onboarding" | "modal";
+  mode: "onboarding" | "new";
   defaultProjectId?: string;
   defaultAgentId?: string;
-  formId?: string;
-  hideActions?: boolean;
-  onBusyChange?: (state: { busy: boolean; submitting: boolean }) => void;
   onCancel?: () => void;
   onCreated(petId: string, nextDoc: StoredPetDoc): void;
 }) {
   const copy = COPY[language] ?? COPY.zh;
   const nameInputId = useId();
   const agentSelectId = useId();
+  const areaSelectId = useId();
+  const talkSelectId = useId();
   const engineSelectId = useId();
   const folderInputId = useId();
+  const packInputId = useId();
 
   const [models, setModels] = useState<CatalogModel[]>([]);
   const [runningModules, setRunningModules] = useState<ReadonlySet<string>>(() => new Set());
-  const [source, setSource] = useState<AppearanceSource>("builtin");
-  const [selectedModelId, setSelectedModelId] = useState<string>("");
+  const [selected, setSelected] = useState<string>("");
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
 
@@ -150,6 +215,8 @@ export function PetCreatorForm({
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [agentId, setAgentId] = useState(defaultAgentId ?? "");
   const [agentsLoading, setAgentsLoading] = useState(true);
+  const [area, setArea] = useState<string>("");
+  const [talk, setTalk] = useState<string>("");
 
   const [customEngine, setCustomEngine] = useState<"coopanion" | "cubism">("coopanion");
   const [customDir, setCustomDir] = useState("");
@@ -159,8 +226,11 @@ export function PetCreatorForm({
   const [customValid, setCustomValid] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
+  const [refreshing, setRefreshing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
 
   const labelOf = useCallback(
     (item: { name: string; nameZh?: string }) =>
@@ -169,6 +239,7 @@ export function PetCreatorForm({
   );
 
   const loadMeta = useCallback(async () => {
+    setRefreshing(true);
     try {
       const pid = await resolveDefaultProjectId(defaultProjectId);
       setProjectId(pid);
@@ -204,13 +275,14 @@ export function PetCreatorForm({
         }
         return agentList[0]?.agentId ?? "";
       });
-      setSelectedModelId((prev) => {
-        if (prev && list.some((m) => m.id === prev)) return prev;
+      setSelected((prev) => {
+        if (prev) return prev;
         const installed = list.find((m) => m.installed);
-        return installed?.id ?? list[0]?.id ?? "";
+        return installed?.id ?? list[0]?.id ?? "none";
       });
     } finally {
       setAgentsLoading(false);
+      setRefreshing(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run on mount / scope change
   }, [defaultProjectId, defaultAgentId]);
@@ -219,24 +291,27 @@ export function PetCreatorForm({
     void loadMeta();
   }, [loadMeta]);
 
-  const activeBuiltin =
-    source === "builtin" ? (models.find((m) => m.id === selectedModelId) ?? null) : null;
+  const coopanionModels = models.filter((m) => m.engineId === "coopanion");
+  const cubismModels = models.filter((m) => m.engineId === "cubism");
+  const choices = [...models.map((m) => m.id), "custom", "none"];
+  const currentIdx = choices.indexOf(selected);
+  const activeBuiltin = models.find((m) => m.id === selected) ?? null;
 
   useEffect(() => {
     if (nameEdited) return;
-    if (source === "builtin" && activeBuiltin) {
+    if (activeBuiltin) {
       setName(labelOf(activeBuiltin));
-    } else if (source === "custom") {
+    } else if (selected === "custom") {
       const ch = customChars.find((c) => c.id === customPack);
       setName(
         ch ? labelOf(ch) : customPack || (customEngine === "cubism" ? "Live2D" : "Coopanion"),
       );
-    } else if (source === "none") {
+    } else if (selected === "none") {
       setName(copy.defaultPetName);
     }
   }, [
-    source,
     activeBuiltin,
+    selected,
     customChars,
     customPack,
     customEngine,
@@ -245,10 +320,12 @@ export function PetCreatorForm({
     copy.defaultPetName,
   ]);
 
-  const busy = submitting || downloadingId !== null;
-  useEffect(() => {
-    onBusyChange?.({ busy, submitting });
-  }, [busy, submitting, onBusyChange]);
+  const stepChoice = (delta: number) => {
+    if (choices.length <= 1) return;
+    const nextIdx = ((currentIdx < 0 ? 0 : currentIdx) + delta + choices.length) % choices.length;
+    setNameEdited(false);
+    setSelected(choices[nextIdx]!);
+  };
 
   const inspectCustom = async (
     dirOverride?: string,
@@ -335,9 +412,9 @@ export function PetCreatorForm({
       let figure: Record<string, unknown>;
       let figureKey = "none";
 
-      if (source === "none") {
+      if (selected === "none") {
         figure = { driver: "none", rev: Date.now() };
-      } else if (source === "custom") {
+      } else if (selected === "custom") {
         const inspected = await inspectCustom();
         if (!inspected.valid) {
           toastError(customMsg || copy.errInvalidFolder);
@@ -404,6 +481,8 @@ export function PetCreatorForm({
           onboarded: true,
           slotX,
           figure,
+          ...(area ? { area } : {}),
+          ...(talk ? { talk } : {}),
           ...(projectId ? { projectId } : {}),
           ...(agentId ? { agentId } : {}),
         },
@@ -430,399 +509,566 @@ export function PetCreatorForm({
     }
   };
 
-  const formContent = (
-    <form
-      id={formId}
-      style={{ display: "flex", flexDirection: "column", gap: "20px" }}
-      onSubmit={(e) => void handleSubmit(e)}
+  // Compute preview image URL (works for both installed built-in and local Coopanion character).
+  let previewUrl: string | null = null;
+  let previewAlt = "";
+  let previewPlaceholder: string = copy.previewNone;
+  if (activeBuiltin) {
+    previewAlt = labelOf(activeBuiltin);
+    if (activeBuiltin.installed && activeBuiltin.hasLocalThumb) {
+      previewUrl = `${MODELS_API}/preview?model=${encodeURIComponent(activeBuiltin.id)}`;
+    } else {
+      previewPlaceholder = activeBuiltin.installed ? copy.previewNone : copy.previewWaitDownload;
+    }
+  } else if (selected === "custom") {
+    const activeChar = customChars.find((c) => c.id === customPack);
+    previewAlt = activeChar ? labelOf(activeChar) : customPack || "Model";
+    if (customValid && customDir.trim()) {
+      const qs = new URLSearchParams({ dir: customDir.trim() });
+      if (customEngine === "coopanion" && customPack.trim()) {
+        qs.set("pack", customPack.trim());
+      }
+      if (customEngine === "cubism" || activeChar?.hasLocalThumb) {
+        previewUrl = `${MODELS_API}/preview?${qs.toString()}`;
+      }
+    }
+  }
+
+  useEffect(() => {
+    setImgBroken(false);
+  }, [previewUrl]);
+
+  const busy = submitting || downloadingId !== null;
+  const sourceMetaParts = activeBuiltin
+    ? [activeBuiltin.sourceLabel, activeBuiltin.licenseNote].filter(Boolean)
+    : [];
+
+  const summaryParts = [
+    name.trim() || copy.defaultPetName,
+    activeBuiltin
+      ? `${labelOf(activeBuiltin)} · ${activeBuiltin.engine}`
+      : selected === "custom"
+        ? customEngine === "cubism"
+          ? "Live2D Cubism 5"
+          : customPack || "Coopanion"
+        : copy.noneOption,
+    agentId || null,
+  ].filter(Boolean);
+
+  return (
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: "16px" }}
       data-pet-creator
+      data-pet-onboarding-native={mode === "onboarding" ? "" : undefined}
     >
-      {/* Section 1: Appearance picker */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-          }}
-        >
-          <span className="text-sm font-semibold text-fg">{copy.appearanceLabel}</span>
-          <div style={{ minWidth: "260px" }}>
-            <Segmented<AppearanceSource>
-              cols={3}
-              value={source}
-              onChange={(next) => {
-                setSource(next);
-                setNameEdited(false);
-              }}
-              options={[
-                { value: "builtin", label: copy.sourceBuiltin },
-                { value: "custom", label: copy.sourceCustom },
-                { value: "none", label: copy.sourceNone },
-              ]}
-            />
-          </div>
-        </div>
+      <PageHeader
+        media={<PawIcon />}
+        title={mode === "onboarding" ? copy.onboardingTitle : copy.newPetTitle}
+        back={onCancel ? { label: copy.back, onClick: onCancel } : undefined}
+      />
 
-        {source === "builtin" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))",
-                gap: "12px",
-              }}
-            >
-              {models.map((m) => {
-                const active = m.id === selectedModelId;
-                const displayName = labelOf(m);
-                const previewSrc =
-                  m.installed && m.hasLocalThumb
-                    ? `${MODELS_API}/preview?model=${encodeURIComponent(m.id)}`
-                    : null;
-                const isDl = downloadingId === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={active}
-                    onClick={() => {
-                      setSelectedModelId(m.id);
-                      setNameEdited(false);
-                    }}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      textAlign: "left",
-                      borderRadius: "var(--ui-radius-lg, 10px)",
-                      border: active
-                        ? "2px solid var(--ui-accent)"
-                        : "1px solid var(--ui-line)",
-                      backgroundColor: active
-                        ? "var(--ui-accent-tint, var(--ui-surface))"
-                        : "var(--ui-surface)",
-                      overflow: "hidden",
-                      cursor: busy ? "not-allowed" : "pointer",
-                      padding: 0,
-                      transition: "border-color 140ms ease, background-color 140ms ease",
-                    }}
-                  >
-                    <div
-                      style={{
-                        height: "112px",
-                        width: "100%",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: "var(--ui-inset)",
-                        position: "relative",
-                        padding: "10px",
-                      }}
-                    >
-                      {previewSrc ? (
-                        <img
-                          src={previewSrc}
-                          alt={displayName}
-                          style={{
-                            maxWidth: "92px",
-                            maxHeight: "92px",
-                            objectFit: "contain",
-                            display: "block",
-                          }}
-                        />
-                      ) : (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            gap: "4px",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "26px",
-                              fontWeight: 600,
-                              lineHeight: 1,
-                              color: active ? "var(--ui-accent)" : "var(--ui-fg-muted)",
-                              opacity: active ? 0.9 : 0.65,
-                            }}
-                          >
-                            {displayName.slice(0, 1)}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: "var(--ui-fg-subtle, var(--ui-fg-muted))",
-                            }}
-                          >
-                            {m.engine === "Coopanion" ? "Coopanion" : "Cubism 5"}
-                          </span>
-                        </div>
-                      )}
-                      <div style={{ position: "absolute", top: "8px", right: "8px" }}>
-                        <Badge tone={m.installed ? "info" : "neutral"}>
-                          {isDl ? copy.downloading : m.installed ? copy.ready : copy.notInstalled}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        padding: "10px 12px 12px",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "3px",
-                      }}
-                    >
-                      <span
-                        className="truncate text-sm font-semibold text-fg"
-                        style={{ display: "block" }}
-                      >
-                        {displayName}
-                      </span>
-                      <span
-                        className="truncate text-xs text-fg-muted"
-                        style={{ display: "block" }}
-                      >
-                        {m.description}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {activeBuiltin && !activeBuiltin.installed && (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "12px",
-                  padding: "10px 14px",
-                  borderRadius: "var(--ui-radius-md, 8px)",
-                  border: "1px solid var(--ui-line)",
-                  backgroundColor: "var(--ui-inset)",
-                }}
-              >
-                <span className="text-xs text-fg-muted">
-                  {labelOf(activeBuiltin)} · {activeBuiltin.engine} · {copy.autoDownloadHint}
-                </span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  loading={downloadingId === activeBuiltin.id}
-                  onClick={() =>
-                    void downloadBuiltin(activeBuiltin).catch((err) =>
-                      toastError(err instanceof Error ? err.message : String(err)),
-                    )
-                  }
-                >
-                  {copy.downloadNow}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {source === "custom" && (
+      {/* Card 1: Model selection & generous preview stage */}
+      <Card padding="none">
+        <div style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: "14px" }}>
           <div
             style={{
               display: "flex",
-              flexDirection: "column",
-              gap: "14px",
-              padding: "16px",
-              borderRadius: "var(--ui-radius-lg, 10px)",
-              border: "1px solid var(--ui-line)",
-              backgroundColor: "var(--ui-inset)",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
             }}
           >
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(160px, 210px) minmax(0, 1fr)",
-                gap: "12px",
-                alignItems: "end",
-              }}
-            >
-              <div>
-                <FieldLabel htmlFor={engineSelectId}>{copy.engine}</FieldLabel>
-                <Select
-                  id={engineSelectId}
-                  value={customEngine}
-                  onChange={(e) => {
-                    setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
-                    setCustomChars([]);
-                    setCustomValid(false);
-                    setCustomMsg(null);
-                  }}
-                >
-                  <option value="coopanion">Coopanion</option>
-                  <option value="cubism">Live2D Cubism 5</option>
-                </Select>
-              </div>
-              <div>
-                <FieldLabel htmlFor={folderInputId}>{copy.folderLabel}</FieldLabel>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <div className="min-w-0 flex-1">
-                    <Input
-                      id={folderInputId}
-                      value={customDir}
-                      onChange={(e) => setCustomDir(e.target.value)}
-                      placeholder={copy.folderPlaceholder}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={() => setPickerOpen(true)}
-                  >
-                    {copy.browse}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={() => void inspectCustom()}
-                  >
-                    {copy.load}
-                  </Button>
-                </div>
-              </div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <span className="text-sm font-semibold text-fg">{copy.modelSection}</span>
+              {currentIdx >= 0 && choices.length > 0 && (
+                <span className="text-xs text-fg-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {currentIdx + 1} / {choices.length}
+                </span>
+              )}
             </div>
-
-            {customEngine === "coopanion" && customChars.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                <span className="text-xs font-medium text-fg-muted">{copy.character}</span>
-                {customChars.map((ch) => (
-                  <Button
-                    key={ch.id}
-                    type="button"
-                    size="sm"
-                    variant={customPack === ch.id ? "primary" : "secondary"}
-                    onClick={() => {
-                      setCustomPack(ch.id);
-                      setNameEdited(false);
-                    }}
-                  >
-                    {labelOf(ch) || ch.id}
-                  </Button>
-                ))}
-              </div>
-            )}
-
-            {customMsg && (
-              <p
-                className="text-xs"
-                style={{
-                  color: customValid
-                    ? "var(--ui-tone-success-fg, #15803d)"
-                    : "var(--ui-tone-danger-fg, #dc2626)",
-                }}
-              >
-                {customMsg}
-              </p>
-            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={refreshing || busy}
+              onClick={() => void loadMeta()}
+            >
+              {copy.refresh}
+            </Button>
           </div>
-        )}
 
-        {source === "none" && (
+          {/* Model selector row: prev + full-width grouped select + next */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              aria-label={copy.prev}
+              title={copy.prev}
+              disabled={choices.length <= 1 || busy}
+              onClick={() => stepChoice(-1)}
+            >
+              ‹
+            </Button>
+            <div className="min-w-0 flex-1">
+              <Select
+                value={selected}
+                onChange={(e) => {
+                  setNameEdited(false);
+                  setSelected(e.target.value);
+                }}
+                aria-label={copy.modelSection}
+                disabled={busy}
+              >
+                {coopanionModels.length > 0 && (
+                  <optgroup label={copy.groupCoopanion}>
+                    {coopanionModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {cubismModels.length > 0 && (
+                  <optgroup label={copy.groupCubism}>
+                    {cubismModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label={copy.groupOther}>
+                  <option value="custom">{copy.customOption}</option>
+                  <option value="none">{copy.noneOption}</option>
+                </optgroup>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              aria-label={copy.next}
+              title={copy.next}
+              disabled={choices.length <= 1 || busy}
+              onClick={() => stepChoice(1)}
+            >
+              ›
+            </Button>
+          </div>
+
+          {/* Two-column preview stage + right details panel */}
           <div
             style={{
-              padding: "16px",
-              borderRadius: "var(--ui-radius-lg, 10px)",
-              border: "1px solid var(--ui-line)",
-              backgroundColor: "var(--ui-inset)",
+              display: "grid",
+              gridTemplateColumns: "204px minmax(0, 1fr)",
+              gap: "20px",
+              alignItems: "stretch",
+              paddingTop: "4px",
             }}
           >
-            <p className="text-sm text-fg-muted">{copy.noneNote}</p>
+            {/* Left: large dotted-grid preview box */}
+            <div
+              data-preview-box
+              style={{
+                width: "204px",
+                minHeight: "204px",
+                border: "1px solid var(--ui-line)",
+                borderRadius: "12px",
+                backgroundColor: "var(--ui-inset)",
+                backgroundImage:
+                  "radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px)",
+                backgroundSize: "14px 14px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "12px",
+                overflow: "hidden",
+              }}
+            >
+              {previewUrl && !imgBroken ? (
+                <img
+                  src={previewUrl}
+                  alt={previewAlt}
+                  onError={() => setImgBroken(true)}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "180px",
+                    width: "auto",
+                    height: "auto",
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              ) : (
+                <span
+                  className="text-xs text-fg-muted"
+                  style={{ textAlign: "center", lineHeight: 1.5, padding: "8px" }}
+                >
+                  {previewPlaceholder}
+                </span>
+              )}
+            </div>
+
+            {/* Right: detail panel for built-in / custom / blank */}
+            <div
+              style={{
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: "12px",
+              }}
+            >
+              {activeBuiltin && (
+                <>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                        <h3 className="text-base font-semibold text-fg">
+                          {labelOf(activeBuiltin)}
+                        </h3>
+                        <Badge tone="info">{activeBuiltin.engine}</Badge>
+                      </div>
+                      <Badge tone={activeBuiltin.installed ? "success" : "neutral"}>
+                        {downloadingId === activeBuiltin.id
+                          ? copy.downloading
+                          : activeBuiltin.installed
+                            ? copy.ready
+                            : copy.notInstalled}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-fg-muted">{activeBuiltin.description}</p>
+                    {sourceMetaParts.length > 0 && (
+                      <p className="text-xs text-fg-muted">{sourceMetaParts.join(" · ")}</p>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: "12px",
+                      paddingTop: "4px",
+                    }}
+                  >
+                    {!activeBuiltin.installed && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        disabled={busy}
+                        loading={downloadingId === activeBuiltin.id}
+                        onClick={() =>
+                          void downloadBuiltin(activeBuiltin).catch((err) =>
+                            toastError(err instanceof Error ? err.message : String(err)),
+                          )
+                        }
+                      >
+                        {copy.download}
+                      </Button>
+                    )}
+                    {activeBuiltin.previewPageUrl && (
+                      <a
+                        href={activeBuiltin.previewPageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm text-fg-muted hover:text-fg"
+                        style={{ textDecoration: "none" }}
+                      >
+                        {copy.officialPreview}
+                      </a>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {selected === "custom" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                      <Badge tone="info">
+                        {customEngine === "cubism" ? "Live2D Cubism 5" : "Coopanion"}
+                      </Badge>
+                      {customMsg && (
+                        <span
+                          className="truncate text-xs"
+                          style={{
+                            color: customValid
+                              ? "var(--ui-fg-muted)"
+                              : "var(--ui-tone-danger-fg, #dc2626)",
+                          }}
+                        >
+                          {customMsg}
+                        </span>
+                      )}
+                    </div>
+                    <Badge tone={customValid ? "success" : "neutral"}>
+                      {customValid ? copy.ready : copy.setFolder}
+                    </Badge>
+                  </div>
+
+                  <div>
+                    <FieldLabel htmlFor={engineSelectId}>{copy.engineLabel}</FieldLabel>
+                    <Select
+                      id={engineSelectId}
+                      value={customEngine}
+                      onChange={(e) => {
+                        setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
+                        setCustomChars([]);
+                        setCustomValid(false);
+                        setCustomMsg(null);
+                      }}
+                    >
+                      <option value="coopanion">Coopanion</option>
+                      <option value="cubism">Live2D Cubism 5</option>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <FieldLabel htmlFor={folderInputId}>
+                      {customEngine === "coopanion" ? copy.dirLabelCoopanion : copy.dirLabelCubism}
+                    </FieldLabel>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <div className="min-w-0 flex-1">
+                        <Input
+                          id={folderInputId}
+                          value={customDir}
+                          onChange={(e) => setCustomDir(e.target.value)}
+                          placeholder={copy.folderPlaceholder}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        onClick={() => setPickerOpen(true)}
+                      >
+                        {copy.browse}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        onClick={() => void inspectCustom()}
+                      >
+                        {copy.load}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {customEngine === "coopanion" && customChars.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <FieldLabel htmlFor={packInputId} block={false}>
+                          {copy.characterLabel}
+                        </FieldLabel>
+                        {customChars.map((ch) => (
+                          <Button
+                            key={ch.id}
+                            type="button"
+                            size="xs"
+                            variant={customPack === ch.id ? "primary" : "secondary"}
+                            onClick={() => {
+                              setCustomPack(ch.id);
+                              setNameEdited(false);
+                            }}
+                          >
+                            {labelOf(ch) ? `${labelOf(ch)} (${ch.id})` : ch.id}
+                          </Button>
+                        ))}
+                      </div>
+                      <Input
+                        id={packInputId}
+                        value={customPack}
+                        onChange={(e) => setCustomPack(e.target.value)}
+                        placeholder="whale"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {selected === "none" && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    height: "100%",
+                  }}
+                >
+                  <pre
+                    className="text-xs text-fg"
+                    style={{
+                      margin: 0,
+                      padding: "12px 14px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--ui-line)",
+                      backgroundColor: "var(--ui-inset)",
+                      whiteSpace: "pre-wrap",
+                      fontFamily: "inherit",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {copy.agentPrompt}
+                  </pre>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(copy.agentPrompt).then(() => {
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 1800);
+                        });
+                      }}
+                    >
+                      {copy.copyPrompt}
+                    </Button>
+                    {copied && <span className="text-xs text-fg-muted">{copy.copied}</span>}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        )}
-      </div>
-
-      {/* Section 2: Name & Chat Agent side by side */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: "16px",
-          paddingTop: "16px",
-          borderTop: "1px solid var(--ui-line-muted)",
-        }}
-      >
-        <div>
-          <FieldLabel htmlFor={nameInputId} required>
-            {copy.nameLabel}
-          </FieldLabel>
-          <Input
-            id={nameInputId}
-            maxLength={40}
-            value={name}
-            placeholder={copy.namePlaceholder}
-            disabled={busy}
-            onChange={(e) => {
-              setName(e.target.value);
-              setNameEdited(e.target.value.trim().length > 0);
-            }}
-          />
         </div>
+      </Card>
 
-        <div>
-          <FieldLabel htmlFor={agentSelectId}>{copy.agentLabel}</FieldLabel>
-          <Select
-            id={agentSelectId}
-            value={agentId}
-            disabled={agentsLoading || agents.length === 0 || busy}
-            onChange={(e) => setAgentId(e.target.value)}
-          >
-            {agentsLoading ? (
-              <option value="">{copy.agentLoading}</option>
-            ) : agents.length === 0 ? (
-              <option value="">{copy.agentNone}</option>
-            ) : (
-              agents.map((a) => (
-                <option key={a.agentId} value={a.agentId}>
-                  {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
-                </option>
-              ))
-            )}
-          </Select>
-        </div>
-      </div>
-
-      {!hideActions && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: "10px",
-            paddingTop: "16px",
-            borderTop: "1px solid var(--ui-line-muted)",
-          }}
+      {/* Card 2: Pet basic fields + submit */}
+      <Card padding="none">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: "16px" }}
         >
-          {onCancel && (
-            <Button type="button" variant="ghost" size="md" disabled={busy} onClick={onCancel}>
-              {copy.cancel}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+              gap: "14px",
+            }}
+          >
+            <div>
+              <FieldLabel htmlFor={nameInputId} required>
+                {copy.nameLabel}
+              </FieldLabel>
+              <Input
+                id={nameInputId}
+                maxLength={40}
+                value={name}
+                placeholder={copy.namePlaceholder}
+                disabled={busy}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameEdited(e.target.value.trim().length > 0);
+                }}
+              />
+            </div>
+
+            <div>
+              <FieldLabel htmlFor={agentSelectId}>{copy.agentLabel}</FieldLabel>
+              <Select
+                id={agentSelectId}
+                value={agentId}
+                disabled={agentsLoading || agents.length === 0 || busy}
+                onChange={(e) => setAgentId(e.target.value)}
+              >
+                {agentsLoading ? (
+                  <option value="">{copy.agentLoading}</option>
+                ) : agents.length === 0 ? (
+                  <option value="">{copy.agentNone}</option>
+                ) : (
+                  agents.map((a) => (
+                    <option key={a.agentId} value={a.agentId}>
+                      {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                    </option>
+                  ))
+                )}
+              </Select>
+            </div>
+
+            <div>
+              <FieldLabel htmlFor={areaSelectId}>{copy.areaLabel}</FieldLabel>
+              <Select
+                id={areaSelectId}
+                value={area}
+                disabled={busy}
+                onChange={(e) => setArea(e.target.value)}
+              >
+                <option value="">{copy.inheritShared}</option>
+                <option value="page">{copy.areas.page}</option>
+                <option value="lower">{copy.areas.lower}</option>
+                <option value="dock">{copy.areas.dock}</option>
+                <option value="spot">{copy.areas.spot}</option>
+              </Select>
+            </div>
+
+            <div>
+              <FieldLabel htmlFor={talkSelectId}>{copy.talkLabel}</FieldLabel>
+              <Select
+                id={talkSelectId}
+                value={talk}
+                disabled={busy}
+                onChange={(e) => setTalk(e.target.value)}
+              >
+                <option value="">{copy.inheritShared}</option>
+                <option value="normal">{copy.talks.normal}</option>
+                <option value="quiet">{copy.talks.quiet}</option>
+                <option value="rare">{copy.talks.rare}</option>
+                <option value="chatty">{copy.talks.chatty}</option>
+              </Select>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "12px",
+            }}
+          >
+            <Button type="submit" variant="primary" size="md" disabled={busy} loading={submitting}>
+              {submitting
+                ? copy.creating
+                : mode === "onboarding"
+                  ? copy.submitFirst
+                  : copy.submitNew}
             </Button>
-          )}
-          <Button type="submit" variant="primary" size="md" disabled={busy} loading={submitting}>
-            {submitting
-              ? copy.creating
-              : mode === "onboarding"
-                ? copy.submitFirst
-                : copy.submitNew}
-          </Button>
-        </div>
-      )}
+            {onCancel && (
+              <Button type="button" variant="ghost" size="md" disabled={busy} onClick={onCancel}>
+                {copy.cancel}
+              </Button>
+            )}
+            <span className="text-xs text-fg-muted">{summaryParts.join(" · ")}</span>
+          </div>
+        </form>
+      </Card>
 
       <FolderPickerModal
         open={pickerOpen}
@@ -835,102 +1081,6 @@ export function PetCreatorForm({
           void inspectCustom(dir);
         }}
       />
-    </form>
-  );
-
-  if (mode === "onboarding") {
-    return (
-      <div className="mx-auto w-full" style={{ maxWidth: "880px" }}>
-        <Card padding="none" data-pet-onboarding-native>
-          <div
-            style={{
-              padding: "24px 28px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "20px",
-            }}
-          >
-            <h1 className="text-lg font-semibold text-fg">{copy.onboardingTitle}</h1>
-            {formContent}
-          </div>
-        </Card>
-      </div>
-    );
-  }
-
-  return formContent;
-}
-
-export function CreatePetModal({
-  open,
-  doc,
-  language,
-  defaultProjectId,
-  defaultAgentId,
-  onClose,
-  onCreated,
-}: {
-  open: boolean;
-  doc: StoredPetDoc;
-  language: PetLanguage;
-  defaultProjectId?: string;
-  defaultAgentId?: string;
-  onClose(): void;
-  onCreated(petId: string, nextDoc: StoredPetDoc): void;
-}) {
-  const copy = COPY[language] ?? COPY.zh;
-  const formId = useId();
-  const [formState, setFormState] = useState({ busy: false, submitting: false });
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={copy.modalTitle}
-      widthClass="sm:max-w-3xl"
-      footer={
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            disabled={formState.busy}
-            onClick={onClose}
-          >
-            {copy.cancel}
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            variant="primary"
-            size="md"
-            disabled={formState.busy}
-            loading={formState.submitting}
-          >
-            {formState.submitting ? copy.creating : copy.submitNew}
-          </Button>
-        </>
-      }
-    >
-      {open && (
-        <div style={{ padding: "4px 4px 8px" }}>
-          <PetCreatorForm
-            doc={doc}
-            language={language}
-            mode="modal"
-            formId={formId}
-            hideActions
-            onBusyChange={setFormState}
-            defaultProjectId={defaultProjectId}
-            defaultAgentId={defaultAgentId}
-            onCancel={onClose}
-            onCreated={(petId, nextDoc) => {
-              onCreated(petId, nextDoc);
-              onClose();
-            }}
-          />
-        </div>
-      )}
-    </Modal>
+    </div>
   );
 }
