@@ -8,7 +8,7 @@
  * pointer events.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toastError } from "@prismshadow/penguin-ui";
+import { PageFrame, PageHeader, toastError } from "@prismshadow/penguin-ui";
 import { askPetAgent, formatPetChatError, type PetChatDoc } from "./agent-chat.js";
 import { AgentCard, AppearanceCard } from "./settings-cards.js";
 import {
@@ -981,73 +981,72 @@ export function PetPage() {
   const copy = PET_COPY[language] ?? PET_COPY.zh;
 
   return (
-    <div data-pet-page className="mx-auto max-w-2xl space-y-4 p-6">
-      <div className="space-y-1">
-        <h1 className="text-lg font-semibold text-fg">{state.name}</h1>
-        <p className="text-xs text-fg-muted">{copy.dialogSubtitle}</p>
+    <PageFrame contentClassName="space-y-4">
+      <PageHeader title={state.name} description={copy.dialogSubtitle} />
+      <div data-pet-page className="space-y-4">
+        <CheckInCard
+          state={state}
+          copy={copy}
+          onCheckIn={() => {
+            if (state.checkedInToday) return;
+            const today = localDay(new Date());
+            void applyUpdate({
+              pet: {
+                food: state.food + 1,
+                checkin: { last: today, streak: state.streak + 1 },
+              },
+            });
+          }}
+        />
+        <UsageCard open={true} copy={copy} />
+        <StatusCard
+          state={state}
+          copy={copy}
+          onFeed={() => {
+            if (state.food < 1) return;
+            void applyUpdate({
+              pet: {
+                fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED),
+                food: state.food - 1,
+              },
+              mood: { doing: "eat" },
+            });
+          }}
+        />
+        <ShopCard
+          state={state}
+          copy={copy}
+          onBuyFood={() => {
+            if (state.coins < 1) return;
+            void applyUpdate({
+              pet: {
+                coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
+                food: state.food + FOOD_PER_COIN,
+              },
+            });
+          }}
+        />
+        <HabitCard
+          state={state}
+          copy={copy}
+          onAreaChange={(area) => void applyUpdate({ pet: { area } })}
+          onTalkChange={(talk) => void applyUpdate({ pet: { talk } })}
+        />
+        <AppearanceCard
+          state={state}
+          open={true}
+          onFigureChange={(figure) =>
+            void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
+          }
+        />
+        <AgentCard
+          state={state}
+          open={true}
+          onAgentChange={(projectId, agentId) =>
+            void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
+          }
+        />
       </div>
-      <CheckInCard
-        state={state}
-        copy={copy}
-        onCheckIn={() => {
-          if (state.checkedInToday) return;
-          const today = localDay(new Date());
-          void applyUpdate({
-            pet: {
-              food: state.food + 1,
-              checkin: { last: today, streak: state.streak + 1 },
-            },
-          });
-        }}
-      />
-      <UsageCard open={true} copy={copy} />
-      <StatusCard
-        state={state}
-        copy={copy}
-        onFeed={() => {
-          if (state.food < 1) return;
-          void applyUpdate({
-            pet: {
-              fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED),
-              food: state.food - 1,
-            },
-            mood: { doing: "eat" },
-          });
-        }}
-      />
-      <ShopCard
-        state={state}
-        copy={copy}
-        onBuyFood={() => {
-          if (state.coins < 1) return;
-          void applyUpdate({
-            pet: {
-              coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-              food: state.food + FOOD_PER_COIN,
-            },
-          });
-        }}
-      />
-      <HabitCard
-        state={state}
-        copy={copy}
-        onAreaChange={(area) => void applyUpdate({ pet: { area } })}
-        onTalkChange={(talk) => void applyUpdate({ pet: { talk } })}
-      />
-      <AppearanceCard
-        state={state}
-        open={true}
-        onFigureChange={(figure) =>
-          void applyUpdate({ pet: { figure, chatSessionId: null, chatFigureKey: null } })
-        }
-      />
-      <AgentCard
-        state={state}
-        open={true}
-        onAgentChange={(projectId, agentId) =>
-          void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
-        }
-      />
-    </div>
+    </PageFrame>
   );
 }
