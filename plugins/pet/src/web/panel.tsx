@@ -177,60 +177,58 @@ export function StatusCard({
   const canBuy = state.coins >= 1;
 
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+        gap: "12px",
+      }}
+    >
       <StatTile
         icon={ICONS.gauge}
         label={copy.fullnessLabel}
         tone={fullnessTone}
         value={
-          <span className="inline-flex items-baseline gap-1">
-            <span>{state.fullness}</span>
-            <span className="text-xs font-normal text-fg-muted">/ 100</span>
+          <span className="inline-flex items-center gap-2">
+            <span className={`shrink-0 ${ringInk}`}>
+              <Ring
+                segments={[{ value: state.fullness }]}
+                max={100}
+                size={22}
+                width={3}
+                trackOpacity={0.2}
+                label={`${copy.fullnessLabel} ${state.fullness} / 100`}
+              />
+            </span>
+            <span className="inline-flex items-baseline gap-1">
+              <span>{state.fullness}</span>
+              <span className="text-xs font-normal text-fg-muted">/ 100</span>
+            </span>
           </span>
         }
-        detail={
-          <div className="pt-1.5">
-            <Button
-              variant={canFeed ? "primary" : "secondary"}
-              size="xs"
-              disabled={!canFeed}
-              onClick={onFeed}
-            >
-              {state.fullness >= 100
-                ? copy.feedFull
-                : state.food < 1
-                  ? copy.feedEmpty
-                  : copy.feedBtn}
-            </Button>
-          </div>
-        }
+        detail={copy.kibbleDesc}
       >
-        <span className={`shrink-0 ${ringInk}`}>
-          <Ring
-            segments={[{ value: state.fullness }]}
-            max={100}
-            size={46}
-            width={5}
-            trackOpacity={0.18}
-            label={`${copy.fullnessLabel} ${state.fullness} / 100`}
-          />
-        </span>
+        <Button
+          variant={canFeed ? "primary" : "secondary"}
+          size="xs"
+          disabled={!canFeed}
+          onClick={onFeed}
+        >
+          {state.fullness >= 100
+            ? copy.feedFull
+            : state.food < 1
+              ? copy.feedEmpty
+              : copy.feedBtn}
+        </Button>
       </StatTile>
 
       <StatTile
         icon={ICONS.sparkles}
         label={copy.pantryLabel}
-        value={
-          <span className="inline-flex items-center gap-2">
-            <span>
-              {state.food} {copy.pantryUnit}
-            </span>
-            {state.streak > 0 && <Pill tone="info">{copy.streakUnit(state.streak)}</Pill>}
-          </span>
-        }
+        value={`${state.food} ${copy.pantryUnit}`}
         detail={
           <span className="inline-flex items-center gap-1.5">
-            <span>{copy.kibbleDesc}</span>
+            <span>{state.streak > 0 ? copy.streakUnit(state.streak) : copy.checkinTitle}</span>
             {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
           </span>
         }
