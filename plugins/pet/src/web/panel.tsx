@@ -1,20 +1,24 @@
 /**
- * The pet's settings dialog and right-click context menu, rendered directly inside the Web App's
- * React tree using `@prismshadow/penguin-ui` components.
+ * Pet overview sections, habits section, and desktop right-click context menu,
+ * built directly with `@prismshadow/penguin-ui` primitives (`RuledSection`, `SettingsGroup`,
+ * `SettingRow`, `PrefRow`, `StatTile`, `ProgressBar`, `Pill`, `Text`, `Menu`).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Badge,
   Button,
   Card,
-  CardHeader,
   Menu,
   MenuItem,
   MenuSeparator,
+  Pill,
   PrefRow,
   ProgressBar,
+  RuledSection,
   Select,
+  SettingRow,
+  SettingsGroup,
   StatTile,
+  Text,
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
 import type { PanelState, PetLanguage, PetMenuCallbacks, RoamArea, TalkFreq } from "./types.js";
@@ -142,7 +146,56 @@ type Copy = (typeof COPY)[PetLanguage];
 const AREA_KEYS: readonly RoamArea[] = ["page", "lower", "dock", "spot"];
 const TALK_KEYS: readonly TalkFreq[] = ["off", "rare", "normal", "chatty"];
 
-/* ---------- cards ---------- */
+/* ---------- overview sections ---------- */
+
+export function StatusCard({
+  state,
+  copy,
+  onFeed,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onFeed(): void;
+}) {
+  const moodText = copy.moods[state.doing] ?? state.doing;
+  const meterTone = state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
+  return (
+    <RuledSection
+      title={copy.statusTitle}
+      actions={
+        <>
+          <Pill tone={state.resting ? "neutral" : "info"}>{moodText}</Pill>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={state.food < 1 || state.fullness >= 100}
+            onClick={onFeed}
+          >
+            {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between">
+            <Text variant="small" className="text-fg-muted">
+              {copy.fullnessLabel}
+            </Text>
+            <Text variant="mono" className="text-xs font-medium text-fg">
+              {state.fullness} / 100
+            </Text>
+          </div>
+          <ProgressBar value={state.fullness} max={100} tone={meterTone} label={copy.fullnessLabel} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <StatTile label={copy.pantryLabel} value={`${state.food} ${copy.pantryUnit}`} />
+          <StatTile label={copy.coinsLabel} value={state.coins.toFixed(2)} detail={copy.coinsHint} />
+        </div>
+      </div>
+    </RuledSection>
+  );
+}
 
 export function CheckInCard({
   state,
@@ -154,23 +207,51 @@ export function CheckInCard({
   onCheckIn(): void;
 }) {
   return (
-    <Card padding="md">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-fg-muted">{copy.checkinTitle}</span>
-          {state.streak > 0 && <Badge tone="info">{copy.streakUnit(state.streak)}</Badge>}
-          {state.petCount > 1 && <Badge tone="neutral">{copy.sharedBadge}</Badge>}
-        </div>
-        <Button
-          variant={state.checkedInToday ? "secondary" : "primary"}
-          size="sm"
-          disabled={state.checkedInToday}
-          onClick={onCheckIn}
-        >
-          {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
-        </Button>
-      </div>
-    </Card>
+    <SettingRow
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{copy.checkinTitle}</span>
+          {state.streak > 0 && <Pill tone="info">{copy.streakUnit(state.streak)}</Pill>}
+          {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
+        </span>
+      }
+    >
+      <Button
+        variant={state.checkedInToday ? "secondary" : "primary"}
+        size="sm"
+        disabled={state.checkedInToday}
+        onClick={onCheckIn}
+      >
+        {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
+      </Button>
+    </SettingRow>
+  );
+}
+
+export function ShopCard({
+  state,
+  copy,
+  onBuyFood,
+}: {
+  state: PanelState;
+  copy: Copy;
+  onBuyFood(): void;
+}) {
+  const canBuy = state.coins >= 1;
+  return (
+    <SettingRow
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{copy.kibbleTitle}</span>
+          {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
+        </span>
+      }
+      description={copy.kibbleDesc}
+    >
+      <Button variant="secondary" size="sm" disabled={!canBuy} onClick={onBuyFood}>
+        {canBuy ? copy.buyBtn : copy.buyShort}
+      </Button>
+    </SettingRow>
   );
 }
 
@@ -200,86 +281,88 @@ export function UsageGraph({
     weeks.push(days.slice(i, i + 7));
   }
   return (
-    <Card padding="md" className="space-y-3">
-      <CardHeader
-        title={copy.usageTitle}
-        description={copy.usageSub(weeksCount)}
-        actions={<Badge tone="neutral">{copy.usageTotal(formatTokens(total))}</Badge>}
-      />
-      <div className="overflow-x-auto pb-0.5">
-        <div
-          data-pet-usage-heatmap
-          style={{
-            display: "grid",
-            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
-            gap: "3px",
-            width: "100%",
-            maxWidth: `${Math.max(1, weeks.length) * 17 - 3}px`,
-          }}
-        >
-          {weeks.map((week, wi) => (
-            <div
-              key={week[0]?.day ?? wi}
-              style={{
-                display: "grid",
-                gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-                gap: "3px",
-              }}
-            >
-              {Array.from({ length: 7 }, (_, di) => {
-                const entry = week[di];
-                if (!entry) {
+    <RuledSection
+      title={copy.usageTitle}
+      actions={
+        <>
+          <Text variant="caption">{copy.usageSub(weeksCount)}</Text>
+          <Pill>{copy.usageTotal(formatTokens(total))}</Pill>
+        </>
+      }
+    >
+      <Card padding="md" className="space-y-3">
+        <div className="overflow-x-auto pb-0.5">
+          <div
+            data-pet-usage-heatmap
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
+              gap: "3px",
+              width: "100%",
+              maxWidth: `${Math.max(1, weeks.length) * 17 - 3}px`,
+            }}
+          >
+            {weeks.map((week, wi) => (
+              <div
+                key={week[0]?.day ?? wi}
+                style={{
+                  display: "grid",
+                  gridTemplateRows: "repeat(7, minmax(0, 1fr))",
+                  gap: "3px",
+                }}
+              >
+                {Array.from({ length: 7 }, (_, di) => {
+                  const entry = week[di];
+                  if (!entry) {
+                    return (
+                      <span
+                        key={di}
+                        style={{
+                          display: "block",
+                          width: "100%",
+                          aspectRatio: "1 / 1",
+                          borderRadius: "2px",
+                        }}
+                      />
+                    );
+                  }
+                  const level = heatLevel(entry.tokens, busiest);
                   return (
                     <span
-                      key={di}
+                      key={entry.day}
+                      title={`${entry.day}: ${formatTokens(entry.tokens)}`}
                       style={{
                         display: "block",
                         width: "100%",
                         aspectRatio: "1 / 1",
                         borderRadius: "2px",
+                        backgroundColor: HEAT_CELL_BG[level],
                       }}
                     />
                   );
-                }
-                const level = heatLevel(entry.tokens, busiest);
-                return (
-                  <span
-                    key={entry.day}
-                    title={`${entry.day}: ${formatTokens(entry.tokens)}`}
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      aspectRatio: "1 / 1",
-                      borderRadius: "2px",
-                      backgroundColor: HEAT_CELL_BG[level],
-                    }}
-                  />
-                );
-              })}
-            </div>
-          ))}
+                })}
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
-      <div
-        className="flex items-center justify-end gap-1.5 text-fg-muted"
-        style={{ fontSize: "11px" }}
-      >
-        <span>{copy.usageLess}</span>
-        {([0, 1, 2, 3, 4] as const).map((level) => (
-          <span
-            key={level}
-            style={{
-              display: "inline-block",
-              width: "10px",
-              height: "10px",
-              borderRadius: "2px",
-              backgroundColor: HEAT_CELL_BG[level],
-            }}
-          />
-        ))}
-        <span>{copy.usageMore}</span>
-      </div>
-    </Card>
+        <div className="flex items-center justify-end gap-1.5">
+          <Text variant="caption">{copy.usageLess}</Text>
+          {([0, 1, 2, 3, 4] as const).map((level) => (
+            <span
+              key={level}
+              style={{
+                display: "inline-block",
+                width: "10px",
+                height: "10px",
+                borderRadius: "2px",
+                backgroundColor: HEAT_CELL_BG[level],
+              }}
+            />
+          ))}
+          <Text variant="caption">{copy.usageMore}</Text>
+        </div>
+      </Card>
+    </RuledSection>
   );
 }
 
@@ -310,82 +393,6 @@ export function UsageCard({
   return <UsageGraph days={days} copy={copy} weeksCount={weeks} />;
 }
 
-export function StatusCard({
-  state,
-  copy,
-  onFeed,
-}: {
-  state: PanelState;
-  copy: Copy;
-  onFeed(): void;
-}) {
-  const moodText = copy.moods[state.doing] ?? state.doing;
-  const meterTone = state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : "accent";
-  return (
-    <Card padding="md" className="space-y-3">
-      <CardHeader
-        title={copy.statusTitle}
-        actions={<Badge tone={state.resting ? "neutral" : "info"}>{moodText}</Badge>}
-      />
-      <div className="space-y-1.5">
-        <div className="flex items-baseline justify-between text-xs">
-          <span className="text-fg-muted">{copy.fullnessLabel}</span>
-          <span className="font-mono font-medium text-fg">{state.fullness} / 100</span>
-        </div>
-        <ProgressBar value={state.fullness} max={100} tone={meterTone} label={copy.fullnessLabel} />
-      </div>
-      <div className="grid grid-cols-2 gap-3 pt-1">
-        <StatTile label={copy.pantryLabel} value={`${state.food} ${copy.pantryUnit}`} />
-        <StatTile label={copy.coinsLabel} value={state.coins.toFixed(2)} detail={copy.coinsHint} />
-      </div>
-      <div className="flex justify-end pt-1">
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={state.food < 1 || state.fullness >= 100}
-          onClick={onFeed}
-        >
-          {state.food < 1 ? copy.feedEmpty : copy.feedBtn}
-        </Button>
-      </div>
-    </Card>
-  );
-}
-
-export function ShopCard({
-  state,
-  copy,
-  onBuyFood,
-}: {
-  state: PanelState;
-  copy: Copy;
-  onBuyFood(): void;
-}) {
-  const canBuy = state.coins >= 1;
-  return (
-    <Card padding="md" className="space-y-3">
-      <CardHeader
-        title={copy.shopTitle}
-        actions={state.petCount > 1 ? <Badge tone="neutral">{copy.sharedBadge}</Badge> : undefined}
-      />
-      <div
-        className="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2.5"
-        style={{ backgroundColor: "var(--ui-inset)" }}
-      >
-        <div className="min-w-0">
-          <div className="text-xs font-medium text-fg">{copy.kibbleTitle}</div>
-          <div className="text-fg-muted" style={{ fontSize: "11px" }}>
-            {copy.kibbleDesc}
-          </div>
-        </div>
-        <Button variant="secondary" size="sm" disabled={!canBuy} onClick={onBuyFood}>
-          {canBuy ? copy.buyBtn : copy.buyShort}
-        </Button>
-      </div>
-    </Card>
-  );
-}
-
 export function HabitCard({
   state,
   copy,
@@ -401,22 +408,21 @@ export function HabitCard({
 }) {
   const hasOverride = !state.inheritsArea || !state.inheritsTalk;
   return (
-    <Card padding="md" className="space-y-1">
-      <CardHeader
-        title={copy.habitTitle}
-        actions={
-          hasOverride ? (
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => onSharedHabitChange({ area: state.area, talk: state.talk })}
-            >
-              {copy.applyShared}
-            </Button>
-          ) : undefined
-        }
-      />
-      <div className="divide-y divide-line-muted">
+    <RuledSection
+      title={copy.habitTitle}
+      actions={
+        hasOverride ? (
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() => onSharedHabitChange({ area: state.area, talk: state.talk })}
+          >
+            {copy.applyShared}
+          </Button>
+        ) : undefined
+      }
+    >
+      <SettingsGroup>
         <PrefRow label={copy.areaLabel}>
           <div className="w-48">
             <Select
@@ -451,8 +457,8 @@ export function HabitCard({
             </Select>
           </div>
         </PrefRow>
-      </div>
-    </Card>
+      </SettingsGroup>
+    </RuledSection>
   );
 }
 

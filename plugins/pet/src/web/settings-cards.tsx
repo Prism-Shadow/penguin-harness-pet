@@ -1,21 +1,27 @@
 /**
- * Settings cards mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`):
- *   - `PetIdentityCard`  — rename pet, pick chat Agent (shared Agents allowed), toggle desktop visibility.
- *   - `AppearanceCard`   — switch built-in Live2D/Coopanion models, download, or browse a local folder.
- *   - `SharedHabitsCard` — configure shared default roam area & chatter inherited across pets.
- *   - `DangerZoneCard`   — selective, confirmed cleanup of pet state, shared data, driver paths, or models.
+ * Settings sections mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`),
+ * built with `@prismshadow/penguin-ui` (`RuledSection`, `SettingsGroup`, `PrefRow`, `ToggleRow`,
+ * `Card`, `Pill`, `GlyphIcon`, `Link`, `Field`, `Notice`, `Checkbox`, `ConfirmModal`, `ImpactList`).
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  Badge,
   Button,
   Card,
-  CardHeader,
   Checkbox,
   ConfirmModal,
+  Field,
+  GlyphIcon,
+  ICONS,
+  ImpactList,
   Input,
+  Link,
+  Notice,
+  Pill,
   PrefRow,
+  RuledSection,
   Select,
+  SettingsGroup,
+  Text,
   ToggleRow,
   toastError,
   toastSuccess,
@@ -59,12 +65,15 @@ const COPY = {
     downloadAndUse: "下载并应用",
     apply: "应用",
     applied: "当前",
-    engine: "引擎",
+    officialPreview: "官方预览",
+    engine: "渲染引擎",
+    folderLabel: "模型目录",
     folderPlaceholder: "模型目录绝对路径",
     browse: "浏览…",
     load: "校验",
     character: "角色",
-    noPreview: "未下载",
+    previewWaitDownload: "下载后可预览",
+    previewNone: "暂无预览图",
     sharedHabitsTitle: "共享默认习惯",
     sharedBadge: "多宠共享",
     areaLabel: "默认活动范围",
@@ -90,7 +99,7 @@ const COPY = {
     cleanBtn: (count: number) => (count > 0 ? `清理 (${count})` : "清理"),
     confirmTitle: "确认清理所选数据？",
     confirmIntro: "以下数据将被立即清除且无法恢复：",
-    confirmModelsPath: (root: string) => root,
+    confirmMore: (n: number) => `另有 ${n} 项`,
     confirmBtn: "确认清理",
     cancelBtn: "取消",
     cleanedToast: (count: number) => `已清理 ${count} 项`,
@@ -114,12 +123,15 @@ const COPY = {
     downloadAndUse: "Download & apply",
     apply: "Apply",
     applied: "Active",
+    officialPreview: "Official preview",
     engine: "Engine",
+    folderLabel: "Model folder",
     folderPlaceholder: "/path/to/model",
     browse: "Browse…",
-    load: "Load",
+    load: "Check",
     character: "Character",
-    noPreview: "Not downloaded",
+    previewWaitDownload: "Download to preview",
+    previewNone: "No preview",
     sharedHabitsTitle: "Shared Default Habits",
     sharedBadge: "Shared",
     areaLabel: "Default roam area",
@@ -151,7 +163,7 @@ const COPY = {
     cleanBtn: (count: number) => (count > 0 ? `Clean (${count})` : "Clean"),
     confirmTitle: "Clean selected data?",
     confirmIntro: "The following items will be cleared immediately:",
-    confirmModelsPath: (root: string) => root,
+    confirmMore: (n: number) => `${n} more`,
     confirmBtn: "Clean",
     cancelBtn: "Cancel",
     cleanedToast: (count: number) => `Cleaned ${count} item(s)`,
@@ -216,74 +228,75 @@ export function PetIdentityCard({
   const nameDirty = trimmedName.length > 0 && trimmedName !== state.name;
 
   return (
-    <Card padding="md" className="space-y-1" data-pet-identity-card>
-      <CardHeader
+    <div data-pet-identity-card>
+      <RuledSection
         title={copy.identityTitle}
         actions={
-          <Badge tone="info" data-pet-active-agent={activeAgentId}>
-            {badgeText}
-          </Badge>
+          <span data-pet-active-agent={activeAgentId}>
+            <Pill tone="info">{badgeText}</Pill>
+          </span>
         }
-      />
-      <div className="divide-y divide-line-muted">
-        <PrefRow label={copy.nameLabel}>
-          <form
-            className="flex items-center gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!nameDirty) return;
-              onRename(trimmedName);
-              toastSuccess(copy.savedToast);
-            }}
-          >
-            <div className="w-40">
-              <Input
-                size="sm"
-                maxLength={40}
-                value={nameDraft}
-                aria-label={copy.nameLabel}
-                onChange={(e) => setNameDraft(e.target.value)}
-              />
-            </div>
-            <Button type="submit" size="sm" variant="secondary" disabled={!nameDirty}>
-              {copy.saveName}
-            </Button>
-          </form>
-        </PrefRow>
-        <PrefRow label={copy.agentLabel}>
-          <div className="w-56">
-            <Select
-              value={activeAgentId}
-              disabled={loading || agents.length === 0}
-              aria-label={copy.agentLabel}
-              size="sm"
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setActiveAgentId(nextId);
-                if (projectId && nextId) {
-                  onAgentChange(projectId, nextId);
-                }
+      >
+        <SettingsGroup>
+          <PrefRow label={copy.nameLabel}>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!nameDirty) return;
+                onRename(trimmedName);
+                toastSuccess(copy.savedToast);
               }}
             >
-              {agents.length === 0 ? (
-                <option value={activeAgentId}>{badgeText}</option>
-              ) : (
-                agents.map((a) => (
-                  <option key={a.agentId} value={a.agentId}>
-                    {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
-                  </option>
-                ))
-              )}
-            </Select>
-          </div>
-        </PrefRow>
-        <ToggleRow
-          label={copy.visibleLabel}
-          checked={state.visible}
-          onChange={onVisibleChange}
-        />
-      </div>
-    </Card>
+              <div className="w-44">
+                <Input
+                  size="sm"
+                  maxLength={40}
+                  value={nameDraft}
+                  aria-label={copy.nameLabel}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                />
+              </div>
+              <Button type="submit" size="sm" variant="secondary" disabled={!nameDirty}>
+                {copy.saveName}
+              </Button>
+            </form>
+          </PrefRow>
+          <PrefRow label={copy.agentLabel}>
+            <div className="w-56">
+              <Select
+                value={activeAgentId}
+                disabled={loading || agents.length === 0}
+                aria-label={copy.agentLabel}
+                size="sm"
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveAgentId(nextId);
+                  if (projectId && nextId) {
+                    onAgentChange(projectId, nextId);
+                  }
+                }}
+              >
+                {agents.length === 0 ? (
+                  <option value={activeAgentId}>{badgeText}</option>
+                ) : (
+                  agents.map((a) => (
+                    <option key={a.agentId} value={a.agentId}>
+                      {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                    </option>
+                  ))
+                )}
+              </Select>
+            </div>
+          </PrefRow>
+          <ToggleRow
+            label={copy.visibleLabel}
+            checked={state.visible}
+            onChange={onVisibleChange}
+          />
+        </SettingsGroup>
+      </RuledSection>
+    </div>
   );
 }
 
@@ -517,194 +530,222 @@ export function AppearanceCard({
       : null;
 
   return (
-    <Card padding="md" className="space-y-3" data-pet-appearance-card>
-      <CardHeader
+    <div data-pet-appearance-card>
+      <RuledSection
         title={copy.appearanceTitle}
         actions={
-          <Badge tone="neutral">
+          <Pill>
             {currentIdx >= 0 && choices.length > 0
               ? `${activeChar.displayName} · ${currentIdx + 1}/${choices.length}`
               : activeChar.displayName}
-          </Badge>
+          </Pill>
         }
-      />
-
-      <div className="flex items-center gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={copy.prev}
-          disabled={choices.length <= 1 || busy}
-          onClick={() => stepChoice(-1)}
-        >
-          ‹
-        </Button>
-        <div className="min-w-0 flex-1">
-          <Select
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-            aria-label={copy.appearanceTitle}
-            size="sm"
-            disabled={busy}
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {labelOf(m)} ({m.engine}){m.installed ? "" : ` · ${copy.notInstalled}`}
-              </option>
-            ))}
-            <option value="custom">{copy.customOption}</option>
-            <option value="none">{copy.noneOption}</option>
-          </Select>
-        </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={copy.next}
-          disabled={choices.length <= 1 || busy}
-          onClick={() => stepChoice(1)}
-        >
-          ›
-        </Button>
-      </div>
-
-      {activeBuiltin && (
-        <div
-          className="flex items-center gap-3 rounded-md border border-line p-2.5"
-          style={{ backgroundColor: "var(--ui-inset)" }}
-        >
-          {thumbUrl ? (
-            <img
-              src={thumbUrl}
-              alt={labelOf(activeBuiltin)}
-              style={{ width: "56px", height: "56px", objectFit: "contain", flexShrink: 0 }}
-            />
-          ) : (
-            <div
-              className="flex items-center justify-center rounded border border-line text-center text-fg-muted"
-              style={{
-                width: "56px",
-                height: "56px",
-                fontSize: "10px",
-                padding: "4px",
-                flexShrink: 0,
-              }}
+      >
+        <Card padding="md" className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              aria-label={copy.prev}
+              disabled={choices.length <= 1 || busy}
+              onClick={() => stepChoice(-1)}
             >
-              {activeBuiltin.engine === "Coopanion" ? copy.noPreview : "Live2D"}
+              <GlyphIcon d={ICONS.chevronLeft} size={14} />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <Select
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+                aria-label={copy.appearanceTitle}
+                size="sm"
+                disabled={busy}
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
+                  </option>
+                ))}
+                <option value="custom">{copy.customOption}</option>
+                <option value="none">{copy.noneOption}</option>
+              </Select>
             </div>
-          )}
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-xs font-medium text-fg">{labelOf(activeBuiltin)}</span>
-              <Badge tone={activeBuiltin.installed ? "info" : "neutral"}>
-                {busy
-                  ? copy.downloading
-                  : activeBuiltin.installed
-                    ? copy.ready
-                    : copy.notInstalled}
-              </Badge>
-            </div>
-            <div className="truncate text-fg-muted" style={{ fontSize: "11px" }}>
-              {activeBuiltin.description}
-            </div>
-          </div>
-          <Button
-            variant={isCurrentActive ? "secondary" : "primary"}
-            size="sm"
-            disabled={busy || isCurrentActive}
-            onClick={() => void applySelection()}
-          >
-            {busy
-              ? copy.downloading
-              : isCurrentActive
-                ? copy.applied
-                : activeBuiltin.installed
-                  ? copy.apply
-                  : copy.downloadAndUse}
-          </Button>
-        </div>
-      )}
-
-      {selected === "custom" && (
-        <div className="space-y-2 rounded-md border border-line p-2.5">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <Select
-              value={customEngine}
-              onChange={(e) => {
-                setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
-                setCustomChars([]);
-                setCustomValid(false);
-                setCustomMsg(null);
-              }}
-              aria-label={copy.engine}
-              size="sm"
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              aria-label={copy.next}
+              disabled={choices.length <= 1 || busy}
+              onClick={() => stepChoice(1)}
             >
-              <option value="coopanion">Coopanion</option>
-              <option value="cubism">Live2D Cubism 5</option>
-            </Select>
-            <div className="flex gap-1.5 sm:col-span-2">
-              <div className="min-w-0 flex-1">
-                <Input
-                  value={customDir}
-                  onChange={(e) => setCustomDir(e.target.value)}
-                  placeholder={copy.folderPlaceholder}
-                  size="sm"
-                />
-              </div>
-              <Button variant="secondary" size="sm" onClick={() => setPickerOpen(true)}>
-                {copy.browse}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => void inspectCustom()}>
-                {copy.load}
-              </Button>
-            </div>
-          </div>
-          {customEngine === "coopanion" && customChars.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-fg-muted">{copy.character}:</span>
-              {customChars.map((ch) => (
-                <Button
-                  key={ch.id}
-                  size="xs"
-                  variant={customPack === ch.id ? "primary" : "secondary"}
-                  onClick={() => setCustomPack(ch.id)}
-                >
-                  {labelOf(ch) || ch.id}
-                </Button>
-              ))}
-            </div>
-          )}
-          {customMsg && (
-            <div
-              className="text-xs"
-              style={{
-                color: customValid
-                  ? "var(--ui-success, #15803d)"
-                  : "var(--ui-tone-danger-fg, #dc2626)",
-              }}
-            >
-              {customMsg}
-            </div>
-          )}
-          <div className="flex justify-end">
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => void applySelection()}>
-              {copy.apply}
+              <GlyphIcon d={ICONS.chevronRight} size={14} />
             </Button>
           </div>
-        </div>
-      )}
 
-      {selected === "none" && (
-        <div className="flex justify-end">
-          <Button
-            variant={isCurrentActive ? "secondary" : "primary"}
-            size="sm"
-            disabled={busy || isCurrentActive}
-            onClick={() => void applySelection()}
-          >
-            {isCurrentActive ? copy.applied : copy.apply}
-          </Button>
-        </div>
-      )}
+          {activeBuiltin && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "128px minmax(0, 1fr)",
+                gap: "16px",
+                alignItems: "center",
+              }}
+            >
+              <div
+                className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-inset p-2"
+                style={{
+                  width: "128px",
+                  height: "128px",
+                  backgroundImage:
+                    "radial-gradient(rgba(148, 163, 184, 0.24) 1px, transparent 1px)",
+                  backgroundSize: "12px 12px",
+                }}
+              >
+                {thumbUrl ? (
+                  <img
+                    src={thumbUrl}
+                    alt={labelOf(activeBuiltin)}
+                    style={{ maxWidth: "100%", maxHeight: "108px", objectFit: "contain" }}
+                  />
+                ) : (
+                  <Text variant="caption" className="text-center">
+                    {activeBuiltin.installed ? copy.previewNone : copy.previewWaitDownload}
+                  </Text>
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-sm font-medium text-fg">
+                      {labelOf(activeBuiltin)}
+                    </span>
+                    <Pill tone="info">{activeBuiltin.engine}</Pill>
+                  </div>
+                  <Pill tone={activeBuiltin.installed ? "success" : "neutral"}>
+                    {busy
+                      ? copy.downloading
+                      : activeBuiltin.installed
+                        ? copy.ready
+                        : copy.notInstalled}
+                  </Pill>
+                </div>
+                <Text variant="small" className="block text-fg-muted">
+                  {activeBuiltin.description}
+                </Text>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button
+                    variant={isCurrentActive ? "secondary" : "primary"}
+                    size="sm"
+                    disabled={busy || isCurrentActive}
+                    loading={busy}
+                    onClick={() => void applySelection()}
+                  >
+                    {busy
+                      ? copy.downloading
+                      : isCurrentActive
+                        ? copy.applied
+                        : activeBuiltin.installed
+                          ? copy.apply
+                          : copy.downloadAndUse}
+                  </Button>
+                  {activeBuiltin.previewPageUrl && (
+                    <Link
+                      href={activeBuiltin.previewPageUrl}
+                      external
+                      variant="standalone"
+                      className="text-xs"
+                    >
+                      {copy.officialPreview}
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {selected === "custom" && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label={copy.engine}>
+                  <Select
+                    value={customEngine}
+                    onChange={(e) => {
+                      setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
+                      setCustomChars([]);
+                      setCustomValid(false);
+                      setCustomMsg(null);
+                    }}
+                    size="sm"
+                  >
+                    <option value="coopanion">Coopanion</option>
+                    <option value="cubism">Live2D Cubism 5</option>
+                  </Select>
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label={copy.folderLabel}>
+                    <div className="flex gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Input
+                          value={customDir}
+                          onChange={(e) => setCustomDir(e.target.value)}
+                          placeholder={copy.folderPlaceholder}
+                          size="sm"
+                        />
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leading={<GlyphIcon d={ICONS.folder} size={13} />}
+                        onClick={() => setPickerOpen(true)}
+                      >
+                        {copy.browse}
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => void inspectCustom()}>
+                        {copy.load}
+                      </Button>
+                    </div>
+                  </Field>
+                </div>
+              </div>
+              {customEngine === "coopanion" && customChars.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text variant="label">{copy.character}</Text>
+                  {customChars.map((ch) => (
+                    <Button
+                      key={ch.id}
+                      size="xs"
+                      variant={customPack === ch.id ? "primary" : "secondary"}
+                      onClick={() => setCustomPack(ch.id)}
+                    >
+                      {labelOf(ch) || ch.id}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {customMsg && (
+                <Notice tone={customValid ? "success" : "danger"}>{customMsg}</Notice>
+              )}
+              <div className="flex justify-end">
+                <Button variant="primary" size="sm" disabled={busy} onClick={() => void applySelection()}>
+                  {copy.apply}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {selected === "none" && (
+            <div className="flex justify-end">
+              <Button
+                variant={isCurrentActive ? "secondary" : "primary"}
+                size="sm"
+                disabled={busy || isCurrentActive}
+                onClick={() => void applySelection()}
+              >
+                {isCurrentActive ? copy.applied : copy.apply}
+              </Button>
+            </div>
+          )}
+        </Card>
+      </RuledSection>
 
       <FolderPickerModal
         open={pickerOpen}
@@ -717,7 +758,7 @@ export function AppearanceCard({
           void inspectCustom(dir);
         }}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -730,46 +771,44 @@ export function SharedHabitsCard({
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
   return (
-    <Card padding="md" className="space-y-1" data-pet-shared-habits-card>
-      <CardHeader
-        title={copy.sharedHabitsTitle}
-        actions={<Badge tone="neutral">{copy.sharedBadge}</Badge>}
-      />
-      <div className="divide-y divide-line-muted">
-        <PrefRow label={copy.areaLabel}>
-          <div className="w-48">
-            <Select
-              size="sm"
-              value={state.sharedArea}
-              aria-label={copy.areaLabel}
-              onChange={(e) => onSharedHabitChange({ area: e.target.value as RoamArea })}
-            >
-              {AREA_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.areas[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-        <PrefRow label={copy.talkLabel}>
-          <div className="w-48">
-            <Select
-              size="sm"
-              value={state.sharedTalk}
-              aria-label={copy.talkLabel}
-              onChange={(e) => onSharedHabitChange({ talk: e.target.value as TalkFreq })}
-            >
-              {TALK_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.talks[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-      </div>
-    </Card>
+    <div data-pet-shared-habits-card>
+      <RuledSection title={copy.sharedHabitsTitle} actions={<Pill>{copy.sharedBadge}</Pill>}>
+        <SettingsGroup>
+          <PrefRow label={copy.areaLabel}>
+            <div className="w-48">
+              <Select
+                size="sm"
+                value={state.sharedArea}
+                aria-label={copy.areaLabel}
+                onChange={(e) => onSharedHabitChange({ area: e.target.value as RoamArea })}
+              >
+                {AREA_KEYS.map((value) => (
+                  <option key={value} value={value}>
+                    {copy.areas[value]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </PrefRow>
+          <PrefRow label={copy.talkLabel}>
+            <div className="w-48">
+              <Select
+                size="sm"
+                value={state.sharedTalk}
+                aria-label={copy.talkLabel}
+                onChange={(e) => onSharedHabitChange({ talk: e.target.value as TalkFreq })}
+              >
+                {TALK_KEYS.map((value) => (
+                  <option key={value} value={value}>
+                    {copy.talks[value]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </PrefRow>
+        </SettingsGroup>
+      </RuledSection>
+    </div>
   );
 }
 
@@ -913,76 +952,65 @@ export function DangerZoneCard({
   };
 
   return (
-    <>
-      <Card padding="md" className="space-y-1" data-pet-danger-zone>
-        <CardHeader
-          title={
-            <span style={{ color: "var(--ui-tone-danger-fg, #dc2626)" }}>{copy.dangerTitle}</span>
-          }
-          actions={
-            <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
-              {allSelected ? copy.clearSelection : copy.selectAll}
-            </Button>
-          }
-        />
-        <ul
-          className="divide-y divide-line-muted border-t border-line-muted"
-          style={{ marginTop: "8px", paddingLeft: "12px", paddingRight: "8px" }}
-        >
-          {options.map((opt) => (
-            <li key={opt.key}>
-              <label
-                title={opt.title}
-                className="flex w-full cursor-pointer items-start gap-3"
-                style={{ paddingTop: "12px", paddingBottom: "12px" }}
-              >
-                <span className="shrink-0" style={{ paddingTop: "3px" }}>
-                  <Checkbox
-                    checked={selection[opt.key]}
-                    disabled={busy}
-                    aria-label={opt.label}
-                    onChange={(checked) =>
-                      setSelection((prev) => ({
-                        ...prev,
-                        [opt.key]: checked,
-                      }))
-                    }
-                  />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-fg" style={{ lineHeight: 1.4 }}>
-                    {opt.label}
-                  </p>
-                  <p
-                    className="text-xs text-fg-muted"
-                    style={{ marginTop: "4px", paddingLeft: "2px", lineHeight: 1.5 }}
-                  >
-                    {opt.hint}
-                  </p>
-                </div>
-              </label>
-            </li>
-          ))}
-        </ul>
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted"
-          style={{ paddingTop: "12px", paddingLeft: "12px", paddingRight: "4px" }}
-        >
-          <span className="text-xs text-fg-muted">
-            {copy.selectedSummary(selectedItems.length)}
-          </span>
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={selectedItems.length === 0 || busy}
-            loading={busy}
-            data-pet-danger-clean
-            onClick={() => setConfirmOpen(true)}
-          >
-            {copy.cleanBtn(selectedItems.length)}
+    <div data-pet-danger-zone>
+      <RuledSection
+        title={<span className="text-tone-danger-fg">{copy.dangerTitle}</span>}
+        actions={
+          <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
+            {allSelected ? copy.clearSelection : copy.selectAll}
           </Button>
-        </div>
-      </Card>
+        }
+      >
+        <Card padding="none">
+          <ul className="divide-y divide-line-muted">
+            {options.map((opt) => (
+              <li key={opt.key}>
+                <label
+                  title={opt.title}
+                  className="flex w-full cursor-pointer items-start gap-3 px-4 py-3 hover:bg-control-hover"
+                >
+                  <span className="shrink-0 pt-0.5">
+                    <Checkbox
+                      checked={selection[opt.key]}
+                      disabled={busy}
+                      aria-label={opt.label}
+                      onChange={(checked) =>
+                        setSelection((prev) => ({
+                          ...prev,
+                          [opt.key]: checked,
+                        }))
+                      }
+                    />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <Text variant="body" as="p" className="font-medium text-fg">
+                      {opt.label}
+                    </Text>
+                    <Text variant="caption" as="p" className="mt-0.5">
+                      {opt.hint}
+                    </Text>
+                  </div>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted px-4 py-3">
+            <Text variant="caption">{copy.selectedSummary(selectedItems.length)}</Text>
+            <Button
+              variant="danger"
+              size="sm"
+              leading={<GlyphIcon d={ICONS.trash} size={13} />}
+              disabled={selectedItems.length === 0 || busy}
+              loading={busy}
+              data-pet-danger-clean
+              onClick={() => setConfirmOpen(true)}
+            >
+              {copy.cleanBtn(selectedItems.length)}
+            </Button>
+          </div>
+        </Card>
+      </RuledSection>
+
       <ConfirmModal
         open={confirmOpen}
         tone="danger"
@@ -995,29 +1023,23 @@ export function DangerZoneCard({
         }}
         onConfirm={() => void runCleanup()}
       >
-        <div className="space-y-2.5 text-sm">
-          <p className="font-medium text-fg">{copy.confirmTitle}</p>
-          <p className="text-fg-muted" style={{ paddingLeft: "2px", lineHeight: 1.5 }}>
+        <div className="space-y-3">
+          <Text variant="small" as="p" className="text-fg-muted">
             {copy.confirmIntro}
-          </p>
-          <ul
-            className="list-disc space-y-1.5 text-xs text-fg"
-            style={{ paddingLeft: "20px", lineHeight: 1.5 }}
-          >
-            {selectedItems.map((item) => (
-              <li key={item.key}>{item.label}</li>
-            ))}
-          </ul>
-          {selection.downloadedModels && modelsRoot && (
-            <p
-              className="break-all font-mono text-xs text-fg-muted"
-              style={{ paddingLeft: "4px", lineHeight: 1.5 }}
-            >
-              {copy.confirmModelsPath(modelsRoot)}
-            </p>
-          )}
+          </Text>
+          <ImpactList
+            items={selectedItems.map((item) => ({
+              key: item.key,
+              name: item.label,
+              where:
+                item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
+            }))}
+            limit={10}
+            more={copy.confirmMore}
+            pending=""
+          />
         </div>
       </ConfirmModal>
-    </>
+    </div>
   );
 }

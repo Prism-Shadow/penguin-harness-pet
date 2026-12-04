@@ -10,12 +10,17 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Badge,
   Button,
   CloseButton,
+  GlyphIcon,
+  ICONS,
   Input,
   PageFrame,
   PageHeader,
+  Pill,
+  RuledSection,
+  Segmented,
+  SettingsGroup,
   Tabs,
   menuPanelClass,
   toastError,
@@ -86,14 +91,16 @@ const TAB_COPY = {
     overview: "概览",
     settings: "设置",
     manage: "共享与数据",
-    newPet: "+ 新建宠物",
+    newPet: "新建宠物",
+    pantryTitle: "签到与补给",
     hiddenMark: "已隐藏",
   },
   en: {
     overview: "Overview",
     settings: "Settings",
     manage: "Shared & Data",
-    newPet: "+ New pet",
+    newPet: "New pet",
+    pantryTitle: "Check-in & Shop",
     hiddenMark: "hidden",
   },
 } as const;
@@ -1237,18 +1244,19 @@ function PetDashboard({
   const moodText = copy.moods[state.doing] ?? state.doing;
 
   return (
-    <PageFrame contentClassName="space-y-4">
+    <PageFrame contentClassName="space-y-6">
       <PageHeader
         title={
           <span className="flex items-center gap-2">
             <span>{state.name}</span>
-            <Badge tone={state.resting ? "neutral" : "info"}>{moodText}</Badge>
+            <Pill tone={state.resting ? "neutral" : "info"}>{moodText}</Pill>
           </span>
         }
         actions={
           <Button
             variant="secondary"
             size="sm"
+            leading={<GlyphIcon d={ICONS.plus} size={13} />}
             data-pet-new-btn
             onClick={() => setCreateOpen(true)}
           >
@@ -1258,23 +1266,47 @@ function PetDashboard({
       />
 
       {pool.pets.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5" data-pet-roster>
-          {pool.pets.map((p) => {
-            const active = p.id === matchedPet.id;
-            const label = displayNameForPet(p, language);
-            return (
-              <Button
-                key={p.id}
-                size="sm"
-                variant={active ? "primary" : "secondary"}
-                onClick={() => setSelectedPetId(p.id)}
-              >
-                {label}
-                {p.agentId ? ` · ${p.agentId}` : ""}
-                {p.visible === false ? ` (${tabCopy.hiddenMark})` : ""}
-              </Button>
-            );
-          })}
+        <div data-pet-roster>
+          {pool.pets.length <= 5 ? (
+            <Segmented
+              cols={pool.pets.length as 2 | 3 | 4 | 5}
+              value={matchedPet.id}
+              onChange={(id) => setSelectedPetId(id)}
+              options={pool.pets.map((p) => {
+                const label = displayNameForPet(p, language);
+                const suffix = [
+                  p.agentId || null,
+                  p.visible === false ? tabCopy.hiddenMark : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return {
+                  value: p.id,
+                  label: suffix ? `${label} · ${suffix}` : label,
+                  shortLabel: label,
+                };
+              })}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pool.pets.map((p) => {
+                const active = p.id === matchedPet.id;
+                const label = displayNameForPet(p, language);
+                return (
+                  <Button
+                    key={p.id}
+                    size="sm"
+                    variant={active ? "primary" : "secondary"}
+                    onClick={() => setSelectedPetId(p.id)}
+                  >
+                    {label}
+                    {p.agentId ? ` · ${p.agentId}` : ""}
+                    {p.visible === false ? ` (${tabCopy.hiddenMark})` : ""}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1289,7 +1321,7 @@ function PetDashboard({
       />
 
       {activeTab === "overview" && (
-        <div data-pet-tab="overview" className="space-y-4">
+        <div data-pet-tab="overview" className="space-y-6">
           <StatusCard
             state={state}
             copy={copy}
@@ -1302,41 +1334,43 @@ function PetDashboard({
               });
             }}
           />
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <CheckInCard
-              state={state}
-              copy={copy}
-              onCheckIn={() => {
-                if (state.checkedInToday) return;
-                const today = localDay(new Date());
-                void applyPatch(matchedPet.id, {
-                  shared: {
-                    food: state.food + 1,
-                    checkin: { last: today, streak: state.streak + 1 },
-                  },
-                });
-              }}
-            />
-            <ShopCard
-              state={state}
-              copy={copy}
-              onBuyFood={() => {
-                if (state.coins < 1) return;
-                void applyPatch(matchedPet.id, {
-                  shared: {
-                    coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
-                    food: state.food + FOOD_PER_COIN,
-                  },
-                });
-              }}
-            />
-          </div>
+          <RuledSection title={tabCopy.pantryTitle}>
+            <SettingsGroup>
+              <CheckInCard
+                state={state}
+                copy={copy}
+                onCheckIn={() => {
+                  if (state.checkedInToday) return;
+                  const today = localDay(new Date());
+                  void applyPatch(matchedPet.id, {
+                    shared: {
+                      food: state.food + 1,
+                      checkin: { last: today, streak: state.streak + 1 },
+                    },
+                  });
+                }}
+              />
+              <ShopCard
+                state={state}
+                copy={copy}
+                onBuyFood={() => {
+                  if (state.coins < 1) return;
+                  void applyPatch(matchedPet.id, {
+                    shared: {
+                      coins: Math.max(0, Math.round((state.coins - 1) * 100) / 100),
+                      food: state.food + FOOD_PER_COIN,
+                    },
+                  });
+                }}
+              />
+            </SettingsGroup>
+          </RuledSection>
           <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
         </div>
       )}
 
       {activeTab === "settings" && (
-        <div data-pet-tab="settings" className="space-y-4">
+        <div data-pet-tab="settings" className="space-y-6">
           <PetIdentityCard
             state={state}
             open={true}
@@ -1384,7 +1418,7 @@ function PetDashboard({
       )}
 
       {activeTab === "manage" && (
-        <div data-pet-tab="manage" className="space-y-4">
+        <div data-pet-tab="manage" className="space-y-6">
           <SharedHabitsCard
             state={state}
             onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
