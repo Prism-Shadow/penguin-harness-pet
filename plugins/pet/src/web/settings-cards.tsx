@@ -875,34 +875,49 @@ export function DangerZoneCard({
             </Button>
           }
         />
-        <div className="divide-y divide-line-muted">
+        <ul
+          className="divide-y divide-line-muted border-t border-line-muted"
+          style={{ marginTop: "8px", paddingLeft: "12px", paddingRight: "8px" }}
+        >
           {options.map((opt) => (
-            <label
-              key={opt.key}
-              title={opt.title}
-              className="flex w-full cursor-pointer items-center justify-between gap-4 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-fg">{opt.label}</p>
-                <p className="mt-0.5 text-xs text-fg-muted">{opt.hint}</p>
-              </div>
-              <div className="shrink-0">
-                <Checkbox
-                  checked={selection[opt.key]}
-                  disabled={busy}
-                  aria-label={opt.label}
-                  onChange={(checked) =>
-                    setSelection((prev) => ({
-                      ...prev,
-                      [opt.key]: checked,
-                    }))
-                  }
-                />
-              </div>
-            </label>
+            <li key={opt.key}>
+              <label
+                title={opt.title}
+                className="flex w-full cursor-pointer items-start gap-3"
+                style={{ paddingTop: "12px", paddingBottom: "12px" }}
+              >
+                <span className="shrink-0" style={{ paddingTop: "3px" }}>
+                  <Checkbox
+                    checked={selection[opt.key]}
+                    disabled={busy}
+                    aria-label={opt.label}
+                    onChange={(checked) =>
+                      setSelection((prev) => ({
+                        ...prev,
+                        [opt.key]: checked,
+                      }))
+                    }
+                  />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-fg" style={{ lineHeight: 1.4 }}>
+                    {opt.label}
+                  </p>
+                  <p
+                    className="text-xs text-fg-muted"
+                    style={{ marginTop: "4px", paddingLeft: "2px", lineHeight: 1.5 }}
+                  >
+                    {opt.hint}
+                  </p>
+                </div>
+              </label>
+            </li>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted pt-3">
+        </ul>
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted"
+          style={{ paddingTop: "12px", paddingLeft: "12px", paddingRight: "4px" }}
+        >
           <span className="text-xs text-fg-muted">{copy.selectedSummary(selectedItems.length)}</span>
           <Button
             variant="danger"
@@ -928,16 +943,24 @@ export function DangerZoneCard({
         }}
         onConfirm={() => void runCleanup()}
       >
-        <div className="space-y-2 text-sm">
+        <div className="space-y-2.5 text-sm">
           <p className="font-medium text-fg">{copy.confirmTitle}</p>
-          <p className="text-fg-muted">{copy.confirmIntro}</p>
-          <ul className="list-disc space-y-1 pl-5 text-xs text-fg">
+          <p className="text-fg-muted" style={{ paddingLeft: "2px", lineHeight: 1.5 }}>
+            {copy.confirmIntro}
+          </p>
+          <ul
+            className="list-disc space-y-1.5 text-xs text-fg"
+            style={{ paddingLeft: "20px", lineHeight: 1.5 }}
+          >
             {selectedItems.map((item) => (
               <li key={item.key}>{item.label}</li>
             ))}
           </ul>
           {selection.downloadedModels && modelsRoot && (
-            <p className="break-all font-mono text-xs text-fg-muted">
+            <p
+              className="break-all font-mono text-xs text-fg-muted"
+              style={{ paddingLeft: "4px", lineHeight: 1.5 }}
+            >
               {copy.confirmModelsPath(modelsRoot)}
             </p>
           )}
