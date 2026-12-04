@@ -96,24 +96,26 @@ const COPY = {
     agentLoading: "读取中…",
     agentSwitch: "切换后会自动开启新对话会话",
     dangerTitle: "危险区域",
-    dangerSub: "按需勾选要清理的宠物本地数据，执行后无法撤销",
-    dangerBadge: "谨慎操作",
-    optChatLabel: "清除当前对话会话绑定",
-    optChatHint: "下次对话时开启全新会话，不会删除 Agent 中的历史会话记录",
+    dangerSub: "勾选要清理的数据项，清理后无法撤销",
+    optChatLabel: "清除对话会话绑定",
+    optChatHint: "下次对话开启新会话，保留 Agent 历史记录",
     optStateLabel: "重置宠物状态与存档",
-    optStateHint: "清空饱食度、口粮、金币、签到记录、形象昵称、习惯偏好、绑定 Agent、对话绑定与当前形象",
-    optDriverLabel: "清空 Live2D 驱动目录配置",
-    optDriverHint: "清空 Coopanion 与 Cubism 驱动保存的本地模型目录路径",
-    optModelsLabel: "删除已下载的 Live2D 模型文件",
-    optModelsHint: (count: number, root: string) =>
+    optStateHint: "清空饱食度、口粮、金币、签到、形象昵称与当前形象",
+    optDriverLabel: "清空 Live2D 驱动路径",
+    optDriverHint: "清除 Coopanion 与 Cubism 保存的模型目录",
+    optModelsLabel: "删除已下载的模型文件",
+    optModelsHint: (count: number) =>
       count > 0
-        ? `当前已下载 ${count} 个内置模型，将删除 ${root} 下的 coopanion/ 与 cubism/ 目录`
-        : `当前没有已下载的内置模型（目录：${root || "~/.penguin/pet-models"}）`,
+        ? `已下载 ${count} 个内置模型，删除后可随时重新下载`
+        : "当前没有已下载的内置模型",
     selectAll: "全选",
     clearSelection: "取消全选",
-    cleanBtn: (count: number) => (count > 0 ? `清理所选数据 (${count})` : "清理所选数据"),
+    selectedSummary: (count: number) =>
+      count > 0 ? `已选 ${count} 项` : "请勾选需要清理的项目",
+    cleanBtn: (count: number) => (count > 0 ? `清理所选 (${count})` : "清理所选"),
     confirmTitle: "确认清理所选宠物数据？",
-    confirmIntro: "以下操作将立即生效且无法撤销：",
+    confirmIntro: "以下项目将被立即清理且无法撤销：",
+    confirmModelsPath: (root: string) => `模型目录：${root}`,
     confirmBtn: "确认清理",
     cancelBtn: "取消",
     cleanedToast: (count: number) => `已清理 ${count} 项宠物数据`,
@@ -143,25 +145,26 @@ const COPY = {
     agentLoading: "Loading…",
     agentSwitch: "Switching starts a fresh chat session",
     dangerTitle: "Danger Zone",
-    dangerSub: "Select which pet data to remove. These actions cannot be undone.",
-    dangerBadge: "Irreversible",
+    dangerSub: "Choose which local pet data to remove. Actions cannot be undone.",
     optChatLabel: "Clear chat session link",
-    optChatHint: "Starts a fresh session on the next message; existing Agent chat history is kept",
-    optStateLabel: "Reset companion state & progress",
-    optStateHint:
-      "Clears fullness, treats, coins, check-in streak, figure nicknames, habits, bound Agent, chat link, and active figure",
-    optDriverLabel: "Clear Live2D driver folder paths",
-    optDriverHint: "Resets saved model directories for Coopanion and Cubism drivers",
-    optModelsLabel: "Delete downloaded Live2D model files",
-    optModelsHint: (count: number, root: string) =>
+    optChatHint: "Starts a fresh chat next time; Agent history is kept",
+    optStateLabel: "Reset companion state",
+    optStateHint: "Clears fullness, treats, coins, check-ins, nicknames, and active figure",
+    optDriverLabel: "Clear Live2D driver paths",
+    optDriverHint: "Resets saved model folders for Coopanion and Cubism",
+    optModelsLabel: "Delete downloaded models",
+    optModelsHint: (count: number) =>
       count > 0
-        ? `${count} built-in model(s) downloaded — removes coopanion/ and cubism/ under ${root}`
-        : `No built-in models downloaded (${root || "~/.penguin/pet-models"})`,
+        ? `${count} built-in model(s) downloaded; can be downloaded again later`
+        : "No built-in models downloaded",
     selectAll: "Select all",
-    clearSelection: "Clear selection",
+    clearSelection: "Clear all",
+    selectedSummary: (count: number) =>
+      count > 0 ? `${count} selected` : "Select items to clean",
     cleanBtn: (count: number) => (count > 0 ? `Clean selected (${count})` : "Clean selected"),
     confirmTitle: "Clean selected pet data?",
     confirmIntro: "The following items will be cleared immediately and cannot be undone:",
+    confirmModelsPath: (root: string) => `Models folder: ${root}`,
     confirmBtn: "Clean data",
     cancelBtn: "Cancel",
     cleanedToast: (count: number) => `Cleaned ${count} pet data item(s)`,
@@ -795,14 +798,20 @@ export function DangerZoneCard({
     return () => window.removeEventListener("message", onMessage);
   }, [open, loadModelsInfo]);
 
-  const options: ReadonlyArray<{ key: CleanupOptionKey; label: string; hint: string }> = [
+  const options: ReadonlyArray<{
+    key: CleanupOptionKey;
+    label: string;
+    hint: string;
+    title?: string;
+  }> = [
     { key: "chatSession", label: copy.optChatLabel, hint: copy.optChatHint },
     { key: "petState", label: copy.optStateLabel, hint: copy.optStateHint },
     { key: "driverConfigs", label: copy.optDriverLabel, hint: copy.optDriverHint },
     {
       key: "downloadedModels",
       label: copy.optModelsLabel,
-      hint: copy.optModelsHint(downloadedCount, modelsRoot),
+      hint: copy.optModelsHint(downloadedCount),
+      ...(modelsRoot ? { title: modelsRoot } : {}),
     },
   ];
 
@@ -852,14 +861,7 @@ export function DangerZoneCard({
 
   return (
     <>
-      <Card
-        padding="md"
-        className="space-y-3"
-        data-pet-danger-zone
-        style={{
-          borderColor: "var(--ui-tone-danger-line, rgba(220, 38, 38, 0.35))",
-        }}
-      >
+      <Card padding="md" className="space-y-1" data-pet-danger-zone>
         <CardHeader
           title={
             <span style={{ color: "var(--ui-tone-danger-fg, #dc2626)" }}>
@@ -867,33 +869,41 @@ export function DangerZoneCard({
             </span>
           }
           description={copy.dangerSub}
-          actions={<Badge tone="danger">{copy.dangerBadge}</Badge>}
+          actions={
+            <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
+              {allSelected ? copy.clearSelection : copy.selectAll}
+            </Button>
+          }
         />
-        <div
-          className="space-y-2.5 rounded-md border border-line p-3"
-          style={{ backgroundColor: "var(--ui-inset)" }}
-        >
+        <div className="divide-y divide-line-muted">
           {options.map((opt) => (
-            <Checkbox
+            <label
               key={opt.key}
-              size="sm"
-              checked={selection[opt.key]}
-              disabled={busy}
-              onChange={(checked) =>
-                setSelection((prev) => ({
-                  ...prev,
-                  [opt.key]: checked,
-                }))
-              }
-              label={opt.label}
-              hint={opt.hint}
-            />
+              title={opt.title}
+              className="flex w-full cursor-pointer items-center justify-between gap-4 py-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-fg">{opt.label}</p>
+                <p className="mt-0.5 text-xs text-fg-muted">{opt.hint}</p>
+              </div>
+              <div className="shrink-0">
+                <Checkbox
+                  checked={selection[opt.key]}
+                  disabled={busy}
+                  aria-label={opt.label}
+                  onChange={(checked) =>
+                    setSelection((prev) => ({
+                      ...prev,
+                      [opt.key]: checked,
+                    }))
+                  }
+                />
+              </div>
+            </label>
           ))}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
-            {allSelected ? copy.clearSelection : copy.selectAll}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted pt-3">
+          <span className="text-xs text-fg-muted">{copy.selectedSummary(selectedItems.length)}</span>
           <Button
             variant="danger"
             size="sm"
@@ -926,6 +936,11 @@ export function DangerZoneCard({
               <li key={item.key}>{item.label}</li>
             ))}
           </ul>
+          {selection.downloadedModels && modelsRoot && (
+            <p className="break-all font-mono text-xs text-fg-muted">
+              {copy.confirmModelsPath(modelsRoot)}
+            </p>
+          )}
         </div>
       </ConfirmModal>
     </>
