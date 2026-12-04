@@ -8,7 +8,15 @@
  * pointer events.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PageFrame, PageHeader, toastError } from "@prismshadow/penguin-ui";
+import {
+  Button,
+  CloseButton,
+  Input,
+  PageFrame,
+  PageHeader,
+  menuPanelClass,
+  toastError,
+} from "@prismshadow/penguin-ui";
 import { askPetAgent, formatPetChatError, type PetChatDoc } from "./agent-chat.js";
 import { AgentCard, AppearanceCard } from "./settings-cards.js";
 import {
@@ -264,7 +272,6 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const chatBusyRef = useRef(false);
-  const chatInputRef = useRef<HTMLInputElement>(null);
   const chatBoxRef = useRef<HTMLFormElement>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -544,13 +551,6 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
       }
     };
   }, []);
-
-  // Focus the inline chat input whenever opened
-  useEffect(() => {
-    if (chatOpen) {
-      requestAnimationFrame(() => chatInputRef.current?.focus());
-    }
-  }, [chatOpen]);
 
   // Sync conditions into the figure
   useEffect(() => {
@@ -864,12 +864,12 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
             position: "absolute",
             left: 0,
             top: 0,
-            width: "284px",
+            width: "300px",
             pointerEvents: "auto",
             zIndex: 45,
             transform: "translate3d(80vw, calc(100vh - 24px), 0) translate(-50%, -100%)",
           }}
-          className="pointer-events-auto absolute z-45 flex flex-col gap-1.5 rounded-xl border border-line bg-overlay p-2 shadow-xl"
+          className={`${menuPanelClass} pointer-events-auto absolute flex flex-col gap-1.5 p-2`}
           onSubmit={(e) => {
             e.preventDefault();
             const text = chatDraft.trim();
@@ -887,40 +887,39 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
           }}
         >
           <div className="flex items-center gap-1.5">
-            <input
-              ref={chatInputRef}
-              type="text"
-              value={chatDraft}
-              disabled={chatBusy}
-              onChange={(e) => {
-                setChatDraft(e.target.value);
-                if (chatError) setChatError(null);
-              }}
-              placeholder={
-                language === "zh"
-                  ? `和 ${panelState.name} 说点什么…`
-                  : `Say something to ${panelState.name}…`
-              }
-              className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
-            />
-            <button
+            <div className="min-w-0 flex-1">
+              <Input
+                autoFocus
+                type="text"
+                size="sm"
+                value={chatDraft}
+                disabled={chatBusy}
+                onChange={(e) => {
+                  setChatDraft(e.target.value);
+                  if (chatError) setChatError(null);
+                }}
+                placeholder={
+                  language === "zh"
+                    ? `和 ${panelState.name} 说点什么…`
+                    : `Say something to ${panelState.name}…`
+                }
+              />
+            </div>
+            <Button
               type="submit"
+              variant="primary"
+              size="sm"
               disabled={chatBusy || !chatDraft.trim()}
-              className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-45"
             >
               {chatBusy ? "…" : language === "zh" ? "发送" : "Send"}
-            </button>
-            <button
-              type="button"
-              aria-label={language === "zh" ? "关闭对话" : "Close chat"}
-              onClick={() => {
+            </Button>
+            <CloseButton
+              label={language === "zh" ? "关闭对话" : "Close chat"}
+              onClose={() => {
                 setChatOpen(false);
                 setChatError(null);
               }}
-              className="shrink-0 rounded-lg px-1.5 py-1 text-xs text-fg-muted hover:text-fg"
-            >
-              ×
-            </button>
+            />
           </div>
           {chatError && (
             <p
