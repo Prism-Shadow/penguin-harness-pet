@@ -196,3 +196,9 @@ describe("PetCoopanionWebModule", () => {
     ]);
   });
 });
+
+describe("settingsOf flat group values", () => {
+  it("reads packDir directly from PluginConfig.get(group)", () => {
+    expect(settingsOf({ packDir: "/srv/assets" })).toEqual({ packDir: "/srv/assets" });
+  });
+});

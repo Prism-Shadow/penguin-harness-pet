@@ -24,4 +24,4 @@ export class PetCoopanionWebModule {
   @Bind("pet-live2d-coopanion.driver") driver = createFigure;
 }
 
-export default PetCoopanionWebModule;
+export default { modules: [PetCoopanionWebModule] } as const;

@@ -56,7 +56,7 @@ export interface PetFigureConfig {
 
 /** A pack's body, as the kit builds it: everything optional, the pack's own surface. */
 interface PackBody {
-  step?(dt: number): void;
+  step?(dt: number, draw?: boolean): void;
   layout?(): { hit: Array<{ x: number; y: number; r: number }>; bubble: { x: number; y: number } };
   do?(word: string): void;
   cue?(kind: string): void;
@@ -83,6 +83,16 @@ interface PackManifest {
   entry?: string;
   export?: string;
   model?: string;
+}
+
+function loadImage(url: string | URL): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load Coopanion image: ${String(url)}`));
+    img.src = String(url);
+  });
 }
 
 /**
@@ -171,6 +181,7 @@ export async function createFigure(
       kit,
       model,
       scheme,
+      loadImage,
       asset: (p: string) => new URL(String(p).replace(/^\/+/, ""), packRoot).href,
       ground: "free",
       host: {
@@ -213,7 +224,7 @@ export class CoopanionFigure {
   }
 
   step(dt: number) {
-    if (!this.#disposed) this.#body.step?.(dt);
+    if (!this.#disposed) this.#body.step?.(dt, true);
   }
 
   layout() {

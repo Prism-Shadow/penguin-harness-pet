@@ -27,4 +27,4 @@ export class PetCubismWebModule {
   @Bind("pet-live2d-cubism.driver") driver = createFigure;
 }
 
-export default PetCubismWebModule;
+export default { modules: [PetCubismWebModule] } as const;

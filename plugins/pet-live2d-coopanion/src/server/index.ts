@@ -50,10 +50,11 @@ export interface CoopanionSettings {
 
 /** Reads the group's stored values onto the declared defaults. */
 export function settingsOf(config: Record<string, unknown> | undefined): CoopanionSettings {
-  const stored = config?.[COOPANION_GROUP];
+  const nested = config?.[COOPANION_GROUP];
+  const source = typeof nested === "object" && nested !== null ? nested : config;
   const dir =
-    typeof stored === "object" && stored !== null
-      ? (stored as Record<string, unknown>).packDir
+    typeof source === "object" && source !== null
+      ? (source as Record<string, unknown>).packDir
       : undefined;
   return { packDir: typeof dir === "string" ? dir : "" };
 }
@@ -143,9 +144,15 @@ export function coopanionPackRoutes(deps: { settings: () => CoopanionSettings })
     }
     const file = await containedFile(dir, rel);
     if (file === null) return c.json({ error: "not_found" }, 404);
+    const info = await stat(file);
+    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+    c.header("etag", etag);
+    c.header("cache-control", "no-cache");
+    if (c.req.header("if-none-match") === etag) {
+      return c.body(null, 304);
+    }
     const bytes = await readFile(file);
     c.header("content-type", contentTypeOf(file));
-    c.header("cache-control", "no-cache");
     return c.body(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   });
   return app;

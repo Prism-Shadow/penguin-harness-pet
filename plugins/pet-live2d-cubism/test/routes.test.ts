@@ -100,6 +100,15 @@ describe("cubismModelRoutes", () => {
     const app = cubismModelRoutes({ settings: () => ({ modelDir: dir }) });
     expect((await drive(app, "%")).status).toBe(404);
   });
+
+  it("falls back to <Name>.model3.json when pet.model3.json is absent", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "pet-cubism-fallback-"));
+    await writeFile(path.join(dir, "Hiyori.model3.json"), '{"FileReferences":{"Moc":"Hiyori.moc3"}}');
+    const app = cubismModelRoutes({ settings: () => ({ modelDir: dir }) });
+    const res = await drive(app, "pet.model3.json");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("Hiyori.moc3");
+  });
 });
 
 describe("settingsOf", () => {
@@ -156,5 +165,11 @@ describe("PetCubismWebModule", () => {
       FIELDS
     ]!.bind;
     expect(bind.get("driver")).toBe("pet-live2d-cubism.driver");
+  });
+});
+
+describe("settingsOf flat group values", () => {
+  it("reads modelDir directly from PluginConfig.get(group)", () => {
+    expect(settingsOf({ modelDir: "/srv/assets" })).toEqual({ modelDir: "/srv/assets" });
   });
 });
