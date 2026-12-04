@@ -19,7 +19,7 @@ import {
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
 import type { PanelCallbacks, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
-import { AgentCard, AppearanceCard } from "./settings-cards.js";
+import { AgentCard, AppearanceCard, DangerZoneCard } from "./settings-cards.js";
 import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
 
 /* ---------- copy ---------- */
@@ -471,6 +471,11 @@ export function PetDialog({ state, callbacks }: { state: PanelState; callbacks: 
           state={state}
           open={state.dialogOpen}
           onAgentChange={callbacks.onAgentChange}
+        />
+        <DangerZoneCard
+          state={state}
+          open={state.dialogOpen}
+          onCleaned={callbacks.onCleaned}
         />
       </div>
     </Modal>

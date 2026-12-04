@@ -6,10 +6,23 @@
  *   - `AgentCard` — view and pick which Agent drives the pet's live conversation.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card, CardHeader, Input, PrefRow, Select, toastError } from "@prismshadow/penguin-ui";
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  ConfirmModal,
+  Input,
+  PrefRow,
+  Select,
+  toastError,
+  toastSuccess,
+} from "@prismshadow/penguin-ui";
 import { describeActiveCharacter, resolvePetAgent } from "./agent-chat.js";
 import type { PanelState, PetLanguage } from "./types.js";
 
+const STATE_API = "/api/plugins/@penguinharness/pet/state";
 const MODELS_API = "/api/plugins/@penguinharness/pet/models";
 const CONTRIBUTIONS_API = "/api/contributions";
 const PLUGIN_CONFIG_API = "/api/admin/plugin-config";
@@ -82,6 +95,28 @@ const COPY = {
     agentLabel: "当前 Agent",
     agentLoading: "读取中…",
     agentSwitch: "切换后会自动开启新对话会话",
+    dangerTitle: "危险区域",
+    dangerSub: "按需勾选要清理的宠物本地数据，执行后无法撤销",
+    dangerBadge: "谨慎操作",
+    optChatLabel: "清除当前对话会话绑定",
+    optChatHint: "下次对话时开启全新会话，不会删除 Agent 中的历史会话记录",
+    optStateLabel: "重置宠物状态与存档",
+    optStateHint: "清空饱食度、口粮、金币、签到记录、形象昵称、习惯偏好、绑定 Agent、对话绑定与当前形象",
+    optDriverLabel: "清空 Live2D 驱动目录配置",
+    optDriverHint: "清空 Coopanion 与 Cubism 驱动保存的本地模型目录路径",
+    optModelsLabel: "删除已下载的 Live2D 模型文件",
+    optModelsHint: (count: number, root: string) =>
+      count > 0
+        ? `当前已下载 ${count} 个内置模型，将删除 ${root} 下的 coopanion/ 与 cubism/ 目录`
+        : `当前没有已下载的内置模型（目录：${root || "~/.penguin/pet-models"}）`,
+    selectAll: "全选",
+    clearSelection: "取消全选",
+    cleanBtn: (count: number) => (count > 0 ? `清理所选数据 (${count})` : "清理所选数据"),
+    confirmTitle: "确认清理所选宠物数据？",
+    confirmIntro: "以下操作将立即生效且无法撤销：",
+    confirmBtn: "确认清理",
+    cancelBtn: "取消",
+    cleanedToast: (count: number) => `已清理 ${count} 项宠物数据`,
   },
   en: {
     appearanceTitle: "Live2D Appearance",
@@ -107,6 +142,29 @@ const COPY = {
     agentLabel: "Active Agent",
     agentLoading: "Loading…",
     agentSwitch: "Switching starts a fresh chat session",
+    dangerTitle: "Danger Zone",
+    dangerSub: "Select which pet data to remove. These actions cannot be undone.",
+    dangerBadge: "Irreversible",
+    optChatLabel: "Clear chat session link",
+    optChatHint: "Starts a fresh session on the next message; existing Agent chat history is kept",
+    optStateLabel: "Reset companion state & progress",
+    optStateHint:
+      "Clears fullness, treats, coins, check-in streak, figure nicknames, habits, bound Agent, chat link, and active figure",
+    optDriverLabel: "Clear Live2D driver folder paths",
+    optDriverHint: "Resets saved model directories for Coopanion and Cubism drivers",
+    optModelsLabel: "Delete downloaded Live2D model files",
+    optModelsHint: (count: number, root: string) =>
+      count > 0
+        ? `${count} built-in model(s) downloaded — removes coopanion/ and cubism/ under ${root}`
+        : `No built-in models downloaded (${root || "~/.penguin/pet-models"})`,
+    selectAll: "Select all",
+    clearSelection: "Clear selection",
+    cleanBtn: (count: number) => (count > 0 ? `Clean selected (${count})` : "Clean selected"),
+    confirmTitle: "Clean selected pet data?",
+    confirmIntro: "The following items will be cleared immediately and cannot be undone:",
+    confirmBtn: "Clean data",
+    cancelBtn: "Cancel",
+    cleanedToast: (count: number) => `Cleaned ${count} pet data item(s)`,
   },
 } as const;
 
@@ -249,7 +307,16 @@ export function AppearanceCard({
   }, [state.figure?.driver, state.figure?.modelId, state.figure?.pack]);
 
   useEffect(() => {
-    if (open) void loadCatalog();
+    if (!open) return;
+    void loadCatalog();
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && typeof ev.data === "object" && (ev.data as { type?: unknown }).type === "pet:state-updated") {
+        void loadCatalog();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
   }, [open, loadCatalog]);
 
   const choices = [...models.map((m) => m.id), "custom", "none"];
@@ -663,5 +730,204 @@ export function AgentCard({
         </div>
       </PrefRow>
     </Card>
+  );
+}
+
+type CleanupOptionKey = "chatSession" | "petState" | "driverConfigs" | "downloadedModels";
+
+const CLEANUP_OPTION_KEYS: readonly CleanupOptionKey[] = [
+  "chatSession",
+  "petState",
+  "driverConfigs",
+  "downloadedModels",
+];
+
+const EMPTY_CLEANUP_SELECTION: Record<CleanupOptionKey, boolean> = {
+  chatSession: false,
+  petState: false,
+  driverConfigs: false,
+  downloadedModels: false,
+};
+
+export function DangerZoneCard({
+  state,
+  open,
+  onCleaned,
+}: {
+  state: PanelState;
+  open: boolean;
+  onCleaned(nextState: Record<string, unknown>): void;
+}) {
+  const copy = COPY[state.language] ?? COPY.zh;
+  const [selection, setSelection] = useState<Record<CleanupOptionKey, boolean>>(
+    EMPTY_CLEANUP_SELECTION,
+  );
+  const [downloadedCount, setDownloadedCount] = useState<number>(0);
+  const [modelsRoot, setModelsRoot] = useState<string>("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const loadModelsInfo = useCallback(async () => {
+    try {
+      const res = await fetch(MODELS_API, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        modelsRoot?: string;
+        models?: Array<{ installed?: boolean }>;
+      };
+      setModelsRoot(typeof data.modelsRoot === "string" ? data.modelsRoot : "");
+      setDownloadedCount((data.models ?? []).filter((m) => m.installed === true).length);
+    } catch {
+      // ignore initial info failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadModelsInfo();
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && typeof ev.data === "object" && (ev.data as { type?: unknown }).type === "pet:state-updated") {
+        void loadModelsInfo();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [open, loadModelsInfo]);
+
+  const options: ReadonlyArray<{ key: CleanupOptionKey; label: string; hint: string }> = [
+    { key: "chatSession", label: copy.optChatLabel, hint: copy.optChatHint },
+    { key: "petState", label: copy.optStateLabel, hint: copy.optStateHint },
+    { key: "driverConfigs", label: copy.optDriverLabel, hint: copy.optDriverHint },
+    {
+      key: "downloadedModels",
+      label: copy.optModelsLabel,
+      hint: copy.optModelsHint(downloadedCount, modelsRoot),
+    },
+  ];
+
+  const selectedItems = options.filter((o) => selection[o.key]);
+  const allSelected = selectedItems.length === CLEANUP_OPTION_KEYS.length;
+
+  const toggleAll = () => {
+    const next = !allSelected;
+    setSelection({
+      chatSession: next,
+      petState: next,
+      driverConfigs: next,
+      downloadedModels: next,
+    });
+  };
+
+  const runCleanup = async () => {
+    if (selectedItems.length === 0 || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${STATE_API}/cleanup`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(selection),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        state?: Record<string, unknown>;
+        message?: string;
+      };
+      if (!res.ok) {
+        throw new Error(payload.message || `Cleanup failed (${res.status})`);
+      }
+      const count = selectedItems.length;
+      setConfirmOpen(false);
+      setSelection(EMPTY_CLEANUP_SELECTION);
+      onCleaned(payload.state && typeof payload.state === "object" ? payload.state : {});
+      window.postMessage({ type: "pet:state-updated" }, window.location.origin);
+      void loadModelsInfo();
+      toastSuccess(copy.cleanedToast(count));
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Card
+        padding="md"
+        className="space-y-3"
+        data-pet-danger-zone
+        style={{
+          borderColor: "var(--ui-tone-danger-line, rgba(220, 38, 38, 0.35))",
+        }}
+      >
+        <CardHeader
+          title={
+            <span style={{ color: "var(--ui-tone-danger-fg, #dc2626)" }}>
+              {copy.dangerTitle}
+            </span>
+          }
+          description={copy.dangerSub}
+          actions={<Badge tone="danger">{copy.dangerBadge}</Badge>}
+        />
+        <div
+          className="space-y-2.5 rounded-md border border-line p-3"
+          style={{ backgroundColor: "var(--ui-inset)" }}
+        >
+          {options.map((opt) => (
+            <Checkbox
+              key={opt.key}
+              size="sm"
+              checked={selection[opt.key]}
+              disabled={busy}
+              onChange={(checked) =>
+                setSelection((prev) => ({
+                  ...prev,
+                  [opt.key]: checked,
+                }))
+              }
+              label={opt.label}
+              hint={opt.hint}
+            />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
+            {allSelected ? copy.clearSelection : copy.selectAll}
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={selectedItems.length === 0 || busy}
+            loading={busy}
+            data-pet-danger-clean
+            onClick={() => setConfirmOpen(true)}
+          >
+            {copy.cleanBtn(selectedItems.length)}
+          </Button>
+        </div>
+      </Card>
+      <ConfirmModal
+        open={confirmOpen}
+        tone="danger"
+        title={copy.confirmTitle}
+        confirmLabel={copy.confirmBtn}
+        cancelLabel={copy.cancelBtn}
+        busy={busy}
+        onClose={() => {
+          if (!busy) setConfirmOpen(false);
+        }}
+        onConfirm={() => void runCleanup()}
+      >
+        <div className="space-y-2 text-sm">
+          <p className="font-medium text-fg">{copy.confirmTitle}</p>
+          <p className="text-fg-muted">{copy.confirmIntro}</p>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-fg">
+            {selectedItems.map((item) => (
+              <li key={item.key}>{item.label}</li>
+            ))}
+          </ul>
+        </div>
+      </ConfirmModal>
+    </>
   );
 }

@@ -25,7 +25,7 @@ import {
   resolveFigureName,
   type PetChatDoc,
 } from "./agent-chat.js";
-import { AgentCard, AppearanceCard } from "./settings-cards.js";
+import { AgentCard, AppearanceCard, DangerZoneCard } from "./settings-cards.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -749,6 +749,11 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
     },
     onAgentChange: (projectId, agentId) =>
       void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } }),
+    onCleaned: (nextState) => {
+      setDoc(nextState as StoredPetDoc);
+      setChatError(null);
+      setBubbleText(null);
+    },
     onOpenSettings: () => {
       setLanguage(detectLanguage());
       setDialogOpen(true);
@@ -972,11 +977,26 @@ export function PetPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchPetDoc().then((remote) => {
-      if (!cancelled && remote !== null) setDoc(remote);
-    });
+    const refresh = () => {
+      void fetchPetDoc().then((remote) => {
+        if (!cancelled && remote !== null) setDoc(remote);
+      });
+    };
+    refresh();
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      if (
+        ev.data &&
+        typeof ev.data === "object" &&
+        (ev.data as { type?: unknown }).type === "pet:state-updated"
+      ) {
+        refresh();
+      }
+    };
+    window.addEventListener("message", onMessage);
     return () => {
       cancelled = true;
+      window.removeEventListener("message", onMessage);
     };
   }, []);
 
@@ -1066,6 +1086,11 @@ export function PetPage() {
           onAgentChange={(projectId, agentId) =>
             void applyUpdate({ pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null } })
           }
+        />
+        <DangerZoneCard
+          state={state}
+          open={true}
+          onCleaned={(nextState) => setDoc(nextState as StoredPetDoc)}
         />
       </div>
     </PageFrame>

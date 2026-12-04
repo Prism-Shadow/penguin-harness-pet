@@ -74,6 +74,10 @@ function fakeState(initial: Record<string, unknown> = {}): PetStateChannel & {
       fake.doc = next;
       return structuredClone(next);
     },
+    reset() {
+      fake.doc = {};
+      return {};
+    },
   };
 }
 
@@ -257,6 +261,9 @@ describe("the code half", () => {
           throw new Error("store gone");
         },
         merge: () => {
+          throw new Error("store gone");
+        },
+        reset: () => {
           throw new Error("store gone");
         },
       },

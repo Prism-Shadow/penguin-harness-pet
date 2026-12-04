@@ -633,3 +633,29 @@ export async function downloadBuiltinModel(
 
   return listModelCatalog(modelsRoot).find((m) => m.id === recipe.id)!;
 }
+
+/**
+ * Removes built-in downloaded model packs (`coopanion/` and `cubism/`) under `modelsRoot`,
+ * leaving any unrelated user folders untouched, and removes `modelsRoot` itself if empty.
+ */
+export async function clearDownloadedModels(modelsRoot = defaultModelsRoot()): Promise<string[]> {
+  const removed: string[] = [];
+  for (const sub of ["coopanion", "cubism"] as const) {
+    const target = path.join(modelsRoot, sub);
+    if (existsSync(target)) {
+      await rm(target, { recursive: true, force: true });
+      removed.push(target);
+    }
+  }
+  if (existsSync(modelsRoot)) {
+    try {
+      const remaining = await readdir(modelsRoot);
+      if (remaining.length === 0) {
+        await rm(modelsRoot, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignore if root cannot be inspected/removed.
+    }
+  }
+  return removed;
+}

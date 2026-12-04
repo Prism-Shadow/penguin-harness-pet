@@ -11,13 +11,15 @@ import type { Plugin } from "@prismshadow/penguin-core/plugin";
 import type { CliCommandCode } from "@prismshadow/penguin-core/cli";
 import type { Hono } from "hono";
 import { registerPetCommands } from "./cli-commands.js";
+import { clearDownloadedModels } from "./model-catalog.js";
 import { petModelRoutes } from "./model-routes.js";
-import { SettingsStore, petStateChannel } from "./settings.js";
+import { SettingsStore, clearPetDriverConfigs, petStateChannel } from "./settings.js";
 import { petStateRoutes } from "./state-routes.js";
 
 export { registerPetCommands } from "./cli-commands.js";
 export {
   BUILTIN_MODEL_RECIPES,
+  clearDownloadedModels,
   defaultModelsRoot,
   downloadBuiltinModel,
   inspectLocalModelDir,
@@ -33,9 +35,16 @@ export type {
 export { petModelRoutes } from "./model-routes.js";
 export { mergePetState } from "./pet-state.js";
 export type { PetState } from "./pet-state.js";
-export { SettingsStore, petStateChannel, petStateKey } from "./settings.js";
+export {
+  PET_DRIVER_CONFIG_KEYS,
+  SettingsStore,
+  clearPetDriverConfigs,
+  petStateChannel,
+  petStateKey,
+} from "./settings.js";
 export type { PetStateChannel } from "./settings.js";
 export { petStateRoutes } from "./state-routes.js";
+export type { PetCleanupRequest, PetStateRouteDeps } from "./state-routes.js";
 
 /** The package's own name: the key its state lives under in the server's settings store. */
 export const PET_PACKAGE = "@penguinharness/pet";
@@ -107,7 +116,11 @@ export class Pet {
       register: (program, { messages }) =>
         registerPetCommands(program, state, messages.language === "zh" ? "zh" : "en"),
     };
-    this.routes = petStateRoutes({ state });
+    this.routes = petStateRoutes({
+      state,
+      clearDriverConfigs: () => clearPetDriverConfigs(this.settings),
+      clearDownloadedModels: () => clearDownloadedModels(),
+    });
     this.modelRoutes = petModelRoutes();
   }
 }

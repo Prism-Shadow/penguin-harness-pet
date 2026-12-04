@@ -51,6 +51,7 @@ export interface PanelCallbacks {
   onTalkChange(talk: TalkFreq): void;
   onFigureChange(figure: Record<string, unknown>): void;
   onAgentChange(projectId: string, agentId: string): void;
+  onCleaned(nextState: Record<string, unknown>): void;
   onOpenSettings(): void;
   onCloseDialog(): void;
   onCloseMenu(): void;
