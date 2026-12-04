@@ -612,6 +612,7 @@ export function PetCreatorForm({
             </Button>
             <div className="min-w-0 flex-1">
               <Select
+                size="base"
                 value={selected}
                 onChange={(e) => {
                   setNameEdited(false);
@@ -620,28 +621,13 @@ export function PetCreatorForm({
                 aria-label={copy.modelSection}
                 disabled={busy}
               >
-                {coopanionModels.length > 0 && (
-                  <optgroup label={copy.groupCoopanion}>
-                    {coopanionModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {cubismModels.length > 0 && (
-                  <optgroup label={copy.groupCubism}>
-                    {cubismModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label={copy.groupOther}>
-                  <option value="custom">{copy.customOption}</option>
-                  <option value="none">{copy.noneOption}</option>
-                </optgroup>
+                {[...coopanionModels, ...cubismModels].map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
+                  </option>
+                ))}
+                <option value="custom">{copy.customOption}</option>
+                <option value="none">{copy.noneOption}</option>
               </Select>
             </div>
             <Button
