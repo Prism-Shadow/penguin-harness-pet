@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @penguinharness/pet exec vitest run --root ../.. e2e/pet.e2e.test.ts",
+    "test:e2e:release": "pnpm --filter @penguinharness/pet exec vitest run --root ../.. e2e/pet-release.e2e.test.ts",
     "build": "pnpm -r build",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -18,6 +19,7 @@
     "@prismshadow/penguin-ui": ">=0.2.14",
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",
+    "playwright-core": "^1.65.2",
     "prettier": "^3.6.0",
     "typescript": "^5.9.0"
   },
