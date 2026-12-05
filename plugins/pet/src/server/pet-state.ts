@@ -124,6 +124,7 @@ function fullnessOf(value: unknown): number | undefined {
 }
 
 const AMOUNT_CAP = 1e9;
+const SHARED_KEYS = ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const;
 
 function amountOf(value: unknown, whole: boolean): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -177,6 +178,23 @@ export function mergePetState(
   const out: Record<string, unknown> = isObject(stored)
     ? { ...(stored as Record<string, unknown>) }
     : {};
+  // When migrating a legacy `{ pet, mood }` document into `{ shared, pets }` (`pets` written
+  // and `pet: null` without wiping `shared`), backfill any unmigrated shared fields from the
+  // latest stored `pet` before applying `update.shared` so stale client snapshots never
+  // overwrite concurrent server-side mining or purchases.
+  if (update.pet === null && isObject(update.pets) && update.shared !== null && isObject(out.pet)) {
+    const legacy = out.pet as Record<string, unknown>;
+    const existingShared = isObject(out.shared) ? (out.shared as Record<string, unknown>) : {};
+    const backfill: Record<string, unknown> = {};
+    for (const key of SHARED_KEYS) {
+      if (legacy[key] !== undefined && existingShared[key] === undefined) {
+        backfill[key] = legacy[key];
+      }
+    }
+    if (Object.keys(backfill).length > 0) {
+      out.shared = mergePetEntry(out.shared, backfill);
+    }
+  }
   for (const [facet, value] of Object.entries(update)) {
     if (value === null) {
       delete out[facet];
@@ -225,7 +243,7 @@ export function mergePetState(
           mergedShared.coins = coins;
           mergedShared.food = food;
         }
-        if (!isObject(out.pets) && isObject(out.pet)) {
+        if (!isObject(out.pets) && !isObject(update.pets) && isObject(out.pet)) {
           out.pet = {
             ...(out.pet as Record<string, unknown>),
             ...(mergedShared.mined !== undefined ? { mined: mergedShared.mined } : {}),

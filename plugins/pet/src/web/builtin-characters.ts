@@ -72,7 +72,12 @@ export function findBuiltinCharacter(
   modelId: string,
   pack: string,
 ): BuiltinCharacterMeta | undefined {
-  return BUILTIN_CHARACTERS.find(
-    (c) => (modelId !== "" && c.id === modelId) || (pack !== "" && c.pack === pack),
-  );
+  if (modelId !== "") {
+    const byModelId = BUILTIN_CHARACTERS.find((c) => c.id === modelId || c.pack === modelId);
+    if (byModelId) return byModelId;
+  }
+  if (pack !== "") {
+    return BUILTIN_CHARACTERS.find((c) => c.pack === pack || c.id === pack);
+  }
+  return undefined;
 }

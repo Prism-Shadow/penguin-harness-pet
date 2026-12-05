@@ -195,7 +195,7 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
       if (patch.pets === undefined && Object.keys(petsPatch).length > 0) {
         patch.pets = petsPatch;
       }
-      if (patch.pet === undefined && Object.keys(legacyPetPatch).length > 0) {
+      if (patch.pet === undefined && legacyPet !== null && Object.keys(legacyPetPatch).length > 0) {
         patch.pet = legacyPetPatch;
       }
       if (Object.keys(patch).length > 0) {

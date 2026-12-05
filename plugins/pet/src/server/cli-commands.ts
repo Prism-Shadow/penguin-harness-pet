@@ -144,6 +144,11 @@ export function registerPetCommands(
     .action((name: string) => {
       const doc = state.read() as PetState;
       const { activeId, hasMulti } = resolveActive(doc);
+      if (hasMulti && activeId === null) {
+        process.stderr.write(zh ? "当前没有活跃宠物\n" : "no active pet\n");
+        process.exitCode = 1;
+        return;
+      }
       state.merge(
         hasMulti && activeId !== null ? { pets: { [activeId]: { name } } } : { pet: { name } },
       );
@@ -157,6 +162,11 @@ export function registerPetCommands(
     .action((text: string) => {
       const doc = state.read() as PetState;
       const { activeId, hasMulti } = resolveActive(doc);
+      if (hasMulti && activeId === null) {
+        process.stderr.write(zh ? "当前没有活跃宠物\n" : "no active pet\n");
+        process.exitCode = 1;
+        return;
+      }
       state.merge(
         hasMulti && activeId !== null
           ? { pets: { [activeId]: { mood: { bubble: text, doing: "idle" } } } }

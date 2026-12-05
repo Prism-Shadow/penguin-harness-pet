@@ -178,35 +178,50 @@ describe("multi-pet & shared state", () => {
     });
     expect(badScope.status).toBe(400);
 
-    // sharedState alone resets shared pantry without deleting pets.
+    // sharedState alone resets shared pantry without deleting pets or creating an empty legacy `pet` facet.
     const sharedOnly = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {
       method: "POST",
       body: JSON.stringify({ sharedState: true }),
       headers: { "content-type": "application/json" },
     });
     expect(sharedOnly.status).toBe(200);
-    const afterShared = normalizeMultiPet(((await sharedOnly.json()) as { state: never }).state);
+    const sharedOnlyState = ((await sharedOnly.json()) as { state: Record<string, unknown> }).state;
+    expect(sharedOnlyState.pet).toBeUndefined();
+    const afterShared = normalizeMultiPet(sharedOnlyState as never);
     expect(afterShared.pets.map((p) => p.id)).toEqual([petAId]);
     expect(afterShared.shared.coins).toBe(0);
 
-    // Legacy migration materializes full record on first mood-only write, and adding a 2nd pet keeps the legacy pet.
+    // Legacy migration: shared-only writes keep the legacy pet intact, and a stale browser
+    // migration patch preserves newer server-side mined/wallet values while backfilling the rest.
     const legacyDoc = {
       pet: {
         name: "LegacyFish",
         fullness: 88,
         food: 5,
         coins: 4.5,
+        mined: 4_500_000,
         figure: { driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" },
       },
     };
-    const migrated = mergePetState(
+    const afterGift = mergePetState(
       legacyDoc,
+      buildMultiPetPatch(legacyDoc, "default", { shared: { gift: true } }),
+    );
+    expect(normalizeMultiPet(afterGift as never).pets.map((p) => p.name)).toEqual(["LegacyFish"]);
+
+    const serverMined = mergePetState(legacyDoc, { shared: { mineTokens: 7_000_000 } });
+    const migrated = mergePetState(
+      serverMined,
       buildMultiPetPatch(legacyDoc, "default", { mood: { doing: "walk" } }),
     );
     const pool = normalizeMultiPet(migrated as never);
     expect(pool.pets).toHaveLength(1);
     expect(pool.pets[0]!.name).toBe("LegacyFish");
     expect(pool.pets[0]!.figure).toEqual({ driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" });
+    expect(pool.shared.coins).toBe(7);
+    expect(pool.shared.mined).toBe(7_000_000);
+    expect(pool.shared.food).toBe(5);
+    expect(migrated.pet).toBeUndefined();
     expect(normalizeMultiPet({ pets: {}, pet: { name: "Ghost" } }).pets).toEqual([]);
 
     const addedSecond = mergePetState(

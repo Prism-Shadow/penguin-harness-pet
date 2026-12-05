@@ -73,12 +73,6 @@ function spaNavigate(url: string): void {
 }
 
 function openWorkbenchForPet(pet: PetRecord): void {
-  if (pet.agentId) {
-    const appKey = encodeURIComponent(`${pet.agentId}/pet`);
-    const at = encodeURIComponent(`?petId=${pet.id}`);
-    spaNavigate(`/apps?app=${appKey}&at=${at}`);
-    return;
-  }
   spaNavigate(`/pet?petId=${encodeURIComponent(pet.id)}`);
 }
 
@@ -826,7 +820,12 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
           }
 
           const curPool = normalizeMultiPet(current);
-          const legacyBubble = current.mood?.bubble;
+          const hasPetsMap =
+            current.pets !== undefined &&
+            current.pets !== null &&
+            typeof current.pets === "object" &&
+            !Array.isArray(current.pets);
+          const legacyBubble = !hasPetsMap ? current.mood?.bubble : undefined;
           if (
             curPool.activePetId !== null &&
             visibleIds.has(curPool.activePetId) &&

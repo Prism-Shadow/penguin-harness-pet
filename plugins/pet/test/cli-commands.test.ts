@@ -295,5 +295,14 @@ describe("the code half", () => {
     expect(state.merges[1]).toEqual({
       pets: { "default_project/pet": { name: "Mochi" } },
     });
+
+    // When `pets` is an empty authoritative map, `name` and `say` fail instead of writing legacy facets.
+    const emptyMulti = fakeState({ shared: { food: 2 }, pets: {} });
+    const emptyProg = registered(emptyMulti);
+    const emptyName = await capture(() => emptyProg.parseAsync(["name", "Ghost"], { from: "user" }));
+    const emptySay = await capture(() => emptyProg.parseAsync(["say", "hi"], { from: "user" }));
+    expect(emptyName.exitCode).toBe(1);
+    expect(emptySay.exitCode).toBe(1);
+    expect(emptyMulti.merges).toHaveLength(0);
   });
 });

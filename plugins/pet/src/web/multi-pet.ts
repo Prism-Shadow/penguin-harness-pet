@@ -355,8 +355,10 @@ export function petRecordAsChatDoc(pet: PetRecord): PetChatDoc {
 }
 
 /**
- * Builds an atomic PATCH payload updating a target pet entry and/or shared config while
- * mirroring the primary pet onto legacy `pet` / `mood` facets for CLI compatibility.
+ * Builds an atomic PATCH payload updating a target pet entry and/or shared config.
+ * On the first pet-level write to a legacy `{ pet, mood }` document, materializes `pets`
+ * and retires legacy `pet` / `mood`; server-side `mergePetState` backfills unmigrated
+ * shared fields from the latest stored `pet` before applying explicit `shared` updates.
  */
 export function buildMultiPetPatch(
   doc: StoredPetDoc,
@@ -372,26 +374,16 @@ export function buildMultiPetPatch(
   const target = pool.pets.find((p) => p.id === petId);
   const out: Record<string, unknown> = {};
 
-  // When migrating a legacy single-pet document into `{ shared, pets, activePetId }` on the
-  // first write, materialize every legacy pet & shared field once and retire `doc.pet` / `doc.mood`
-  // so no dual-write mirroring is needed afterwards.
-  const migratingFromLegacy = doc.pets === undefined && (pool.pets.length > 0 || doc.pet !== undefined);
-  const sharedPatch: Record<string, unknown> = {};
-  if (migratingFromLegacy && doc.pet) {
-    const legacy = doc.pet;
-    const rawShared = doc.shared ?? {};
-    for (const key of ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const) {
-      if (legacy[key] !== undefined && rawShared[key] === undefined) {
-        sharedPatch[key] = legacy[key];
-      }
-    }
+  if (changes.shared && Object.keys(changes.shared).length > 0) {
+    out.shared = { ...changes.shared };
   }
-  if (changes.shared) {
-    Object.assign(sharedPatch, changes.shared);
-  }
-  if (Object.keys(sharedPatch).length > 0) {
-    out.shared = sharedPatch;
-  }
+
+  // Only retire legacy `pet` / `mood` when this patch actually materializes `pets`;
+  // shared-only updates (check-in, starter gift, wallet ops) leave legacy facets intact.
+  const migratingFromLegacy =
+    Boolean(changes.pet || changes.mood) &&
+    doc.pets === undefined &&
+    (pool.pets.length > 0 || doc.pet !== undefined);
 
   if (changes.pet || changes.mood) {
     const petsPatch: Record<string, unknown> = {};
