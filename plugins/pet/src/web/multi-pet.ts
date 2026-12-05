@@ -210,7 +210,7 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
   const rawShared = doc.shared ?? {};
 
   const shared: NormalizedShared = {
-    food: typeof rawShared.food === "number" ? Math.max(0, Math.round(rawShared.food)) : STARTER_FOOD,
+    food: typeof rawShared.food === "number" ? Math.max(0, Math.round(rawShared.food)) : 0,
     coins:
       typeof rawShared.coins === "number" ? Math.max(0, Math.round(rawShared.coins * 100) / 100) : 0,
     mined: typeof rawShared.mined === "number" ? rawShared.mined : 0,
@@ -225,14 +225,11 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
       ? Object.entries(doc.pets).filter(([, v]) => v && typeof v === "object")
       : [];
 
-  const pets: PetRecord[] = entries.map(([key, raw]) => {
-    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
-    return {
-      ...raw,
-      id,
-      visible: raw.visible !== false,
-    };
-  });
+  const pets: PetRecord[] = entries.map(([key, raw]) => ({
+    ...raw,
+    id: key,
+    visible: raw.visible !== false,
+  }));
 
   const activePetId =
     pets.length === 0

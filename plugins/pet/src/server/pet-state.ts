@@ -175,6 +175,20 @@ export function mergePetState(
       out.shared = mergePetEntry(out.shared, patchObj);
       continue;
     }
+    if (facet === "decayFullness") {
+      if (typeof value === "number" && Number.isFinite(value) && value > 0 && isObject(out.pets)) {
+        const nextPets: Record<string, unknown> = {};
+        for (const [petId, raw] of Object.entries(out.pets as Record<string, unknown>)) {
+          if (!isObject(raw)) continue;
+          const entry = { ...(raw as Record<string, unknown>) };
+          const cur = typeof entry.fullness === "number" ? entry.fullness : 80;
+          if (cur > 0) entry.fullness = fullnessOf(cur - value) ?? 0;
+          nextPets[petId] = entry;
+        }
+        out.pets = nextPets;
+      }
+      continue;
+    }
     if (facet === "pets" && isObject(value)) {
       const existingPets = isObject(out.pets)
         ? { ...(out.pets as Record<string, unknown>) }
@@ -183,10 +197,11 @@ export function mergePetState(
         if (petPatch === null) {
           delete existingPets[petId];
         } else if (isObject(petPatch)) {
-          const prev = existingPets[petId];
+          const hasPrev = Object.hasOwn(existingPets, petId);
+          const prev = hasPrev ? existingPets[petId] : undefined;
           const merged = mergePetEntry(prev, petPatch as Record<string, unknown>);
           // Never upsert an empty stub when a null-only patch (e.g. bubble clear) races a delete.
-          if (prev !== undefined || Object.keys(merged).length > 0) {
+          if (hasPrev || Object.keys(merged).length > 0) {
             existingPets[petId] = merged;
           }
         }

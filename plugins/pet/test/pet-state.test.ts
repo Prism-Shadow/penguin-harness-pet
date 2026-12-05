@@ -85,10 +85,19 @@ describe("mergePetState", () => {
     );
     expect(next).toEqual({ pets: { a: { id: "a", mood: { doing: "idle" } } } });
 
-    // Clearing a bubble for a pet that was already deleted must not recreate a stub entry.
+    // Clearing a bubble for a pet that was already deleted (or prototype key) must not recreate a stub.
     expect(
       mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } }),
     ).toEqual({ pets: {} });
+    expect(
+      mergePetState({ pets: {} }, { pets: { constructor: { mood: { bubble: null } } } }),
+    ).toEqual({ pets: {} });
+
+    // Server-side hunger decay only updates existing pets and never resurrects deleted ones.
+    expect(
+      mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 }),
+    ).toEqual({ pets: { a: { id: "a", fullness: 49 } } });
+    expect(mergePetState({ pets: {} }, { decayFullness: 1 })).toEqual({ pets: {} });
   });
 
   it("starts from nothing when the stored document is not an object", () => {

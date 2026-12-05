@@ -888,22 +888,11 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, [initialLoaded]);
 
-  // Hunger decay across all raised pets
+  // Hunger decay across all raised pets (applied server-side to existing pets only).
   useEffect(() => {
     const id = setInterval(() => {
-      const pool = normalizeMultiPet(docRef.current);
-      if (pool.pets.length === 0 || pool.activePetId === null) return;
-      const petsPatch: Record<string, Record<string, unknown>> = {};
-      let any = false;
-      for (const p of pool.pets) {
-        const fullness = typeof p.fullness === "number" ? p.fullness : 80;
-        if (fullness > 0) {
-          petsPatch[p.id] = { fullness: Math.max(0, fullness - HUNGER_STEP) };
-          any = true;
-        }
-      }
-      if (!any) return;
-      void patchPetDoc({ pets: petsPatch }).then((next) => {
+      if (normalizeMultiPet(docRef.current).pets.length === 0) return;
+      void patchPetDoc({ decayFullness: HUNGER_STEP }).then((next) => {
         if (next !== null) {
           writeEpochRef.current += 1;
           setDoc(next);
