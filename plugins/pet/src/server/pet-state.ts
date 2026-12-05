@@ -125,7 +125,13 @@ function fullnessOf(value: unknown): number | undefined {
 
 const AMOUNT_CAP = 1e9;
 const SHARED_KEYS = ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const;
-const SHARED_KEY_SET: ReadonlySet<string> = new Set(SHARED_KEYS);
+const SHARED_ONLY_KEY_SET: ReadonlySet<string> = new Set([
+  "food",
+  "coins",
+  "mined",
+  "gift",
+  "checkin",
+]);
 
 function amountOf(value: unknown, whole: boolean): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -212,7 +218,7 @@ export function mergePetState(
       );
       const migratedPet: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(legacy)) {
-        if (!SHARED_KEY_SET.has(k)) migratedPet[k] = v;
+        if (!SHARED_ONLY_KEY_SET.has(k)) migratedPet[k] = v;
       }
       migratedPet.id = legacyId;
       migratedPet.visible = legacy.visible !== false;
