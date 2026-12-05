@@ -1,6 +1,6 @@
 {
   "name": "@penguinharness/pet-live2d-cubism",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "The pet's official Cubism figure driver: draws the pet with the Live2D Cubism Web SDK on the model the operator supplies, behind the pet plugin's figure contract.",
@@ -11,11 +11,6 @@
     "live2d",
     "cubism"
   ],
-  "penguin": {
-    "compatible": {
-      "penguin": ">=0.2.22"
-    }
-  },
   "license": "Apache-2.0",
   "author": {
     "name": "Prism-Shadow",
@@ -48,7 +43,7 @@
   ],
   "scripts": {
     "fetch:cubism": "node --use-env-proxy scripts/fetch-cubism.ts",
-    "gen:ifaces": "node ../../scripts/gen-ifaces.ts",
+    "gen:ifaces": "penguin-gen-ifaces --project tsconfig.json --out ifaces.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "build": "node --use-env-proxy scripts/fetch-cubism.ts --ensure && pnpm run gen:ifaces && tsup"

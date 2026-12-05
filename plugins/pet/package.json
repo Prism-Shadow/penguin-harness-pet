@@ -1,6 +1,6 @@
 {
   "name": "@penguinharness/pet",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "The pet plugin: a small companion the web app mounts as a first-class Web UI Module (`PetWebModule`), with `penguin pet` commands and its state in the server's shared store.",
@@ -9,11 +9,6 @@
     "penguinharness",
     "pet"
   ],
-  "penguin": {
-    "compatible": {
-      "penguin": ">=0.2.22"
-    }
-  },
   "license": "Apache-2.0",
   "author": {
     "name": "Prism-Shadow",
@@ -45,7 +40,7 @@
     "ifaces.json"
   ],
   "scripts": {
-    "gen:ifaces": "node ../../scripts/gen-ifaces.ts",
+    "gen:ifaces": "penguin-gen-ifaces --project tsconfig.json --out ifaces.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "build": "pnpm run gen:ifaces && tsup"
