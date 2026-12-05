@@ -22,6 +22,8 @@ export interface SharedPetConfig {
   area?: string;
   /** Default chatter frequency inherited by pets without a per-pet override. */
   talk?: string;
+  /** Epoch ms of the last server-side hunger decay tick (deduplicates multi-tab timers). */
+  lastDecayAt?: number;
 }
 
 /**
@@ -73,6 +75,9 @@ function fullnessOf(value: unknown): number | undefined {
 }
 
 const AMOUNT_CAP = 1e9;
+const DEFAULT_FULLNESS = 80;
+/** Minimum gap between server-side hunger decay ticks so multiple open tabs only decay once per 3-minute interval. */
+const DECAY_COOLDOWN_MS = 150_000;
 
 function amountOf(value: unknown, whole: boolean): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -176,16 +181,31 @@ export function mergePetState(
       continue;
     }
     if (facet === "decayFullness") {
-      if (typeof value === "number" && Number.isFinite(value) && value > 0 && isObject(out.pets)) {
-        const nextPets: Record<string, unknown> = {};
-        for (const [petId, raw] of Object.entries(out.pets as Record<string, unknown>)) {
-          if (!isObject(raw)) continue;
-          const entry = { ...(raw as Record<string, unknown>) };
-          const cur = typeof entry.fullness === "number" ? entry.fullness : 80;
-          if (cur > 0) entry.fullness = fullnessOf(cur - value) ?? 0;
-          nextPets[petId] = entry;
+      if (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value > 0 &&
+        isObject(out.pets) &&
+        Object.keys(out.pets as Record<string, unknown>).length > 0
+      ) {
+        const now = Date.now();
+        const prevShared = isObject(out.shared) ? (out.shared as Record<string, unknown>) : {};
+        const lastDecayAt =
+          typeof prevShared.lastDecayAt === "number" && Number.isFinite(prevShared.lastDecayAt)
+            ? prevShared.lastDecayAt
+            : 0;
+        if (now - lastDecayAt >= DECAY_COOLDOWN_MS) {
+          const nextPets: Record<string, unknown> = { ...(out.pets as Record<string, unknown>) };
+          for (const [petId, raw] of Object.entries(nextPets)) {
+            if (!isObject(raw)) continue;
+            const entry = { ...(raw as Record<string, unknown>) };
+            const cur = typeof entry.fullness === "number" ? entry.fullness : DEFAULT_FULLNESS;
+            if (cur > 0) entry.fullness = fullnessOf(cur - value) ?? 0;
+            nextPets[petId] = entry;
+          }
+          out.pets = nextPets;
+          out.shared = { ...prevShared, lastDecayAt: now };
         }
-        out.pets = nextPets;
       }
       continue;
     }

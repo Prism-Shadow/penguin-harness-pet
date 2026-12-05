@@ -9,6 +9,7 @@ import type { PetInstanceState, PetState } from "./pet-state.js";
 import type { PetStateChannel } from "./settings.js";
 
 const DEFAULT_NAME = { en: "the pet", zh: "宠物" } as const;
+const DEFAULT_FULLNESS = 80;
 const FULLNESS_PER_PORTION = 20;
 
 /** Resolves the active pet id & entry plus shared pantry fields from a stored state document. */
@@ -43,7 +44,7 @@ function nameOf(doc: PetState, language: "en" | "zh"): string {
 function statusLine(doc: PetState, language: "en" | "zh"): string {
   const { active, food, coins } = resolveActive(doc);
   const name = active.name ?? DEFAULT_NAME[language];
-  const fullness = active.fullness ?? 0;
+  const fullness = active.fullness ?? DEFAULT_FULLNESS;
   const doing = active.mood?.doing;
   if (language === "zh") {
     const mood = doing ? `，现在${doing}` : "";
@@ -99,7 +100,7 @@ export function registerPetCommands(
       }
       const nextFullness = Math.min(
         100,
-        Math.max(0, (active.fullness ?? 0) + FULLNESS_PER_PORTION * portions),
+        Math.max(0, (active.fullness ?? DEFAULT_FULLNESS) + FULLNESS_PER_PORTION * portions),
       );
       const nextFood = food - portions;
       const next = state.merge({

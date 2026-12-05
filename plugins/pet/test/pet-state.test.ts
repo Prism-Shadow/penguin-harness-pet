@@ -93,10 +93,12 @@ describe("mergePetState", () => {
       mergePetState({ pets: {} }, { pets: { constructor: { mood: { bubble: null } } } }),
     ).toEqual({ pets: {} });
 
-    // Server-side hunger decay only updates existing pets and never resurrects deleted ones.
-    expect(
-      mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 }),
-    ).toEqual({ pets: { a: { id: "a", fullness: 49 } } });
+    // Server-side hunger decay only updates existing pets, deduplicates rapid multi-tab ticks,
+    // and never resurrects deleted ones.
+    const decayedOnce = mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 });
+    expect(decayedOnce).toMatchObject({ pets: { a: { id: "a", fullness: 49 } } });
+    const decayedTwice = mergePetState(decayedOnce, { decayFullness: 1 });
+    expect(decayedTwice).toEqual(decayedOnce);
     expect(mergePetState({ pets: {} }, { decayFullness: 1 })).toEqual({ pets: {} });
   });
 
