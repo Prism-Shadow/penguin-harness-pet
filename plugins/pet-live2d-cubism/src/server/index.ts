@@ -10,7 +10,7 @@
  * What this package owns:
  *
  *   - `src/web/` (`PetCubismWebModule`) — the browser half: an adapter over the official
- *     Cubism Web SDK (`vendor/cubism/`, fetched by `scripts/fetch-cubism.mjs`, never
+ *     Cubism Web SDK (`vendor/cubism/`, fetched by `scripts/fetch-cubism.ts`, never
  *     committed — Core is Live2D's proprietary build, the Framework its Open Software
  *     License). It loads the model pack the configuration names, maps the pet's vocabulary
  *     onto the model's parameters through `src/web/parameter-map.json`, and answers the

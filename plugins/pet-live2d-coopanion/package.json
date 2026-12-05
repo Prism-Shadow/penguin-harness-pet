@@ -11,6 +11,11 @@
     "coopanion",
     "figure-pack"
   ],
+  "penguin": {
+    "compatible": {
+      "penguin": ">=0.2.22"
+    }
+  },
   "license": "Apache-2.0",
   "author": {
     "name": "Prism-Shadow",
@@ -37,12 +42,11 @@
   "files": [
     "dist",
     "src/web",
-    "README.md",
     "icon.svg",
     "ifaces.json"
   ],
   "scripts": {
-    "gen:ifaces": "node ${PENGUIN_HARNESS:-../../../penguin-harness}/scripts/gen-ifaces.mjs --project tsconfig.json --out ifaces.json",
+    "gen:ifaces": "node ../../scripts/gen-ifaces.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "build": "pnpm run gen:ifaces && tsup"

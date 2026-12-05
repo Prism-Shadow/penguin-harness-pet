@@ -2,7 +2,7 @@
  * The pet's Cubism figure driver: the browser half of @penguinharness/pet-live2d-cubism.
  *
  * An adapter over the official Cubism Web SDK, answering the pet package's figure contract
- * (`plugins/pet/src/web/contract.ts`). The SDK is fetched by `scripts/fetch-cubism.mjs` into
+ * (`plugins/pet/src/web/contract.ts`). The SDK is fetched by `scripts/fetch-cubism.ts` into
  * `vendor/cubism/` and served over `/api/plugins/@penguinharness/pet-live2d-cubism/vendor/*`;
  * the operator's model pack is served over
  * `/api/plugins/@penguinharness/pet-live2d-cubism/model/*`.
