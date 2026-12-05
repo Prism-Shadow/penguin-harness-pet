@@ -1,8 +1,7 @@
 /**
  * Pure multi-pet normalization and patch helpers shared by `PetStageLayer`, `PetPage`, and
- * `PetEmbedPage`. Keeps backwards compatibility with legacy single-pet `{ pet, mood }` docs
- * while supporting multiple raised companions (`pets: Record<string, PetRecord>`) sharing
- * wallet, pantry, check-in, and default roam/chatter settings (`shared`).
+ * `PetEmbedPage`. Supports multiple raised companions (`pets: Record<string, PetRecord>`)
+ * sharing wallet, pantry, check-in, and default roam/chatter settings (`shared`).
  */
 import { describeActiveCharacter, figureNameKey, type PetChatDoc } from "./agent-chat.js";
 import type { PanelFigureState, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
@@ -128,25 +127,10 @@ export interface PetRecord {
   };
 }
 
-export interface StoredPetDoc extends PetChatDoc {
+export interface StoredPetDoc {
   shared?: SharedPetDoc;
   pets?: Record<string, Partial<PetRecord>>;
   activePetId?: string;
-  pet?: NonNullable<PetChatDoc["pet"]> & {
-    coins?: number;
-    mined?: number;
-    gift?: boolean;
-    talk?: string;
-    area?: string;
-    visible?: boolean;
-    slotX?: number;
-    onboarded?: boolean;
-    checkin?: { last?: string; streak?: number };
-  };
-  mood?: {
-    doing?: string;
-    bubble?: string | null;
-  };
 }
 
 export interface NormalizedShared {
@@ -219,94 +203,36 @@ export function defaultSlotX(index: number, count: number): number {
 }
 
 /**
- * Normalizes a stored document (whether legacy single-pet or multi-pet) into a shared config
- * block and a deterministic list of raised pets.
+ * Normalizes a stored `{ shared, pets, activePetId }` document into a shared config block and
+ * a deterministic list of raised pets.
  */
 export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
-  const legacy = doc.pet ?? {};
   const rawShared = doc.shared ?? {};
 
   const shared: NormalizedShared = {
-    food:
-      typeof rawShared.food === "number"
-        ? Math.max(0, Math.round(rawShared.food))
-        : typeof legacy.food === "number"
-          ? Math.max(0, Math.round(legacy.food))
-          : STARTER_FOOD,
+    food: typeof rawShared.food === "number" ? Math.max(0, Math.round(rawShared.food)) : STARTER_FOOD,
     coins:
-      typeof rawShared.coins === "number"
-        ? Math.max(0, Math.round(rawShared.coins * 100) / 100)
-        : typeof legacy.coins === "number"
-          ? Math.max(0, Math.round(legacy.coins * 100) / 100)
-          : 0,
-    mined:
-      typeof rawShared.mined === "number"
-        ? rawShared.mined
-        : typeof legacy.mined === "number"
-          ? legacy.mined
-          : 0,
-    gift: rawShared.gift === true || legacy.gift === true,
-    ...(rawShared.checkin
-      ? { checkin: rawShared.checkin }
-      : legacy.checkin
-        ? { checkin: legacy.checkin }
-        : {}),
-    area: normalizeArea(rawShared.area ?? legacy.area),
-    talk: normalizeTalk(rawShared.talk ?? legacy.talk),
+      typeof rawShared.coins === "number" ? Math.max(0, Math.round(rawShared.coins * 100) / 100) : 0,
+    mined: typeof rawShared.mined === "number" ? rawShared.mined : 0,
+    gift: rawShared.gift === true,
+    ...(rawShared.checkin ? { checkin: rawShared.checkin } : {}),
+    area: normalizeArea(rawShared.area),
+    talk: normalizeTalk(rawShared.talk),
   };
 
-  const hasPetsMap =
-    doc.pets !== undefined &&
-    doc.pets !== null &&
-    typeof doc.pets === "object" &&
-    !Array.isArray(doc.pets);
-  const entries = hasPetsMap
-    ? Object.entries(doc.pets!).filter(([, v]) => v && typeof v === "object")
-    : [];
+  const entries =
+    doc.pets && typeof doc.pets === "object" && !Array.isArray(doc.pets)
+      ? Object.entries(doc.pets).filter(([, v]) => v && typeof v === "object")
+      : [];
 
-  let pets: PetRecord[];
-  if (hasPetsMap) {
-    // Once `doc.pets` exists (even empty `{}` after deleting the last pet), it is authoritative
-    // so removing the final entry never resurrects the legacy `doc.pet` mirror.
-    pets = entries.map(([key, raw]) => {
-      const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
-      return {
-        ...raw,
-        id,
-        visible: raw.visible !== false,
-      };
-    });
-  } else {
-    const hasLegacyPet =
-      legacy.onboarded === true ||
-      Boolean(legacy.figure) ||
-      (typeof legacy.name === "string" && legacy.name.trim() !== "") ||
-      (typeof legacy.agentId === "string" && legacy.agentId.trim() !== "");
-    if (hasLegacyPet) {
-      const legacyId = petIdOf(legacy.projectId, legacy.agentId);
-      pets = [
-        {
-          id: legacyId,
-          ...(legacy.projectId ? { projectId: legacy.projectId } : {}),
-          ...(legacy.agentId ? { agentId: legacy.agentId } : {}),
-          ...(legacy.name ? { name: legacy.name } : {}),
-          ...(legacy.figureNames ? { figureNames: legacy.figureNames } : {}),
-          ...(typeof legacy.fullness === "number" ? { fullness: legacy.fullness } : {}),
-          ...(legacy.area ? { area: legacy.area } : {}),
-          ...(legacy.talk ? { talk: legacy.talk } : {}),
-          visible: legacy.visible !== false,
-          ...(typeof legacy.slotX === "number" ? { slotX: legacy.slotX } : {}),
-          ...(legacy.onboarded === true ? { onboarded: true } : {}),
-          ...(legacy.chatSessionId ? { chatSessionId: legacy.chatSessionId } : {}),
-          ...(legacy.chatFigureKey ? { chatFigureKey: legacy.chatFigureKey } : {}),
-          ...(legacy.figure ? { figure: legacy.figure } : {}),
-          ...(doc.mood ? { mood: doc.mood } : {}),
-        },
-      ];
-    } else {
-      pets = [];
-    }
-  }
+  const pets: PetRecord[] = entries.map(([key, raw]) => {
+    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
+    return {
+      ...raw,
+      id,
+      visible: raw.visible !== false,
+    };
+  });
 
   const activePetId =
     pets.length === 0
@@ -356,12 +282,8 @@ export function petRecordAsChatDoc(pet: PetRecord): PetChatDoc {
 
 /**
  * Builds an atomic PATCH payload containing only the requested shared/pet deltas.
- * When `pets` is written onto a legacy `{ pet, mood }` document, server-side
- * `mergePetState` migrates the latest stored legacy pet and shared fields once before
- * applying the incoming delta.
  */
 export function buildMultiPetPatch(
-  _doc: StoredPetDoc,
   petId: string,
   changes: {
     pet?: Record<string, unknown>;

@@ -21,58 +21,83 @@ import {
 import { PetWebModule, type CreatePetFigure } from "../src/web/index.js";
 
 describe("mergePetState", () => {
-  it("merges a facet shallowly and keeps the other facet", () => {
-    const stored = { pet: { name: "Mochi", fullness: 40 }, mood: { doing: "walk" } };
-    const next = mergePetState(stored, { pet: { fullness: 60 } });
-    expect(next).toEqual({ pet: { name: "Mochi", fullness: 60 }, mood: { doing: "walk" } });
+  it("merges a facet shallowly and keeps the other facets", () => {
+    const stored = {
+      shared: { food: 3 },
+      pets: { a: { id: "a", name: "Mochi", fullness: 40, mood: { doing: "walk" } } },
+    };
+    const next = mergePetState(stored, { pets: { a: { fullness: 60 } } });
+    expect(next).toEqual({
+      shared: { food: 3 },
+      pets: { a: { id: "a", name: "Mochi", fullness: 60, mood: { doing: "walk" } } },
+    });
   });
 
   it("clamps the fullness into 0–100 and rounds it", () => {
-    expect(mergePetState({}, { pet: { fullness: 150 } })).toEqual({ pet: { fullness: 100 } });
-    expect(mergePetState({}, { pet: { fullness: -3 } })).toEqual({ pet: { fullness: 0 } });
-    expect(mergePetState({}, { pet: { fullness: 33.6 } })).toEqual({ pet: { fullness: 34 } });
+    expect(mergePetState({}, { pets: { a: { fullness: 150 } } })).toEqual({
+      pets: { a: { fullness: 100 } },
+    });
+    expect(mergePetState({}, { pets: { a: { fullness: -3 } } })).toEqual({
+      pets: { a: { fullness: 0 } },
+    });
+    expect(mergePetState({}, { pets: { a: { fullness: 33.6 } } })).toEqual({
+      pets: { a: { fullness: 34 } },
+    });
   });
 
   it("drops the fullness when the update does not carry a number", () => {
-    const stored = { pet: { name: "Mochi", fullness: 40 } };
-    expect(mergePetState(stored, { pet: { fullness: "many" } })).toEqual({
-      pet: { name: "Mochi" },
+    const stored = { pets: { a: { name: "Mochi", fullness: 40 } } };
+    expect(mergePetState(stored, { pets: { a: { fullness: "many" } } })).toEqual({
+      pets: { a: { name: "Mochi" } },
     });
   });
 
   it("keeps portions whole, coins fractional, and both non-negative", () => {
-    expect(mergePetState({}, { pet: { food: 2.6 } })).toEqual({ pet: { food: 3 } });
-    expect(mergePetState({}, { pet: { food: -1 } })).toEqual({ pet: { food: 0 } });
-    expect(mergePetState({}, { pet: { coins: 1.239 } })).toEqual({ pet: { coins: 1.24 } });
-    expect(mergePetState({}, { pet: { coins: -5 } })).toEqual({ pet: { coins: 0 } });
-    expect(mergePetState({}, { pet: { food: "lots" } })).toEqual({ pet: {} });
+    expect(mergePetState({}, { shared: { food: 2.6 } })).toEqual({ shared: { food: 3 } });
+    expect(mergePetState({}, { shared: { food: -1 } })).toEqual({ shared: { food: 0 } });
+    expect(mergePetState({}, { shared: { coins: 1.239 } })).toEqual({ shared: { coins: 1.24 } });
+    expect(mergePetState({}, { shared: { coins: -5 } })).toEqual({ shared: { coins: 0 } });
+    expect(mergePetState({}, { shared: { food: "lots" } })).toEqual({ shared: {} });
   });
 
   it("caps the counts so they cannot overflow", () => {
-    const next = mergePetState({}, { pet: { coins: Number.MAX_VALUE, food: 1e300 } });
-    const pet = next.pet as Record<string, unknown> | undefined;
-    expect(pet?.coins).toBe(1e9);
-    expect(pet?.food).toBe(1e9);
-    expect(JSON.parse(JSON.stringify(next)).pet.coins).toBe(1e9);
+    const next = mergePetState({}, { shared: { coins: Number.MAX_VALUE, food: 1e300 } });
+    const shared = next.shared as Record<string, unknown> | undefined;
+    expect(shared?.coins).toBe(1e9);
+    expect(shared?.food).toBe(1e9);
+    expect(JSON.parse(JSON.stringify(next)).shared.coins).toBe(1e9);
   });
 
   it("drops a facet written null, and keeps unknown facets as written", () => {
-    const stored = { pet: { name: "Mochi" }, mood: { doing: "sit" }, extra: { note: 1 } };
-    const next = mergePetState(stored, { mood: null, extra: { note: 2 } });
-    expect(next).toEqual({ pet: { name: "Mochi" }, extra: { note: 2 } });
+    const stored = {
+      shared: { food: 3 },
+      pets: { a: { name: "Mochi" } },
+      extra: { note: 1 },
+    };
+    const next = mergePetState(stored, { shared: null, extra: { note: 2 } });
+    expect(next).toEqual({ pets: { a: { name: "Mochi" } }, extra: { note: 2 } });
   });
 
-  it("merges a null inner key as a drop", () => {
+  it("merges a null inner key as a drop and never upserts a deleted pet on bubble clear", () => {
     const next = mergePetState(
-      { mood: { doing: "idle", bubble: "hi" } },
-      { mood: { bubble: null } },
+      { pets: { a: { id: "a", mood: { doing: "idle", bubble: "hi" } } } },
+      { pets: { a: { mood: { bubble: null } } } },
     );
-    expect(next).toEqual({ mood: { doing: "idle" } });
+    expect(next).toEqual({ pets: { a: { id: "a", mood: { doing: "idle" } } } });
+
+    // Clearing a bubble for a pet that was already deleted must not recreate a stub entry.
+    expect(
+      mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } }),
+    ).toEqual({ pets: {} });
   });
 
   it("starts from nothing when the stored document is not an object", () => {
-    expect(mergePetState(null, { pet: { name: "Mochi" } })).toEqual({ pet: { name: "Mochi" } });
-    expect(mergePetState("old", { pet: { name: "Mochi" } })).toEqual({ pet: { name: "Mochi" } });
+    expect(mergePetState(null, { pets: { a: { name: "Mochi" } } })).toEqual({
+      pets: { a: { name: "Mochi" } },
+    });
+    expect(mergePetState("old", { pets: { a: { name: "Mochi" } } })).toEqual({
+      pets: { a: { name: "Mochi" } },
+    });
   });
 });
 
@@ -125,23 +150,23 @@ describe("the pet's state routes", () => {
 
     const patch = await app.request("/api/plugins/@penguinharness/pet/state", {
       method: "PATCH",
-      body: JSON.stringify({ pet: { name: "Mochi", fullness: 40 } }),
+      body: JSON.stringify({ pets: { a: { name: "Mochi", fullness: 40 } } }),
       headers: { "content-type": "application/json" },
     });
     expect(patch.status).toBe(200);
     expect(await patch.json()).toEqual({
       package: "@penguinharness/pet",
-      state: { pet: { name: "Mochi", fullness: 40 } },
+      state: { pets: { a: { name: "Mochi", fullness: 40 } } },
     });
 
     const second = await app.request("/api/plugins/@penguinharness/pet/state", {
       method: "PATCH",
-      body: JSON.stringify({ mood: { doing: "walk" } }),
+      body: JSON.stringify({ pets: { a: { mood: { doing: "walk" } } } }),
       headers: { "content-type": "application/json" },
     });
     expect(await second.json()).toEqual({
       package: "@penguinharness/pet",
-      state: { pet: { name: "Mochi", fullness: 40 }, mood: { doing: "walk" } },
+      state: { pets: { a: { name: "Mochi", fullness: 40, mood: { doing: "walk" } } } },
     });
   });
 
@@ -149,12 +174,12 @@ describe("the pet's state routes", () => {
     const app = appWith(petStateChannel(fakeSettings(new Map()), "@penguinharness/pet"));
     const patch = await app.request("/api/plugins/@penguinharness/pet/state", {
       method: "PATCH",
-      body: JSON.stringify({ pet: { fullness: 150 } }),
+      body: JSON.stringify({ pets: { a: { fullness: 150 } } }),
       headers: { "content-type": "application/json" },
     });
     expect(await patch.json()).toEqual({
       package: "@penguinharness/pet",
-      state: { pet: { fullness: 100 } },
+      state: { pets: { a: { fullness: 100 } } },
     });
   });
 
@@ -190,12 +215,16 @@ describe("the pet's state routes", () => {
     const settings = fakeSettings(store);
     const state = petStateChannel(settings, "@penguinharness/pet");
     state.merge({
-      pet: {
-        name: "大肥鱼",
-        fullness: 95,
-        coins: 4,
-        chatSessionId: "sess-1",
-        chatFigureKey: "coopanion-whale",
+      shared: { coins: 4 },
+      activePetId: "p1",
+      pets: {
+        p1: {
+          id: "p1",
+          name: "大肥鱼",
+          fullness: 95,
+          chatSessionId: "sess-1",
+          chatFigureKey: "coopanion-whale",
+        },
       },
     });
 
@@ -230,7 +259,11 @@ describe("the pet's state routes", () => {
           driverConfigs: false,
           downloadedModels: false,
         },
-        state: { pet: { name: "大肥鱼", fullness: 95, coins: 4 } },
+        state: {
+          shared: { coins: 4 },
+          activePetId: "p1",
+          pets: { p1: { id: "p1", name: "大肥鱼", fullness: 95 } },
+        },
       });
       expect(store.get("plugin-config:pet-live2d-coopanion")).toContain("/tmp/whale");
 

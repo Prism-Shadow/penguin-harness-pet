@@ -758,7 +758,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
       },
     ) => {
       writeEpochRef.current += 1;
-      const payload = buildMultiPetPatch(docRef.current, petId, changes);
+      const payload = buildMultiPetPatch(petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
         writeEpochRef.current += 1;
@@ -808,7 +808,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         if (pool.pets.length > 0 && pool.activePetId !== null) {
           if (isFirst && !pool.shared.gift) {
             const gifted = await patchPetDoc(
-              buildMultiPetPatch(current, pool.activePetId, {
+              buildMultiPetPatch(pool.activePetId, {
                 shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
               }),
             );
@@ -820,30 +820,12 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
           }
 
           const curPool = normalizeMultiPet(current);
-          const hasPetsMap =
-            current.pets !== undefined &&
-            current.pets !== null &&
-            typeof current.pets === "object" &&
-            !Array.isArray(current.pets);
-          if (!hasPetsMap) {
-            const legacyBubble = current.mood?.bubble;
-            if (
-              curPool.activePetId !== null &&
-              visibleIds.has(curPool.activePetId) &&
-              typeof legacyBubble === "string" &&
-              legacyBubble.trim() !== ""
-            ) {
-              setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
-              void patchPetDoc({ mood: { bubble: null } });
-            }
-          } else {
-            for (const p of curPool.pets) {
-              if (!visibleIds.has(p.id)) continue;
-              const b = p.mood?.bubble;
-              if (typeof b === "string" && b.trim() !== "") {
-                setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
-                void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
-              }
+          for (const p of curPool.pets) {
+            if (!visibleIds.has(p.id)) continue;
+            const b = p.mood?.bubble;
+            if (typeof b === "string" && b.trim() !== "") {
+              setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
+              void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
             }
           }
         }
@@ -909,11 +891,8 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
   // Hunger decay across all raised pets
   useEffect(() => {
     const id = setInterval(() => {
-      const curDoc = docRef.current;
-      const pool = normalizeMultiPet(curDoc);
+      const pool = normalizeMultiPet(docRef.current);
       if (pool.pets.length === 0 || pool.activePetId === null) return;
-      const hasPetsMap =
-        curDoc.pets !== undefined && curDoc.pets !== null && Object.keys(curDoc.pets).length > 0;
       const petsPatch: Record<string, Record<string, unknown>> = {};
       let any = false;
       for (const p of pool.pets) {
@@ -924,10 +903,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         }
       }
       if (!any) return;
-      const activeEntry = petsPatch[pool.activePetId];
-      void patchPetDoc(
-        hasPetsMap ? { pets: petsPatch } : activeEntry ? { pet: activeEntry } : {},
-      ).then((next) => {
+      void patchPetDoc({ pets: petsPatch }).then((next) => {
         if (next !== null) {
           writeEpochRef.current += 1;
           setDoc(next);

@@ -1,19 +1,16 @@
 /**
  * GET /api/plugins/@penguinharness/pet/state — the pet's stored state; PATCH merges an
  * update into it and answers the merged document; POST /cleanup selectively removes chosen
- * pet data (chat session link, companion state, Live2D driver paths, downloaded models).
- * The plugin's own route group: the pet's web module reads and writes its state here with
- * the user's cookie, and the `pet` CLI commands reach the same document through the same
- * channel in-process, so every face of the pet sees one state.
+ * pet data (chat session link, companion state, shared wallet/pantry, Live2D driver paths,
+ * downloaded models).
  */
 import { Hono } from "hono";
-import { petIdOf } from "./pet-state.js";
 import type { PetStateChannel } from "./settings.js";
 
 const PACKAGE_NAME = "@penguinharness/pet";
 
 export interface PetCleanupRequest {
-  /** Optional target petId when cleaning a single pet instead of the whole store. */
+  /** Optional target petId when cleaning a single pet instead of all pets. */
   petId?: string;
   chatSession?: boolean;
   petState?: boolean;
@@ -103,100 +100,41 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
           ? (cur.pets as Record<string, unknown>)
           : null;
-      const legacyPet =
-        cur.pet && typeof cur.pet === "object" && !Array.isArray(cur.pet)
-          ? (cur.pet as Record<string, unknown>)
-          : null;
-      const existingShared =
-        cur.shared && typeof cur.shared === "object" && !Array.isArray(cur.shared)
-          ? (cur.shared as Record<string, unknown>)
-          : {};
-      const SHARED_KEYS = ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const;
-      const preserveLegacyShared = () => {
-        if (sharedState || !legacyPet) return;
-        const preserved: Record<string, unknown> = {};
-        for (const k of SHARED_KEYS) {
-          if (legacyPet[k] !== undefined && existingShared[k] === undefined) {
-            preserved[k] = legacyPet[k];
-          }
-        }
-        if (Object.keys(preserved).length > 0) {
-          patch.shared = preserved;
-        }
-      };
 
       const patch: Record<string, unknown> = {};
       const petsPatch: Record<string, unknown> = {};
-      const legacyPetPatch: Record<string, unknown> = {};
 
       if (sharedState) {
         patch.shared = null;
-        for (const k of SHARED_KEYS) {
-          legacyPetPatch[k] = null;
-        }
       }
 
       if (petState && petId === null) {
-        preserveLegacyShared();
-        for (const id of Object.keys(existingPets ?? {})) {
-          petsPatch[id] = null;
-        }
-        patch.pets = petsPatch;
-        patch.pet = null;
-        patch.mood = null;
+        patch.pets = null;
         patch.activePetId = null;
       } else if (petState && petId !== null) {
-        if (existingPets !== null) {
-          if (Object.hasOwn(existingPets, petId)) {
-            const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
-            petsPatch[petId] = null;
-            if (remainingIds.length === 0) {
-              preserveLegacyShared();
-              patch.pet = null;
-              patch.mood = null;
-              patch.activePetId = null;
-            } else if (cur.activePetId === petId) {
-              patch.activePetId = remainingIds[0]!;
-            }
-          }
-        } else if (legacyPet !== null) {
-          const legacyId = petIdOf(
-            typeof legacyPet.projectId === "string" ? legacyPet.projectId : undefined,
-            typeof legacyPet.agentId === "string" ? legacyPet.agentId : undefined,
-          );
-          if (petId === legacyId) {
-            preserveLegacyShared();
-            patch.pets = {};
-            patch.pet = null;
-            patch.mood = null;
+        if (existingPets !== null && Object.hasOwn(existingPets, petId)) {
+          const remainingIds = Object.keys(existingPets).filter((id) => id !== petId);
+          petsPatch[petId] = null;
+          if (remainingIds.length === 0) {
             patch.activePetId = null;
+          } else if (cur.activePetId === petId) {
+            patch.activePetId = remainingIds[0]!;
           }
         }
-      } else if (chatSession) {
+      } else if (chatSession && existingPets !== null) {
         if (petId !== null) {
-          if (existingPets && Object.hasOwn(existingPets, petId)) {
+          if (Object.hasOwn(existingPets, petId)) {
             petsPatch[petId] = { chatSessionId: null, chatFigureKey: null };
           }
-          if (!existingPets || cur.activePetId === petId) {
-            legacyPetPatch.chatSessionId = null;
-            legacyPetPatch.chatFigureKey = null;
-          }
         } else {
-          legacyPetPatch.chatSessionId = null;
-          legacyPetPatch.chatFigureKey = null;
-          if (existingPets) {
-            for (const id of Object.keys(existingPets)) {
-              petsPatch[id] = { chatSessionId: null, chatFigureKey: null };
-            }
+          for (const id of Object.keys(existingPets)) {
+            petsPatch[id] = { chatSessionId: null, chatFigureKey: null };
           }
         }
       }
 
       if (patch.pets === undefined && Object.keys(petsPatch).length > 0) {
         patch.pets = petsPatch;
-      }
-      if (patch.pet === undefined && legacyPet !== null && Object.keys(legacyPetPatch).length > 0) {
-        patch.pet = legacyPetPatch;
       }
       if (Object.keys(patch).length > 0) {
         stateDoc = deps.state.merge(patch);

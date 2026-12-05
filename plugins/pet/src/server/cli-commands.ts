@@ -1,7 +1,7 @@
 /**
  * The pet's CLI commands (`penguin pet feed|name|say|status`). Reads and writes the active pet
- * and shared pantry through the same `PetStateChannel` the web UI uses, staying in sync for both
- * legacy `{ pet, mood }` and multi-pet `{ shared, pets, activePetId }` documents.
+ * and shared pantry through the same `PetStateChannel` (`{ shared, pets, activePetId }`) the web
+ * UI uses.
  */
 import type { Command } from "commander";
 import type { CliCommandProgram } from "@prismshadow/penguin-core/cli";
@@ -17,53 +17,34 @@ function resolveActive(doc: PetState): {
   active: PetInstanceState;
   food: number;
   coins: number;
-  hasMulti: boolean;
-  hasPet: boolean;
 } {
-  const hasMulti =
-    doc.pets !== undefined &&
-    doc.pets !== null &&
-    typeof doc.pets === "object" &&
-    !Array.isArray(doc.pets);
-  const entries = hasMulti
-    ? Object.entries(doc.pets!).filter(([, v]) => v && typeof v === "object")
-    : [];
-  let activeId: string | null = null;
-  let active: PetInstanceState = {};
-  let hasPet = false;
-  if (hasMulti) {
-    if (entries.length > 0) {
-      const match =
-        (doc.activePetId && doc.pets?.[doc.activePetId]
+  const entries =
+    doc.pets && typeof doc.pets === "object" && !Array.isArray(doc.pets)
+      ? Object.entries(doc.pets).filter(([, v]) => v && typeof v === "object")
+      : [];
+  const match =
+    entries.length > 0
+      ? ((doc.activePetId && doc.pets?.[doc.activePetId]
           ? ([doc.activePetId, doc.pets[doc.activePetId]!] as const)
-          : undefined) ?? entries[0]!;
-      activeId = match[0];
-      active = match[1];
-      hasPet = true;
-    }
-  } else if (doc.pet) {
-    active = {
-      ...(doc.pet.name !== undefined ? { name: doc.pet.name } : {}),
-      ...(doc.pet.fullness !== undefined ? { fullness: doc.pet.fullness } : {}),
-      ...(doc.mood ? { mood: doc.mood } : {}),
-    };
-    hasPet = true;
-  }
-  const food = doc.shared?.food ?? doc.pet?.food ?? 0;
-  const coins = doc.shared?.coins ?? doc.pet?.coins ?? 0;
-  return { activeId, active, food, coins, hasMulti, hasPet };
+          : undefined) ?? entries[0]!)
+      : null;
+  return {
+    activeId: match ? match[0] : null,
+    active: match ? match[1] : {},
+    food: doc.shared?.food ?? 0,
+    coins: doc.shared?.coins ?? 0,
+  };
 }
 
 function nameOf(doc: PetState, language: "en" | "zh"): string {
-  const { active, hasMulti } = resolveActive(doc);
-  return (hasMulti ? active.name : (active.name ?? doc.pet?.name)) ?? DEFAULT_NAME[language];
+  return resolveActive(doc).active.name ?? DEFAULT_NAME[language];
 }
 
 function statusLine(doc: PetState, language: "en" | "zh"): string {
-  const { active, food, coins, hasMulti } = resolveActive(doc);
-  const name = (hasMulti ? active.name : (active.name ?? doc.pet?.name)) ?? DEFAULT_NAME[language];
-  const fullness = (hasMulti ? active.fullness : (active.fullness ?? doc.pet?.fullness)) ?? 0;
-  const doing = hasMulti ? active.mood?.doing : (active.mood?.doing ?? doc.mood?.doing);
+  const { active, food, coins } = resolveActive(doc);
+  const name = active.name ?? DEFAULT_NAME[language];
+  const fullness = active.fullness ?? 0;
+  const doing = active.mood?.doing;
   if (language === "zh") {
     const mood = doing ? `，现在${doing}` : "";
     return `${name}：饱食度 ${fullness}/100，食物 ${food} 份，币 ${coins.toFixed(1)}${mood}`;
@@ -101,11 +82,9 @@ export function registerPetCommands(
         process.exitCode = 1;
         return;
       }
-      const { activeId, active, food, hasMulti, hasPet } = resolveActive(doc);
-      if (!hasPet) {
-        process.stderr.write(
-          zh ? "当前没有可喂食的宠物\n" : "no active pet to feed\n",
-        );
+      const { activeId, active, food } = resolveActive(doc);
+      if (activeId === null) {
+        process.stderr.write(zh ? "当前没有可喂食的宠物\n" : "no active pet to feed\n");
         process.exitCode = 1;
         return;
       }
@@ -118,17 +97,15 @@ export function registerPetCommands(
         process.exitCode = 1;
         return;
       }
-      const stored = (hasMulti ? active.fullness : (active.fullness ?? doc.pet?.fullness)) ?? 0;
-      const nextFullness = Math.min(100, Math.max(0, stored + FULLNESS_PER_PORTION * portions));
+      const nextFullness = Math.min(
+        100,
+        Math.max(0, (active.fullness ?? 0) + FULLNESS_PER_PORTION * portions),
+      );
       const nextFood = food - portions;
-      const patch: Record<string, unknown> =
-        hasMulti && activeId !== null
-          ? { shared: { food: nextFood }, pets: { [activeId]: { fullness: nextFullness } } }
-          : {
-              pet: { fullness: nextFullness, food: nextFood },
-              ...(doc.shared ? { shared: { food: nextFood } } : {}),
-            };
-      const next = state.merge(patch) as PetState;
+      const next = state.merge({
+        shared: { food: nextFood },
+        pets: { [activeId]: { fullness: nextFullness } },
+      }) as PetState;
       const after = resolveActive(next);
       process.stdout.write(
         zh
@@ -143,15 +120,13 @@ export function registerPetCommands(
     .argument("<name>", zh ? "宠物的名字" : "the pet's name")
     .action((name: string) => {
       const doc = state.read() as PetState;
-      const { activeId, hasMulti } = resolveActive(doc);
-      if (hasMulti && activeId === null) {
+      const { activeId } = resolveActive(doc);
+      if (activeId === null) {
         process.stderr.write(zh ? "当前没有活跃宠物\n" : "no active pet\n");
         process.exitCode = 1;
         return;
       }
-      state.merge(
-        hasMulti && activeId !== null ? { pets: { [activeId]: { name } } } : { pet: { name } },
-      );
+      state.merge({ pets: { [activeId]: { name } } });
       process.stdout.write(zh ? `它现在叫 ${name}\n` : `It is now named ${name}\n`);
     });
 
@@ -161,17 +136,13 @@ export function registerPetCommands(
     .argument("<text>", zh ? "要说的话" : "the line to say")
     .action((text: string) => {
       const doc = state.read() as PetState;
-      const { activeId, hasMulti } = resolveActive(doc);
-      if (hasMulti && activeId === null) {
+      const { activeId } = resolveActive(doc);
+      if (activeId === null) {
         process.stderr.write(zh ? "当前没有活跃宠物\n" : "no active pet\n");
         process.exitCode = 1;
         return;
       }
-      state.merge(
-        hasMulti && activeId !== null
-          ? { pets: { [activeId]: { mood: { bubble: text, doing: "idle" } } } }
-          : { mood: { bubble: text, doing: "idle" } },
-      );
+      state.merge({ pets: { [activeId]: { mood: { bubble: text, doing: "idle" } } } });
       process.stdout.write(zh ? `它说：${text}\n` : `It says: ${text}\n`);
     });
 

@@ -119,7 +119,7 @@ function PetDashboard({
       },
     ) => {
       docEpochRef.current += 1;
-      const payload = buildMultiPetPatch(docRef.current, petId, changes);
+      const payload = buildMultiPetPatch(petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
         docEpochRef.current += 1;

@@ -161,7 +161,7 @@ export function PetCreatorForm({
         sharedPatch.food = pool.shared.food || STARTER_FOOD;
       }
 
-      const patch = buildMultiPetPatch(doc, newPetId, {
+      const patch = buildMultiPetPatch(newPetId, {
         pet: {
           id: newPetId,
           name: trimmedName,
