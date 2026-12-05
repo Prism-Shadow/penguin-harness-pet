@@ -7,7 +7,7 @@
  *
  * Modes:
  *   - default / `fetch`: download pinned archive, verify SHA-256 before unpack, compile Framework
- *     into a temp staging folder, then atomically swap into `vendor/cubism/`
+ *     into a temp staging folder, then swap into `vendor/cubism/` (with rollback on rename failure)
  *   - `--check`: verify required artifacts exist and `.pinned-sha256` stamp matches the pin
  *   - `--ensure`: exit 0 if `--check` passes, otherwise fetch & compile
  */

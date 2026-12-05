@@ -131,9 +131,10 @@ export function PetIdentityCard({
   onVisibleChange(visible: boolean): void;
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
+  const savedAgentId = state.agentId?.trim() ?? "";
   const [nameDraft, setNameDraft] = useState(state.name);
-  const [projectId, setProjectId] = useState(state.projectId ?? "");
-  const [activeAgentId, setActiveAgentId] = useState(state.agentId ?? "");
+  const [projectId, setProjectId] = useState(state.projectId?.trim() ?? "");
+  const [activeAgentId, setActiveAgentId] = useState(savedAgentId);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -145,12 +146,12 @@ export function PetIdentityCard({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
-    setActiveAgentId(state.agentId ?? "");
+    setActiveAgentId(savedAgentId);
     void (async () => {
       try {
         // Bound pets without an explicit projectId resolve to `default_project` (matching
         // `resolvePetAgent` in agent-chat.ts); only discover a default project for unbound pets.
-        const pid = state.agentId
+        const pid = savedAgentId
           ? state.projectId?.trim() || "default_project"
           : await resolveDefaultProjectId(state.projectId);
         if (cancelled) return;
@@ -164,7 +165,7 @@ export function PetIdentityCard({
     return () => {
       cancelled = true;
     };
-  }, [open, state.petId, state.projectId, state.agentId]);
+  }, [open, state.petId, state.projectId, savedAgentId]);
 
   const currentAgent = agents.find((a) => a.agentId === activeAgentId);
   const badgeText = activeAgentId

@@ -47,11 +47,11 @@
     "ifaces.json"
   ],
   "scripts": {
-    "fetch:cubism": "node scripts/fetch-cubism.ts",
+    "fetch:cubism": "node --use-env-proxy scripts/fetch-cubism.ts",
     "gen:ifaces": "node ../../scripts/gen-ifaces.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build": "node scripts/fetch-cubism.ts --ensure && pnpm run gen:ifaces && tsup"
+    "build": "node --use-env-proxy scripts/fetch-cubism.ts --ensure && pnpm run gen:ifaces && tsup"
   },
   "peerDependencies": {
     "@prismshadow/penguin-core": ">=0.2.14"
