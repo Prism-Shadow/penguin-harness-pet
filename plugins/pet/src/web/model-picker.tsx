@@ -219,6 +219,8 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
           }
         } else if (list.length > 0) {
           setSelected(list[0]!.id);
+        } else {
+          setSelected("none");
         }
       } else {
         if (coopDir && !customDir) setCustomDir(coopDir);
@@ -228,6 +230,8 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
           return installed?.id ?? list[0]?.id ?? "none";
         });
       }
+    } catch {
+      setSelected((prev) => prev || "none");
     } finally {
       setRefreshing(false);
     }
@@ -266,10 +270,10 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
         (activeFigure?.modelId === activeBuiltin.id ||
           (activeBuiltin.pack !== undefined && activeFigure?.pack === activeBuiltin.pack))));
 
-  const busy = disabled || applying || downloadingId !== null;
+  const busy = disabled || applying || downloadingId !== null || selected === "";
   useEffect(() => {
-    onBusyChange?.(applying || downloadingId !== null);
-  }, [applying, downloadingId, onBusyChange]);
+    onBusyChange?.(applying || downloadingId !== null || selected === "");
+  }, [applying, downloadingId, selected, onBusyChange]);
 
   useEffect(() => {
     if (!onSelectionChange) return;

@@ -93,7 +93,7 @@ export function PetCreatorForm({
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [modelSummary, setModelSummary] = useState("");
-  const [pickerBusy, setPickerBusy] = useState(false);
+  const [pickerBusy, setPickerBusy] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [projectId, setProjectId] = useState(defaultProjectId ?? "");
