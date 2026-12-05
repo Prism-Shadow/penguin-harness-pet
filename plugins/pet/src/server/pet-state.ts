@@ -125,6 +125,7 @@ function fullnessOf(value: unknown): number | undefined {
 
 const AMOUNT_CAP = 1e9;
 const SHARED_KEYS = ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const;
+const SHARED_KEY_SET: ReadonlySet<string> = new Set(SHARED_KEYS);
 
 function amountOf(value: unknown, whole: boolean): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
@@ -178,22 +179,51 @@ export function mergePetState(
   const out: Record<string, unknown> = isObject(stored)
     ? { ...(stored as Record<string, unknown>) }
     : {};
-  // When migrating a legacy `{ pet, mood }` document into `{ shared, pets }` (`pets` written
-  // and `pet: null` without wiping `shared`), backfill any unmigrated shared fields from the
-  // latest stored `pet` before applying `update.shared` so stale client snapshots never
-  // overwrite concurrent server-side mining or purchases.
-  if (update.pet === null && isObject(update.pets) && update.shared !== null && isObject(out.pet)) {
+  // When a write introduces entries into `pets` on a legacy `{ pet, mood }` document (no
+  // authoritative `pets` map yet, including non-object/array values), migrate the latest stored
+  // legacy pet and shared fields once and retire top-level `pet` / `mood` before applying the
+  // incoming delta so stale client snapshots can never overwrite newer server state.
+  const introducingPets =
+    isObject(update.pets) &&
+    Object.values(update.pets as Record<string, unknown>).some((v) => isObject(v));
+  if (!isObject(out.pets) && isObject(out.pet) && introducingPets) {
     const legacy = out.pet as Record<string, unknown>;
-    const existingShared = isObject(out.shared) ? (out.shared as Record<string, unknown>) : {};
-    const backfill: Record<string, unknown> = {};
-    for (const key of SHARED_KEYS) {
-      if (legacy[key] !== undefined && existingShared[key] === undefined) {
-        backfill[key] = legacy[key];
+    if (update.shared !== null) {
+      const existingShared = isObject(out.shared) ? (out.shared as Record<string, unknown>) : {};
+      const backfill: Record<string, unknown> = {};
+      for (const key of SHARED_KEYS) {
+        if (legacy[key] !== undefined && existingShared[key] === undefined) {
+          backfill[key] = legacy[key];
+        }
+      }
+      if (Object.keys(backfill).length > 0) {
+        out.shared = mergePetEntry(out.shared, backfill);
       }
     }
-    if (Object.keys(backfill).length > 0) {
-      out.shared = mergePetEntry(out.shared, backfill);
+    const hasLegacyPet =
+      legacy.onboarded === true ||
+      Boolean(legacy.figure) ||
+      (typeof legacy.name === "string" && legacy.name.trim() !== "") ||
+      (typeof legacy.agentId === "string" && legacy.agentId.trim() !== "");
+    if (hasLegacyPet) {
+      const legacyId = petIdOf(
+        typeof legacy.projectId === "string" ? legacy.projectId : undefined,
+        typeof legacy.agentId === "string" ? legacy.agentId : undefined,
+      );
+      const migratedPet: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(legacy)) {
+        if (!SHARED_KEY_SET.has(k)) migratedPet[k] = v;
+      }
+      migratedPet.id = legacyId;
+      migratedPet.visible = legacy.visible !== false;
+      if (isObject(out.mood)) {
+        migratedPet.mood = { ...(out.mood as Record<string, unknown>) };
+      }
+      out.pets = { [legacyId]: mergePetEntry(undefined, migratedPet) };
+      out.activePetId = legacyId;
     }
+    delete out.pet;
+    delete out.mood;
   }
   for (const [facet, value] of Object.entries(update)) {
     if (value === null) {

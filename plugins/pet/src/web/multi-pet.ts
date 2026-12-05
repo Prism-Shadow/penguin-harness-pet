@@ -355,13 +355,13 @@ export function petRecordAsChatDoc(pet: PetRecord): PetChatDoc {
 }
 
 /**
- * Builds an atomic PATCH payload updating a target pet entry and/or shared config.
- * On the first pet-level write to a legacy `{ pet, mood }` document, materializes `pets`
- * and retires legacy `pet` / `mood`; server-side `mergePetState` backfills unmigrated
- * shared fields from the latest stored `pet` before applying explicit `shared` updates.
+ * Builds an atomic PATCH payload containing only the requested shared/pet deltas.
+ * When `pets` is written onto a legacy `{ pet, mood }` document, server-side
+ * `mergePetState` migrates the latest stored legacy pet and shared fields once before
+ * applying the incoming delta.
  */
 export function buildMultiPetPatch(
-  doc: StoredPetDoc,
+  _doc: StoredPetDoc,
   petId: string,
   changes: {
     pet?: Record<string, unknown>;
@@ -370,58 +370,24 @@ export function buildMultiPetPatch(
     makeActive?: boolean;
   },
 ): Record<string, unknown> {
-  const pool = normalizeMultiPet(doc);
-  const target = pool.pets.find((p) => p.id === petId);
   const out: Record<string, unknown> = {};
 
   if (changes.shared && Object.keys(changes.shared).length > 0) {
     out.shared = { ...changes.shared };
   }
 
-  // Only retire legacy `pet` / `mood` when this patch actually materializes `pets`;
-  // shared-only updates (check-in, starter gift, wallet ops) leave legacy facets intact.
-  const migratingFromLegacy =
-    Boolean(changes.pet || changes.mood) &&
-    doc.pets === undefined &&
-    (pool.pets.length > 0 || doc.pet !== undefined);
-
   if (changes.pet || changes.mood) {
-    const petsPatch: Record<string, unknown> = {};
-    if (migratingFromLegacy) {
-      for (const existing of pool.pets) {
-        petsPatch[existing.id] = { ...existing };
-      }
-    }
-    const baseEntry: Record<string, unknown> =
-      migratingFromLegacy && target !== undefined
-        ? { ...target }
-        : {
-            ...(target?.projectId ? { projectId: target.projectId } : {}),
-            ...(target?.agentId ? { agentId: target.agentId } : {}),
-          };
-    const entryPatch: Record<string, unknown> = {
-      ...baseEntry,
-      id: petId,
-      ...(changes.pet ?? {}),
-      ...(changes.mood
-        ? {
-            mood: {
-              ...(migratingFromLegacy && target !== undefined ? target.mood : undefined),
-              ...changes.mood,
-            },
-          }
-        : {}),
+    out.pets = {
+      [petId]: {
+        id: petId,
+        ...(changes.pet ?? {}),
+        ...(changes.mood ? { mood: { ...changes.mood } } : {}),
+      },
     };
-    petsPatch[petId] = entryPatch;
-    out.pets = petsPatch;
   }
 
   if (changes.makeActive) {
     out.activePetId = petId;
-  }
-  if (migratingFromLegacy) {
-    out.pet = null;
-    out.mood = null;
   }
 
   return out;

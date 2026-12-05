@@ -209,20 +209,46 @@ describe("multi-pet & shared state", () => {
     );
     expect(normalizeMultiPet(afterGift as never).pets.map((p) => p.name)).toEqual(["LegacyFish"]);
 
-    const serverMined = mergePetState(legacyDoc, { shared: { mineTokens: 7_000_000 } });
+    const serverMined = mergePetState(legacyDoc, {
+      shared: { mineTokens: 7_000_000 },
+      pet: { name: "RenamedByCli" },
+    });
     const migrated = mergePetState(
       serverMined,
       buildMultiPetPatch(legacyDoc, "default", { mood: { doing: "walk" } }),
     );
     const pool = normalizeMultiPet(migrated as never);
     expect(pool.pets).toHaveLength(1);
-    expect(pool.pets[0]!.name).toBe("LegacyFish");
+    expect(pool.pets[0]!.name).toBe("RenamedByCli");
     expect(pool.pets[0]!.figure).toEqual({ driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" });
     expect(pool.shared.coins).toBe(7);
     expect(pool.shared.mined).toBe(7_000_000);
     expect(pool.shared.food).toBe(5);
     expect(migrated.pet).toBeUndefined();
     expect(normalizeMultiPet({ pets: {}, pet: { name: "Ghost" } }).pets).toEqual([]);
+
+    // Non-map `pets: []` still migrates legacy pet fields cleanly on first pet write.
+    const arrayPetsMigrated = mergePetState(
+      { ...legacyDoc, pets: [] as unknown as Record<string, never> },
+      buildMultiPetPatch(legacyDoc, "default", { mood: { doing: "sit" } }),
+    );
+    const arrayPool = normalizeMultiPet(arrayPetsMigrated as never);
+    expect(arrayPool.pets).toHaveLength(1);
+    expect(arrayPool.pets[0]!.name).toBe("LegacyFish");
+    expect(arrayPool.pets[0]!.figure).toEqual({
+      driver: "@penguinharness/pet-live2d-coopanion",
+      pack: "whale",
+    });
+
+    // Legacy doc with only shared fields (no pet) migrates shared pantry without conjuring a default pet.
+    const sharedOnlyLegacy = mergePetState(
+      { pet: { food: 5, coins: 2 } },
+      buildMultiPetPatch({}, "pet_first", { pet: { name: "First" } }),
+    );
+    const firstPool = normalizeMultiPet(sharedOnlyLegacy as never);
+    expect(firstPool.pets.map((p) => p.id)).toEqual(["pet_first"]);
+    expect(firstPool.shared.food).toBe(5);
+    expect(firstPool.shared.coins).toBe(2);
 
     const addedSecond = mergePetState(
       legacyDoc,

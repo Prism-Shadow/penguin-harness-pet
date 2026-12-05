@@ -825,22 +825,25 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
             current.pets !== null &&
             typeof current.pets === "object" &&
             !Array.isArray(current.pets);
-          const legacyBubble = !hasPetsMap ? current.mood?.bubble : undefined;
-          if (
-            curPool.activePetId !== null &&
-            visibleIds.has(curPool.activePetId) &&
-            typeof legacyBubble === "string" &&
-            legacyBubble.trim() !== ""
-          ) {
-            setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
-            void patchPetDoc({ mood: { bubble: null } });
-          }
-          for (const p of curPool.pets) {
-            if (!visibleIds.has(p.id)) continue;
-            const b = p.mood?.bubble;
-            if (typeof b === "string" && b.trim() !== "") {
-              setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
-              void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
+          if (!hasPetsMap) {
+            const legacyBubble = current.mood?.bubble;
+            if (
+              curPool.activePetId !== null &&
+              visibleIds.has(curPool.activePetId) &&
+              typeof legacyBubble === "string" &&
+              legacyBubble.trim() !== ""
+            ) {
+              setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
+              void patchPetDoc({ mood: { bubble: null } });
+            }
+          } else {
+            for (const p of curPool.pets) {
+              if (!visibleIds.has(p.id)) continue;
+              const b = p.mood?.bubble;
+              if (typeof b === "string" && b.trim() !== "") {
+                setRemoteBubbles((prev) => ({ ...prev, [p.id]: b }));
+                void patchPetDoc({ pets: { [p.id]: { mood: { bubble: null } } } });
+              }
             }
           }
         }
