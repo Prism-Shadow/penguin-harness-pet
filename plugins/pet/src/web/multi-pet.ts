@@ -1,13 +1,96 @@
 /**
  * Pure multi-pet normalization and patch helpers shared by `PetStageLayer`, `PetPage`, and
- * `PetEmbedPage`. Keeps backwards compatibility with legacy single-pet `{ pet, mood }` docs
- * while supporting multiple raised companions (`pets: Record<string, PetRecord>`) sharing
- * wallet, pantry, check-in, and default roam/chatter settings (`shared`).
+ * `PetEmbedPage`. Supports multiple raised companions (`pets: Record<string, PetRecord>`)
+ * sharing wallet, pantry, check-in, and default roam/chatter settings (`shared`).
  */
-import type { PetChatDoc } from "./agent-chat.js";
-import type { PanelFigureState, RoamArea, TalkFreq } from "./types.js";
+import { describeActiveCharacter, figureNameKey, type PetChatDoc } from "./agent-chat.js";
+import type { PanelFigureState, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { localDay } from "./usage.js";
 
 export const STARTER_FOOD = 3;
+export const FULLNESS_PER_FEED = 20;
+
+export function detectLanguage(): PetLanguage {
+  if (typeof document !== "undefined") {
+    const lang = document.documentElement.lang?.toLowerCase() ?? "";
+    if (lang.startsWith("en")) return "en";
+    if (lang.startsWith("zh")) return "zh";
+  }
+  if (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en")) {
+    return "en";
+  }
+  return "zh";
+}
+
+function streakForDoc(
+  checkin: { last?: string; streak?: number } | undefined,
+  today: string,
+): { checkedInToday: boolean; streak: number } {
+  const last = typeof checkin?.last === "string" ? checkin.last : "";
+  const rawStreak =
+    typeof checkin?.streak === "number" && checkin.streak > 0 ? Math.floor(checkin.streak) : 0;
+  if (last === today) {
+    return { checkedInToday: true, streak: Math.max(1, rawStreak) };
+  }
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (last === localDay(yesterday)) {
+    return { checkedInToday: false, streak: rawStreak };
+  }
+  return { checkedInToday: false, streak: 0 };
+}
+
+export function displayNameForPet(pet: PetRecord, language: PetLanguage): string {
+  const figName = pet.figureNames?.[figureNameKey(pet.figure)];
+  if (typeof figName === "string" && figName.trim() !== "") return figName.trim();
+  if (typeof pet.name === "string" && pet.name.trim() !== "") return pet.name.trim();
+  if (pet.figure) {
+    return describeActiveCharacter(petRecordAsChatDoc(pet), language).displayName;
+  }
+  return language === "zh" ? "宠物" : "Pet";
+}
+
+export function panelStateForPet(
+  pet: PetRecord,
+  shared: NormalizedShared,
+  petCount: number,
+  ui: {
+    resting: boolean;
+    menuAt: { x: number; y: number } | null;
+    language: PetLanguage;
+  },
+): PanelState {
+  const today = localDay(new Date());
+  const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
+  const habits = resolveEffectiveHabits(pet, shared);
+  const doing =
+    typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
+  return {
+    petId: pet.id,
+    petCount,
+    visible: pet.visible !== false,
+    name: displayNameForPet(pet, ui.language),
+    fullness:
+      typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
+    food: shared.food,
+    coins: shared.coins,
+    doing,
+    resting: ui.resting,
+    area: habits.area,
+    talk: habits.talk,
+    sharedArea: shared.area,
+    sharedTalk: shared.talk,
+    inheritsArea: habits.inheritsArea,
+    inheritsTalk: habits.inheritsTalk,
+    language: ui.language,
+    ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
+    ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
+    ...(pet.figure ? { figure: pet.figure } : {}),
+    checkedInToday,
+    streak,
+    menuAt: ui.menuAt,
+  };
+}
 
 export interface SharedPetDoc {
   food?: number;
@@ -44,25 +127,10 @@ export interface PetRecord {
   };
 }
 
-export interface StoredPetDoc extends PetChatDoc {
+export interface StoredPetDoc {
   shared?: SharedPetDoc;
   pets?: Record<string, Partial<PetRecord>>;
   activePetId?: string;
-  pet?: NonNullable<PetChatDoc["pet"]> & {
-    coins?: number;
-    mined?: number;
-    gift?: boolean;
-    talk?: string;
-    area?: string;
-    visible?: boolean;
-    slotX?: number;
-    onboarded?: boolean;
-    checkin?: { last?: string; streak?: number };
-  };
-  mood?: {
-    doing?: string;
-    bubble?: string | null;
-  };
 }
 
 export interface NormalizedShared {
@@ -135,94 +203,33 @@ export function defaultSlotX(index: number, count: number): number {
 }
 
 /**
- * Normalizes a stored document (whether legacy single-pet or multi-pet) into a shared config
- * block and a deterministic list of raised pets.
+ * Normalizes a stored `{ shared, pets, activePetId }` document into a shared config block and
+ * a deterministic list of raised pets.
  */
 export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
-  const legacy = doc.pet ?? {};
   const rawShared = doc.shared ?? {};
 
   const shared: NormalizedShared = {
-    food:
-      typeof rawShared.food === "number"
-        ? Math.max(0, Math.round(rawShared.food))
-        : typeof legacy.food === "number"
-          ? Math.max(0, Math.round(legacy.food))
-          : STARTER_FOOD,
+    food: typeof rawShared.food === "number" ? Math.max(0, Math.round(rawShared.food)) : 0,
     coins:
-      typeof rawShared.coins === "number"
-        ? Math.max(0, Math.round(rawShared.coins * 100) / 100)
-        : typeof legacy.coins === "number"
-          ? Math.max(0, Math.round(legacy.coins * 100) / 100)
-          : 0,
-    mined:
-      typeof rawShared.mined === "number"
-        ? rawShared.mined
-        : typeof legacy.mined === "number"
-          ? legacy.mined
-          : 0,
-    gift: rawShared.gift === true || legacy.gift === true,
-    ...(rawShared.checkin
-      ? { checkin: rawShared.checkin }
-      : legacy.checkin
-        ? { checkin: legacy.checkin }
-        : {}),
-    area: normalizeArea(rawShared.area ?? legacy.area),
-    talk: normalizeTalk(rawShared.talk ?? legacy.talk),
+      typeof rawShared.coins === "number" ? Math.max(0, Math.round(rawShared.coins * 100) / 100) : 0,
+    mined: typeof rawShared.mined === "number" ? rawShared.mined : 0,
+    gift: rawShared.gift === true,
+    ...(rawShared.checkin ? { checkin: rawShared.checkin } : {}),
+    area: normalizeArea(rawShared.area),
+    talk: normalizeTalk(rawShared.talk),
   };
 
-  const hasPetsMap =
-    doc.pets !== undefined &&
-    doc.pets !== null &&
-    typeof doc.pets === "object" &&
-    !Array.isArray(doc.pets);
-  const entries = hasPetsMap
-    ? Object.entries(doc.pets!).filter(([, v]) => v && typeof v === "object")
-    : [];
+  const entries =
+    doc.pets && typeof doc.pets === "object" && !Array.isArray(doc.pets)
+      ? Object.entries(doc.pets).filter(([, v]) => v && typeof v === "object")
+      : [];
 
-  let pets: PetRecord[];
-  if (hasPetsMap) {
-    // Once `doc.pets` exists (even empty `{}` after deleting the last pet), it is authoritative
-    // so removing the final entry never resurrects the legacy `doc.pet` mirror.
-    pets = entries.map(([key, raw]) => {
-      const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : key;
-      return {
-        ...raw,
-        id,
-        visible: raw.visible !== false,
-      };
-    });
-  } else {
-    const hasLegacyPet =
-      legacy.onboarded === true ||
-      Boolean(legacy.figure) ||
-      (typeof legacy.name === "string" && legacy.name.trim() !== "") ||
-      (typeof legacy.agentId === "string" && legacy.agentId.trim() !== "");
-    if (hasLegacyPet) {
-      const legacyId = petIdOf(legacy.projectId, legacy.agentId);
-      pets = [
-        {
-          id: legacyId,
-          ...(legacy.projectId ? { projectId: legacy.projectId } : {}),
-          ...(legacy.agentId ? { agentId: legacy.agentId } : {}),
-          ...(legacy.name ? { name: legacy.name } : {}),
-          ...(legacy.figureNames ? { figureNames: legacy.figureNames } : {}),
-          ...(typeof legacy.fullness === "number" ? { fullness: legacy.fullness } : {}),
-          ...(legacy.area ? { area: legacy.area } : {}),
-          ...(legacy.talk ? { talk: legacy.talk } : {}),
-          visible: legacy.visible !== false,
-          ...(typeof legacy.slotX === "number" ? { slotX: legacy.slotX } : {}),
-          ...(legacy.onboarded === true ? { onboarded: true } : {}),
-          ...(legacy.chatSessionId ? { chatSessionId: legacy.chatSessionId } : {}),
-          ...(legacy.chatFigureKey ? { chatFigureKey: legacy.chatFigureKey } : {}),
-          ...(legacy.figure ? { figure: legacy.figure } : {}),
-          ...(doc.mood ? { mood: doc.mood } : {}),
-        },
-      ];
-    } else {
-      pets = [];
-    }
-  }
+  const pets: PetRecord[] = entries.map(([key, raw]) => ({
+    ...raw,
+    id: key,
+    visible: raw.visible !== false,
+  }));
 
   const activePetId =
     pets.length === 0
@@ -271,11 +278,9 @@ export function petRecordAsChatDoc(pet: PetRecord): PetChatDoc {
 }
 
 /**
- * Builds an atomic PATCH payload updating a target pet entry and/or shared config while
- * mirroring the primary pet onto legacy `pet` / `mood` facets for CLI compatibility.
+ * Builds an atomic PATCH payload containing only the requested shared/pet deltas.
  */
 export function buildMultiPetPatch(
-  doc: StoredPetDoc,
   petId: string,
   changes: {
     pet?: Record<string, unknown>;
@@ -284,74 +289,24 @@ export function buildMultiPetPatch(
     makeActive?: boolean;
   },
 ): Record<string, unknown> {
-  const pool = normalizeMultiPet(doc);
-  const target = pool.pets.find((p) => p.id === petId);
-  const isPrimary =
-    pool.activePetId === null || petId === pool.activePetId || changes.makeActive === true;
   const out: Record<string, unknown> = {};
 
   if (changes.shared && Object.keys(changes.shared).length > 0) {
-    out.shared = changes.shared;
+    out.shared = { ...changes.shared };
   }
 
-  // When migrating a legacy single-pet document into `pets` on the first write, materialize every
-  // existing legacy pet record so neither a partial update nor creating a second pet drops it.
-  const migratingFromLegacy = doc.pets === undefined && pool.pets.length > 0;
-
   if (changes.pet || changes.mood) {
-    const petsPatch: Record<string, unknown> = {};
-    if (migratingFromLegacy) {
-      for (const existing of pool.pets) {
-        petsPatch[existing.id] = { ...existing };
-      }
-    }
-    const baseEntry: Record<string, unknown> =
-      migratingFromLegacy && target !== undefined
-        ? { ...target }
-        : {
-            ...(target?.projectId ? { projectId: target.projectId } : {}),
-            ...(target?.agentId ? { agentId: target.agentId } : {}),
-          };
-    const entryPatch: Record<string, unknown> = {
-      ...baseEntry,
-      id: petId,
-      ...(changes.pet ?? {}),
-      ...(changes.mood
-        ? {
-            mood: {
-              ...(migratingFromLegacy && target !== undefined ? target.mood : undefined),
-              ...changes.mood,
-            },
-          }
-        : {}),
+    out.pets = {
+      [petId]: {
+        id: petId,
+        ...(changes.pet ?? {}),
+        ...(changes.mood ? { mood: { ...changes.mood } } : {}),
+      },
     };
-    petsPatch[petId] = entryPatch;
-    out.pets = petsPatch;
   }
 
   if (changes.makeActive) {
     out.activePetId = petId;
-  }
-
-  // Keep legacy `pet` & `mood` mirrored for the primary pet and shared fields.
-  const legacyPetPatch: Record<string, unknown> = {};
-  if (isPrimary && changes.pet) {
-    Object.assign(legacyPetPatch, changes.pet);
-  }
-  if (changes.shared) {
-    for (const key of ["food", "coins", "mined", "gift", "checkin"] as const) {
-      if (key in changes.shared) legacyPetPatch[key] = changes.shared[key];
-    }
-    if (isPrimary) {
-      if ("area" in changes.shared && !target?.area) legacyPetPatch.area = changes.shared.area;
-      if ("talk" in changes.shared && !target?.talk) legacyPetPatch.talk = changes.shared.talk;
-    }
-  }
-  if (Object.keys(legacyPetPatch).length > 0) {
-    out.pet = legacyPetPatch;
-  }
-  if (isPrimary && changes.mood) {
-    out.mood = changes.mood;
   }
 
   return out;

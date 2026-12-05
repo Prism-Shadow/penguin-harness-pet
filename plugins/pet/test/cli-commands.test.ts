@@ -176,7 +176,7 @@ describe("the data half", () => {
 
 describe("the code half", () => {
   it("status prints the name and fullness from the state", async () => {
-    const state = fakeState({ pet: { name: "Mochi", fullness: 42 } });
+    const state = fakeState({ pets: { p1: { name: "Mochi", fullness: 42 } } });
     const program = registered(state);
     const run = await capture(() => program.parseAsync(["status"], { from: "user" }));
     expect(run.exitCode).toBe(0);
@@ -186,7 +186,7 @@ describe("the code half", () => {
   });
 
   it("status speaks the language the server resolved", async () => {
-    const state = fakeState({ pet: { fullness: 42 } });
+    const state = fakeState({ pets: { p1: { fullness: 42 } } });
     const program = registered(state, "zh");
     const run = await capture(() => program.parseAsync(["status"], { from: "user" }));
     expect(run.out).toContain("饱食度");
@@ -194,27 +194,36 @@ describe("the code half", () => {
   });
 
   it("feed eats a portion from the pantry and prints what the merge kept", async () => {
-    const state = fakeState({ pet: { name: "Mochi", fullness: 90, food: 2 } });
+    const state = fakeState({
+      shared: { food: 2 },
+      pets: { p1: { name: "Mochi", fullness: 90 } },
+    });
     const program = registered(state);
     const run = await capture(() => program.parseAsync(["feed"], { from: "user" }));
     expect(run.exitCode).toBe(0);
-    expect(state.merges).toEqual([{ pet: { fullness: 100, food: 1 } }]);
+    expect(state.merges).toEqual([{ shared: { food: 1 }, pets: { p1: { fullness: 100 } } }]);
     expect(run.out).toContain("100/100");
     expect(run.out).toContain("1 portion");
   });
 
   it("feed takes several portions at once", async () => {
-    const state = fakeState({ pet: { fullness: 10, food: 3 } });
+    const state = fakeState({
+      shared: { food: 3 },
+      pets: { p1: { fullness: 10 } },
+    });
     const program = registered(state);
     const run = await capture(() =>
       program.parseAsync(["feed", "--portions", "2"], { from: "user" }),
     );
     expect(run.exitCode).toBe(0);
-    expect(state.merges).toEqual([{ pet: { fullness: 50, food: 1 } }]);
+    expect(state.merges).toEqual([{ shared: { food: 1 }, pets: { p1: { fullness: 50 } } }]);
   });
 
   it("feed refuses a short pantry and a portion count that is not a positive whole number", async () => {
-    const state = fakeState({ pet: { fullness: 10, food: 1 } });
+    const state = fakeState({
+      shared: { food: 1 },
+      pets: { p1: { fullness: 10 } },
+    });
     const program = registered(state);
     const short = await capture(() =>
       program.parseAsync(["feed", "--portions", "2"], { from: "user" }),
@@ -231,12 +240,12 @@ describe("the code half", () => {
   });
 
   it("name merges the name, say merges the bubble", async () => {
-    const state = fakeState();
+    const state = fakeState({ pets: { p1: { name: "Init" } } });
     const program = registered(state);
     await capture(() => program.parseAsync(["name", "Mochi"], { from: "user" }));
-    expect(state.merges[0]).toEqual({ pet: { name: "Mochi" } });
+    expect(state.merges[0]).toEqual({ pets: { p1: { name: "Mochi" } } });
     await capture(() => program.parseAsync(["say", "hello"], { from: "user" }));
-    expect(state.merges[1]).toEqual({ mood: { bubble: "hello", doing: "idle" } });
+    expect(state.merges[1]).toEqual({ pets: { p1: { mood: { bubble: "hello", doing: "idle" } } } });
   });
 
   it("unknown subcommands fail the run", async () => {
@@ -292,9 +301,17 @@ describe("the code half", () => {
     });
 
     await capture(() => program.parseAsync(["name", "Mochi"], { from: "user" }));
-    expect(state.merges[1]).toMatchObject({
-      pet: { name: "Mochi" },
+    expect(state.merges[1]).toEqual({
       pets: { "default_project/pet": { name: "Mochi" } },
     });
+
+    // When `pets` is an empty authoritative map, `name` and `say` fail instead of writing legacy facets.
+    const emptyMulti = fakeState({ shared: { food: 2 }, pets: {} });
+    const emptyProg = registered(emptyMulti);
+    const emptyName = await capture(() => emptyProg.parseAsync(["name", "Ghost"], { from: "user" }));
+    const emptySay = await capture(() => emptyProg.parseAsync(["say", "hi"], { from: "user" }));
+    expect(emptyName.exitCode).toBe(1);
+    expect(emptySay.exitCode).toBe(1);
+    expect(emptyMulti.merges).toHaveLength(0);
   });
 });

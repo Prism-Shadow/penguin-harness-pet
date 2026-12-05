@@ -15,10 +15,20 @@ import {
   toastError,
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
-import { MODELS_API, notifyPetStateUpdated, subscribePetStateUpdated } from "./model-client.js";
 import {
+  MODELS_API,
+  fetchPetDoc,
+  notifyPetStateUpdated,
+  patchPetDoc,
+  subscribePetStateUpdated,
+} from "./model-client.js";
+import {
+  FULLNESS_PER_FEED,
   buildMultiPetPatch,
+  detectLanguage,
+  displayNameForPet,
   normalizeMultiPet,
+  panelStateForPet,
   petRecordAsChatDoc,
   type StoredPetDoc,
 } from "./multi-pet.js";
@@ -30,14 +40,6 @@ import {
   PetIdentityCard,
   SharedHabitsCard,
 } from "./settings-cards.js";
-import {
-  FULLNESS_PER_FEED,
-  detectLanguage,
-  displayNameForPet,
-  fetchPetDoc,
-  panelStateForPet,
-  patchPetDoc,
-} from "./stage-layer.js";
 import type { PetLanguage } from "./types.js";
 import { localDay } from "./usage.js";
 
@@ -117,7 +119,7 @@ function PetDashboard({
       },
     ) => {
       docEpochRef.current += 1;
-      const payload = buildMultiPetPatch(docRef.current, petId, changes);
+      const payload = buildMultiPetPatch(petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
         docEpochRef.current += 1;

@@ -6,6 +6,7 @@
  * the pet's model/character (e.g. DeepSeek Chan -> Little Gemini) so the agent immediately
  * adopts the active character's identity without stale persona history.
  */
+import { findBuiltinCharacter } from "./builtin-characters.js";
 import type { PetLanguage } from "./types.js";
 
 const PROJECTS_API = "/api/projects";
@@ -44,35 +45,6 @@ export interface ActiveCharacterInfo {
   about: string;
 }
 
-const SAKANA: ActiveCharacterInfo = {
-  name: "Sakana",
-  nameZh: "大肥鱼",
-  about: "a cheerful chibi whale girl desktop companion",
-};
-const LITTLE_GEMINI: ActiveCharacterInfo = {
-  name: "Little Gemini",
-  nameZh: "小哈基米",
-  about: "a lively chibi cat girl with star hairpins and fluffy cat ears",
-};
-const COO: ActiveCharacterInfo = {
-  name: "Coo",
-  nameZh: "Coo",
-  about: "a minimalist C-shaped desktop pet",
-};
-const CUBISM_ABOUT = "an expressive Live2D character companion";
-
-const KNOWN_CHARACTERS: Readonly<Record<string, ActiveCharacterInfo>> = {
-  "coopanion-whale": SAKANA,
-  whale: SAKANA,
-  "coopanion-little-gemini": LITTLE_GEMINI,
-  "little-gemini": LITTLE_GEMINI,
-  "coopanion-coo": COO,
-  coo: COO,
-  "cubism-haru": { name: "Haru", nameZh: "小春", about: CUBISM_ABOUT },
-  "cubism-hiyori": { name: "Hiyori", nameZh: "日和", about: CUBISM_ABOUT },
-  "cubism-mao": { name: "Mao", nameZh: "真央", about: CUBISM_ABOUT },
-};
-
 /** Resolves the active character's display name and description from stored figure metadata. */
 export function describeActiveCharacter(
   doc: PetChatDoc,
@@ -84,7 +56,7 @@ export function describeActiveCharacter(
   const explicitAbout = typeof fig.characterAbout === "string" ? fig.characterAbout.trim() : "";
   const modelId = typeof fig.modelId === "string" ? fig.modelId.trim() : "";
   const pack = typeof fig.pack === "string" ? fig.pack.trim() : "";
-  const known = KNOWN_CHARACTERS[modelId] ?? KNOWN_CHARACTERS[pack];
+  const known = findBuiltinCharacter(modelId, pack);
 
   const pick = (info: ActiveCharacterInfo) => ({
     ...info,

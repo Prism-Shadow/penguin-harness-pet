@@ -40,6 +40,12 @@ describe("pet agent-chat persona & identity", () => {
     expect(gemini.about).toContain("cat girl");
     expect(gemini.about).not.toContain("whale");
 
+    // modelId takes precedence over a stale pack field, and bare pack aliases work as modelId.
+    expect(
+      describeActiveCharacter({ pet: { figure: { modelId: "cubism-haru", pack: "whale" } } }).name,
+    ).toBe("Haru");
+    expect(describeActiveCharacter({ pet: { figure: { modelId: "whale" } } }).name).toBe("Sakana");
+
     expect(figureIdentityKey(geminiDoc)).not.toBe(figureIdentityKey(whaleDoc));
 
     const prompt = buildPetPrompt({

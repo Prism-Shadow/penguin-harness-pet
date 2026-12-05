@@ -57,34 +57,6 @@ describe("multi-pet & shared state", () => {
     expect(pool.pets.every((p) => p.agentId === "shared-agent")).toBe(true);
   });
 
-  it("migrates a legacy single-pet document transparently into shared + pets", () => {
-    const pool = normalizeMultiPet({
-      pet: {
-        name: "大肥鱼",
-        fullness: 70,
-        food: 5,
-        coins: 2.5,
-        area: "dock",
-        talk: "rare",
-        projectId: "default_project",
-        agentId: "pet",
-      },
-    });
-    expect(pool.shared).toMatchObject({
-      food: 5,
-      coins: 2.5,
-      area: "dock",
-      talk: "rare",
-    });
-    expect(pool.pets).toHaveLength(1);
-    expect(pool.pets[0]).toMatchObject({
-      id: "default_project/pet",
-      name: "大肥鱼",
-      fullness: 70,
-      visible: true,
-    });
-  });
-
   it("supports multiple pets inheriting shared habits or setting individual overrides", () => {
     const doc = mergePetState(
       {},
@@ -145,14 +117,14 @@ describe("multi-pet & shared state", () => {
     const petBId = petIdOf("p1", "b");
 
     state.merge(
-      buildMultiPetPatch({}, petAId, {
+      buildMultiPetPatch(petAId, {
         pet: { name: "Sakana", fullness: 80, projectId: "p1", agentId: "a" },
         shared: { food: 6, coins: 2 },
         makeActive: true,
       }),
     );
     state.merge(
-      buildMultiPetPatch(state.read() as never, petBId, {
+      buildMultiPetPatch(petBId, {
         pet: { name: "Little Gemini", fullness: 75, projectId: "p1", agentId: "b" },
       }),
     );
@@ -185,38 +157,11 @@ describe("multi-pet & shared state", () => {
       headers: { "content-type": "application/json" },
     });
     expect(sharedOnly.status).toBe(200);
-    const afterShared = normalizeMultiPet(((await sharedOnly.json()) as { state: never }).state);
+    const sharedOnlyState = ((await sharedOnly.json()) as { state: Record<string, unknown> }).state;
+    expect(sharedOnlyState.pet).toBeUndefined();
+    const afterShared = normalizeMultiPet(sharedOnlyState as never);
     expect(afterShared.pets.map((p) => p.id)).toEqual([petAId]);
     expect(afterShared.shared.coins).toBe(0);
-
-    // Legacy migration materializes full record on first mood-only write, and adding a 2nd pet keeps the legacy pet.
-    const legacyDoc = {
-      pet: {
-        name: "LegacyFish",
-        fullness: 88,
-        food: 5,
-        coins: 4.5,
-        figure: { driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" },
-      },
-    };
-    const migrated = mergePetState(
-      legacyDoc,
-      buildMultiPetPatch(legacyDoc, "default", { mood: { doing: "walk" } }),
-    );
-    const pool = normalizeMultiPet(migrated as never);
-    expect(pool.pets).toHaveLength(1);
-    expect(pool.pets[0]!.name).toBe("LegacyFish");
-    expect(pool.pets[0]!.figure).toEqual({ driver: "@penguinharness/pet-live2d-coopanion", pack: "whale" });
-    expect(normalizeMultiPet({ pets: {}, pet: { name: "Ghost" } }).pets).toEqual([]);
-
-    const addedSecond = mergePetState(
-      legacyDoc,
-      buildMultiPetPatch(legacyDoc, "pet-new-2", { pet: { name: "Second" } }),
-    );
-    expect(normalizeMultiPet(addedSecond as never).pets.map((p) => p.name).sort()).toEqual([
-      "LegacyFish",
-      "Second",
-    ]);
 
     // Unscoped petState cleanup deletes every pet while preserving shared wallet/pantry.
     const wipePets = await app.request("/api/plugins/@penguinharness/pet/state/cleanup", {

@@ -2,6 +2,8 @@
  * Shared browser API helpers for model catalog, driver enablement, and Project/Agent discovery,
  * reused by `PetCreatorForm`, `AppearanceCard`, `PetIdentityCard`, and `FolderPickerModal`.
  */
+import type { StoredPetDoc } from "./multi-pet.js";
+
 export const STATE_API = "/api/plugins/@penguinharness/pet/state";
 export const MODELS_API = "/api/plugins/@penguinharness/pet/models";
 export const CONTRIBUTIONS_API = "/api/contributions";
@@ -112,6 +114,33 @@ export function subscribePetStateUpdated(onUpdate: () => void): () => void {
     window.removeEventListener("message", onMessage);
     ch?.close();
   };
+}
+
+export async function fetchPetDoc(): Promise<StoredPetDoc | null> {
+  try {
+    const res = await fetch(STATE_API, { credentials: "same-origin" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { state?: StoredPetDoc };
+    return body.state ?? {};
+  } catch {
+    return null;
+  }
+}
+
+export async function patchPetDoc(update: Record<string, unknown>): Promise<StoredPetDoc | null> {
+  try {
+    const res = await fetch(STATE_API, {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(update),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { state?: StoredPetDoc };
+    return body.state ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function resolveDefaultProjectId(preferred?: string): Promise<string> {

@@ -17,8 +17,6 @@ import {
 } from "@prismshadow/penguin-ui";
 import {
   askPetAgent,
-  describeActiveCharacter,
-  figureNameKey,
   formatPetChatError,
 } from "./agent-chat.js";
 import {
@@ -31,16 +29,20 @@ import {
 } from "./contract.js";
 import {
   PROJECTS_API,
-  STATE_API,
+  fetchPetDoc,
   notifyPetStateUpdated,
-  resolveDefaultProjectId,
+  patchPetDoc,
   subscribePetStateUpdated,
 } from "./model-client.js";
 import {
+  FULLNESS_PER_FEED,
   STARTER_FOOD,
   buildMultiPetPatch,
   defaultSlotX,
+  detectLanguage,
+  displayNameForPet,
   normalizeMultiPet,
+  panelStateForPet,
   petRecordAsChatDoc,
   resolveEffectiveHabits,
   type NormalizedShared,
@@ -48,27 +50,12 @@ import {
   type StoredPetDoc,
 } from "./multi-pet.js";
 import { PetMenu } from "./panel.js";
-import type { PanelState, PetLanguage, PetMenuCallbacks } from "./types.js";
-import { localDay } from "./usage.js";
+import type { PetLanguage, PetMenuCallbacks } from "./types.js";
 
-export const FULLNESS_PER_FEED = 20;
 const HUNGER_STEP = 1;
 const HUNGER_EVERY_MS = 180_000;
 const POLL_MS = 3_000;
 const TOKEN_MINE_MS = 60_000;
-export const FOOD_PER_COIN = 2;
-
-export function detectLanguage(): PetLanguage {
-  if (typeof document !== "undefined") {
-    const lang = document.documentElement.lang?.toLowerCase() ?? "";
-    if (lang.startsWith("en")) return "en";
-    if (lang.startsWith("zh")) return "zh";
-  }
-  if (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en")) {
-    return "en";
-  }
-  return "zh";
-}
 
 function isDarkDocument(): boolean {
   if (typeof document === "undefined") return false;
@@ -85,154 +72,8 @@ function spaNavigate(url: string): void {
   }
 }
 
-async function openWorkbenchForPet(pet: PetRecord): Promise<void> {
-  const petParam = encodeURIComponent(pet.id);
-  const projectId = await resolveDefaultProjectId(pet.projectId);
-  const candidates: string[] = [];
-  if (pet.agentId) candidates.push(pet.agentId);
-  try {
-    const agentsRes = await fetch(`${PROJECTS_API}/${encodeURIComponent(projectId)}/agents`, {
-      credentials: "same-origin",
-    });
-    if (agentsRes.ok) {
-      const body = (await agentsRes.json()) as {
-        agents?: Array<{ agentId?: string; system?: boolean }>;
-      };
-      for (const a of body.agents ?? []) {
-        if (a.agentId && !a.system && a.agentId !== "system_agent" && !candidates.includes(a.agentId)) {
-          candidates.push(a.agentId);
-        }
-      }
-    }
-  } catch {
-    // fallback below
-  }
-
-  for (const agentId of candidates) {
-    try {
-      const wbRes = await fetch(
-        `${PROJECTS_API}/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(agentId)}/workbenches`,
-        { credentials: "same-origin" },
-      );
-      if (!wbRes.ok) continue;
-      const body = (await wbRes.json()) as {
-        workbenches?: Array<{ id?: string; enabled?: boolean }>;
-      };
-      const hasPetWb = (body.workbenches ?? []).some(
-        (w) => w.id === "pet" && w.enabled !== false,
-      );
-      if (hasPetWb) {
-        const appKey = encodeURIComponent(`${agentId}/pet`);
-        const at = encodeURIComponent(`?petId=${pet.id}`);
-        spaNavigate(`/apps?app=${appKey}&at=${at}`);
-        return;
-      }
-    } catch {
-      // try next candidate
-    }
-  }
-
-  spaNavigate(`/pet?petId=${petParam}`);
-}
-
-function streakForDoc(
-  checkin: { last?: string; streak?: number } | undefined,
-  today: string,
-): {
-  checkedInToday: boolean;
-  streak: number;
-} {
-  const last = typeof checkin?.last === "string" ? checkin.last : "";
-  const rawStreak =
-    typeof checkin?.streak === "number" && checkin.streak > 0 ? Math.floor(checkin.streak) : 0;
-  if (last === today) {
-    return { checkedInToday: true, streak: Math.max(1, rawStreak) };
-  }
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (last === localDay(yesterday)) {
-    return { checkedInToday: false, streak: rawStreak };
-  }
-  return { checkedInToday: false, streak: 0 };
-}
-
-export function displayNameForPet(pet: PetRecord, language: PetLanguage): string {
-  const figName = pet.figureNames?.[figureNameKey(pet.figure)];
-  if (typeof figName === "string" && figName.trim() !== "") return figName.trim();
-  if (typeof pet.name === "string" && pet.name.trim() !== "") return pet.name.trim();
-  if (pet.figure) {
-    return describeActiveCharacter(petRecordAsChatDoc(pet), language).displayName;
-  }
-  return language === "zh" ? "宠物" : "Pet";
-}
-
-export function panelStateForPet(
-  pet: PetRecord,
-  shared: NormalizedShared,
-  petCount: number,
-  ui: {
-    resting: boolean;
-    menuAt: { x: number; y: number } | null;
-    language: PetLanguage;
-  },
-): PanelState {
-  const today = localDay(new Date());
-  const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
-  const habits = resolveEffectiveHabits(pet, shared);
-  const doing =
-    typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
-  return {
-    petId: pet.id,
-    petCount,
-    visible: pet.visible !== false,
-    name: displayNameForPet(pet, ui.language),
-    fullness:
-      typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
-    food: shared.food,
-    coins: shared.coins,
-    doing,
-    resting: ui.resting,
-    area: habits.area,
-    talk: habits.talk,
-    sharedArea: shared.area,
-    sharedTalk: shared.talk,
-    inheritsArea: habits.inheritsArea,
-    inheritsTalk: habits.inheritsTalk,
-    language: ui.language,
-    ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
-    ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
-    ...(pet.figure ? { figure: pet.figure } : {}),
-    checkedInToday,
-    streak,
-    menuAt: ui.menuAt,
-  };
-}
-
-export async function fetchPetDoc(): Promise<StoredPetDoc | null> {
-  try {
-    const res = await fetch(STATE_API, { credentials: "same-origin" });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { state?: StoredPetDoc };
-    return body.state ?? {};
-  } catch {
-    return null;
-  }
-}
-
-export async function patchPetDoc(update: Record<string, unknown>): Promise<StoredPetDoc | null> {
-  try {
-    const res = await fetch(STATE_API, {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(update),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { state?: StoredPetDoc };
-    return body.state ?? null;
-  } catch {
-    return null;
-  }
+function openWorkbenchForPet(pet: PetRecord): void {
+  spaNavigate(`/pet?petId=${encodeURIComponent(pet.id)}`);
 }
 
 async function readTotalTokens(): Promise<number | null> {
@@ -917,7 +758,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
       },
     ) => {
       writeEpochRef.current += 1;
-      const payload = buildMultiPetPatch(docRef.current, petId, changes);
+      const payload = buildMultiPetPatch(petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
         writeEpochRef.current += 1;
@@ -967,7 +808,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         if (pool.pets.length > 0 && pool.activePetId !== null) {
           if (isFirst && !pool.shared.gift) {
             const gifted = await patchPetDoc(
-              buildMultiPetPatch(current, pool.activePetId, {
+              buildMultiPetPatch(pool.activePetId, {
                 shared: { gift: true, food: pool.shared.food || STARTER_FOOD },
               }),
             );
@@ -979,16 +820,6 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
           }
 
           const curPool = normalizeMultiPet(current);
-          const legacyBubble = current.mood?.bubble;
-          if (
-            curPool.activePetId !== null &&
-            visibleIds.has(curPool.activePetId) &&
-            typeof legacyBubble === "string" &&
-            legacyBubble.trim() !== ""
-          ) {
-            setRemoteBubbles((prev) => ({ ...prev, [curPool.activePetId!]: legacyBubble }));
-            void patchPetDoc({ mood: { bubble: null } });
-          }
           for (const p of curPool.pets) {
             if (!visibleIds.has(p.id)) continue;
             const b = p.mood?.bubble;
@@ -1057,37 +888,23 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, [initialLoaded]);
 
-  // Hunger decay across all raised pets
+  // Hunger decay across all raised pets (applied server-side to existing pets only).
   useEffect(() => {
+    let disposed = false;
     const id = setInterval(() => {
-      const curDoc = docRef.current;
-      const pool = normalizeMultiPet(curDoc);
-      if (pool.pets.length === 0 || pool.activePetId === null) return;
-      const hasPetsMap =
-        curDoc.pets !== undefined && curDoc.pets !== null && Object.keys(curDoc.pets).length > 0;
-      const petsPatch: Record<string, Record<string, unknown>> = {};
-      let any = false;
-      for (const p of pool.pets) {
-        const fullness = typeof p.fullness === "number" ? p.fullness : 80;
-        if (fullness > 0) {
-          petsPatch[p.id] = { fullness: Math.max(0, fullness - HUNGER_STEP) };
-          any = true;
-        }
-      }
-      if (!any) return;
-      const activeEntry = petsPatch[pool.activePetId];
-      void patchPetDoc({
-        ...(hasPetsMap ? { pets: petsPatch } : {}),
-        ...(activeEntry ? { pet: activeEntry } : {}),
-      }).then((next) => {
-        if (next !== null) {
-          writeEpochRef.current += 1;
+      if (normalizeMultiPet(docRef.current).pets.length === 0) return;
+      const startEpoch = writeEpochRef.current;
+      void patchPetDoc({ decayFullness: HUNGER_STEP }).then((next) => {
+        if (!disposed && next !== null && startEpoch === writeEpochRef.current) {
           setDoc(next);
           notifyPetStateUpdated();
         }
       });
     }, HUNGER_EVERY_MS);
-    return () => clearInterval(id);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+    };
   }, []);
 
   const pool = normalizeMultiPet(doc);
