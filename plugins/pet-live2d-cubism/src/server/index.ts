@@ -198,10 +198,9 @@ export function cubismVendorRoutes(deps: { vendorDir: () => string }): Hono {
 
 async function serveContainedFile(
   c: {
-    req: { header(name: string): string | undefined };
     json(data: unknown, status: 404): Response;
     header(name: string, value: string): void;
-    body(data: ArrayBuffer | null, status?: 304): Response;
+    body(data: ArrayBuffer): Response;
   },
   dir: string,
   raw: string,
@@ -214,15 +213,9 @@ async function serveContainedFile(
   }
   const file = await containedFile(dir, rel);
   if (file === null) return c.json({ error: "not_found" }, 404);
-  const info = await stat(file);
-  const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
-  c.header("etag", etag);
-  c.header("cache-control", "no-cache");
-  if (c.req.header("if-none-match") === etag) {
-    return c.body(null, 304);
-  }
   const bytes = await readFileBytes(file);
   c.header("content-type", contentTypeOf(file));
+  c.header("cache-control", "no-cache");
   return c.body(bytes);
 }
 

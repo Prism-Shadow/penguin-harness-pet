@@ -6,14 +6,15 @@
  * Software License.
  *
  * Modes:
- *   - default (fetch): download pinned archive, verify SHA-256 before unpack, compile Framework
- *   - `--check`: verify `vendor/cubism/` matches the pinned SHA-256 without downloading
- *   - `--ensure`: exit 0 if already matching the pin, otherwise fetch & compile
+ *   - default / `fetch`: download pinned archive, verify SHA-256 before unpack, compile Framework
+ *     into a temp staging folder, then atomically swap into `vendor/cubism/`
+ *   - `--check`: verify required artifacts exist and `.pinned-sha256` stamp matches the pin
+ *   - `--ensure`: exit 0 if `--check` passes, otherwise fetch & compile
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -49,7 +50,6 @@ const REQUIRED_FILES = [
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vendor = path.resolve(here, "..", "vendor");
 const cubism = path.join(vendor, "cubism");
-const sdkRoot = path.join(vendor, "sdk", PIN.release);
 
 async function checkPinned(): Promise<{ ok: true; recorded: string } | { ok: false; reason: string }> {
   for (const entry of REQUIRED_FILES) {
@@ -69,13 +69,20 @@ async function checkPinned(): Promise<{ ok: true; recorded: string } | { ok: fal
 
 function extractZip(zipFile: string, destDir: string): void {
   if (process.platform === "win32") {
-    execFileSync("tar", ["-xf", zipFile, "-C", destDir], { stdio: "inherit" });
+    // Use Windows' built-in BSD tar directly so a GNU tar earlier on PATH cannot hijack ZIP extraction.
+    const winTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    execFileSync(winTar, ["-xf", zipFile, "-C", destDir], { stdio: "inherit" });
     return;
   }
   execFileSync("unzip", ["-q", zipFile, "-d", destDir], { stdio: "inherit" });
 }
 
-const mode = process.argv[2] ?? "fetch";
+const args = process.argv.slice(2);
+const mode = args[0] ?? "fetch";
+if (args.length > 1 || (mode !== "fetch" && mode !== "--check" && mode !== "--ensure")) {
+  console.error("Usage: node scripts/fetch-cubism.ts [fetch | --check | --ensure]");
+  process.exit(1);
+}
 
 if (mode === "--check") {
   const status = await checkPinned();
@@ -95,57 +102,76 @@ if (mode === "--ensure") {
   }
 }
 
-await rm(vendor, { recursive: true, force: true });
-await mkdir(cubism, { recursive: true });
-const sdkExtractDir = path.join(vendor, "sdk");
+// Stage download & build into a temp directory so any failure preserves a working `vendor/cubism/`.
+await mkdir(vendor, { recursive: true });
+const workDir = path.join(vendor, `.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+const sdkExtractDir = path.join(workDir, "sdk");
+const staging = path.join(workDir, "cubism");
 await mkdir(sdkExtractDir, { recursive: true });
+await mkdir(staging, { recursive: true });
 
-const res = await fetch(PIN.url, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
-if (!res.ok) {
-  throw new Error(`Failed to download Cubism SDK (${res.status} ${res.statusText})`);
+try {
+  const res = await fetch(PIN.url, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`Failed to download Cubism SDK (${res.status} ${res.statusText})`);
+  }
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (sha256 !== PIN.sha256) {
+    throw new Error(`the archive is ${sha256}, the pin says ${PIN.sha256} — refusing to unpack`);
+  }
+
+  const tmpZip = path.join(workDir, "sdk.zip");
+  await writeFile(tmpZip, bytes);
+  extractZip(tmpZip, sdkExtractDir);
+
+  const sdkRoot = path.join(sdkExtractDir, PIN.release);
+  await copyFile(
+    path.join(sdkRoot, "Core", "live2dcubismcore.js"),
+    path.join(staging, "live2dcubismcore.js"),
+  );
+
+  await build({
+    stdin: {
+      contents: ENTRY,
+      resolveDir: path.join(sdkRoot, "Framework", "src"),
+      loader: "ts",
+    },
+    bundle: true,
+    format: "esm",
+    target: "es2022",
+    outfile: path.join(staging, "framework.js"),
+    logLevel: "warning",
+  });
+
+  await cp(path.join(sdkRoot, "Framework", "Shaders", "WebGL"), path.join(staging, "shaders"), {
+    recursive: true,
+  });
+  await copyFile(path.join(sdkRoot, "Core", "LICENSE.md"), path.join(staging, "Core-LICENSE.md"));
+  await copyFile(
+    path.join(sdkRoot, "Framework", "LICENSE.md"),
+    path.join(staging, "Framework-LICENSE.md"),
+  );
+  await copyFile(path.join(sdkRoot, "NOTICE.md"), path.join(staging, "NOTICE.md"));
+  await writeFile(path.join(staging, ".pinned-sha256"), `${sha256}\n`);
+
+  const backup = `${cubism}.old-${Date.now()}`;
+  const hadExisting = existsSync(cubism);
+  if (hadExisting) await rename(cubism, backup);
+  try {
+    await rename(staging, cubism);
+  } catch (err) {
+    if (hadExisting && !existsSync(cubism) && existsSync(backup)) {
+      await rename(backup, cubism).catch(() => undefined);
+    }
+    throw err;
+  }
+  if (hadExisting) {
+    await rm(backup, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  console.log(`cubism sdk fetched and pinned: ${sha256}`);
+} finally {
+  await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
 }
-const bytes = Buffer.from(await res.arrayBuffer());
-const sha256 = createHash("sha256").update(bytes).digest("hex");
-if (sha256 !== PIN.sha256) {
-  console.error(`the archive is ${sha256}, the pin says ${PIN.sha256} — refusing to unpack`);
-  process.exit(1);
-}
-
-const tmpZip = path.join(vendor, "sdk.zip");
-await writeFile(tmpZip, bytes);
-extractZip(tmpZip, sdkExtractDir);
-
-await copyFile(
-  path.join(sdkRoot, "Core", "live2dcubismcore.js"),
-  path.join(cubism, "live2dcubismcore.js"),
-);
-
-await build({
-  stdin: {
-    contents: ENTRY,
-    resolveDir: path.join(sdkRoot, "Framework", "src"),
-    loader: "ts",
-  },
-  bundle: true,
-  format: "esm",
-  target: "es2022",
-  outfile: path.join(cubism, "framework.js"),
-  logLevel: "warning",
-});
-
-await cp(path.join(sdkRoot, "Framework", "Shaders", "WebGL"), path.join(cubism, "shaders"), {
-  recursive: true,
-});
-
-await copyFile(path.join(sdkRoot, "Core", "LICENSE.md"), path.join(cubism, "Core-LICENSE.md"));
-await copyFile(
-  path.join(sdkRoot, "Framework", "LICENSE.md"),
-  path.join(cubism, "Framework-LICENSE.md"),
-);
-await copyFile(path.join(sdkRoot, "NOTICE.md"), path.join(cubism, "NOTICE.md"));
-
-await writeFile(path.join(cubism, ".pinned-sha256"), `${sha256}\n`);
-await rm(tmpZip, { force: true });
-await rm(sdkExtractDir, { recursive: true, force: true });
-
-console.log(`cubism sdk fetched and pinned: ${sha256}`);

@@ -60,7 +60,7 @@ const COPY = {
     optStateHint: (multi: boolean) =>
       multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
     optSharedLabel: "重置共享数据",
-    optSharedHint: "口粮、代币、签到与共享默认习惯（保留宠物）",
+    optSharedHint: "口粮、代币、挖矿/签到与默认习惯等共享数据（保留宠物）",
     optDriverLabel: "清空驱动目录配置",
     optDriverHint: "Coopanion / Cubism 目录",
     optModelsLabel: "删除已下载的模型",
@@ -97,7 +97,7 @@ const COPY = {
     optStateHint: (multi: boolean) =>
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset shared data",
-    optSharedHint: "Shared food, coins, check-ins, and default habits (keeps pets)",
+    optSharedHint: "Shared food, coins, mining/check-ins, and default habits (keeps pets)",
     optDriverLabel: "Clear driver paths",
     optDriverHint: "Coopanion / Cubism folders",
     optModelsLabel: "Delete downloaded models",
@@ -148,7 +148,11 @@ export function PetIdentityCard({
     setActiveAgentId(state.agentId ?? "");
     void (async () => {
       try {
-        const pid = await resolveDefaultProjectId(state.projectId);
+        // Bound pets without an explicit projectId resolve to `default_project` (matching
+        // `resolvePetAgent` in agent-chat.ts); only discover a default project for unbound pets.
+        const pid = state.agentId
+          ? state.projectId?.trim() || "default_project"
+          : await resolveDefaultProjectId(state.projectId);
         if (cancelled) return;
         setProjectId(pid);
         const list = await listProjectAgents(pid);

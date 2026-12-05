@@ -79,18 +79,20 @@ describe("coopanionPackRoutes", () => {
     }
   });
 
-  it("answers 404 through a symlink that leaves the installation", async (ctx) => {
+  it("answers 404 through a symlink that leaves the installation", async () => {
     const dir = await pack();
     const outside = await mkdtemp(path.join(tmpdir(), "pet-outside-"));
     await writeFile(path.join(outside, "secret"), "no");
-    try {
-      await symlink(path.join(outside, "secret"), path.join(dir, "link"));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code === "EPERM") ctx.skip();
-      throw err;
-    }
     const app = coopanionPackRoutes({ settings: () => ({ packDir: dir }) });
-    expect((await drive(app, "link")).status).toBe(404);
+    if (process.platform === "win32") {
+      // Directory junctions work without admin/Developer Mode privileges on Windows and still
+      // exercise the real realpath containment rejection.
+      await symlink(outside, path.join(dir, "link"), "junction");
+      expect((await drive(app, "link/secret")).status).toBe(404);
+    } else {
+      await symlink(path.join(outside, "secret"), path.join(dir, "link"));
+      expect((await drive(app, "link")).status).toBe(404);
+    }
   });
 
   it("answers 404 on a path that does not exist or is a directory", async () => {
