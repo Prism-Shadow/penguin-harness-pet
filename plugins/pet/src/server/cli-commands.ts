@@ -121,11 +121,13 @@ export function registerPetCommands(
       const stored = (hasMulti ? active.fullness : (active.fullness ?? doc.pet?.fullness)) ?? 0;
       const nextFullness = Math.min(100, Math.max(0, stored + FULLNESS_PER_PORTION * portions));
       const nextFood = food - portions;
-      const patch: Record<string, unknown> = {
-        pet: { fullness: nextFullness, food: nextFood },
-        ...(hasMulti || doc.shared ? { shared: { food: nextFood } } : {}),
-        ...(activeId !== null ? { pets: { [activeId]: { fullness: nextFullness } } } : {}),
-      };
+      const patch: Record<string, unknown> =
+        hasMulti && activeId !== null
+          ? { shared: { food: nextFood }, pets: { [activeId]: { fullness: nextFullness } } }
+          : {
+              pet: { fullness: nextFullness, food: nextFood },
+              ...(doc.shared ? { shared: { food: nextFood } } : {}),
+            };
       const next = state.merge(patch) as PetState;
       const after = resolveActive(next);
       process.stdout.write(
@@ -141,11 +143,10 @@ export function registerPetCommands(
     .argument("<name>", zh ? "宠物的名字" : "the pet's name")
     .action((name: string) => {
       const doc = state.read() as PetState;
-      const { activeId } = resolveActive(doc);
-      state.merge({
-        pet: { name },
-        ...(activeId !== null ? { pets: { [activeId]: { name } } } : {}),
-      });
+      const { activeId, hasMulti } = resolveActive(doc);
+      state.merge(
+        hasMulti && activeId !== null ? { pets: { [activeId]: { name } } } : { pet: { name } },
+      );
       process.stdout.write(zh ? `它现在叫 ${name}\n` : `It is now named ${name}\n`);
     });
 
@@ -155,11 +156,12 @@ export function registerPetCommands(
     .argument("<text>", zh ? "要说的话" : "the line to say")
     .action((text: string) => {
       const doc = state.read() as PetState;
-      const { activeId } = resolveActive(doc);
-      state.merge({
-        mood: { bubble: text, doing: "idle" },
-        ...(activeId !== null ? { pets: { [activeId]: { mood: { bubble: text, doing: "idle" } } } } : {}),
-      });
+      const { activeId, hasMulti } = resolveActive(doc);
+      state.merge(
+        hasMulti && activeId !== null
+          ? { pets: { [activeId]: { mood: { bubble: text, doing: "idle" } } } }
+          : { mood: { bubble: text, doing: "idle" } },
+      );
       process.stdout.write(zh ? `它说：${text}\n` : `It says: ${text}\n`);
     });
 

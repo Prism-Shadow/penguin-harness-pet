@@ -4,10 +4,94 @@
  * while supporting multiple raised companions (`pets: Record<string, PetRecord>`) sharing
  * wallet, pantry, check-in, and default roam/chatter settings (`shared`).
  */
-import type { PetChatDoc } from "./agent-chat.js";
-import type { PanelFigureState, RoamArea, TalkFreq } from "./types.js";
+import { describeActiveCharacter, figureNameKey, type PetChatDoc } from "./agent-chat.js";
+import type { PanelFigureState, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { localDay } from "./usage.js";
 
 export const STARTER_FOOD = 3;
+export const FULLNESS_PER_FEED = 20;
+
+export function detectLanguage(): PetLanguage {
+  if (typeof document !== "undefined") {
+    const lang = document.documentElement.lang?.toLowerCase() ?? "";
+    if (lang.startsWith("en")) return "en";
+    if (lang.startsWith("zh")) return "zh";
+  }
+  if (typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en")) {
+    return "en";
+  }
+  return "zh";
+}
+
+function streakForDoc(
+  checkin: { last?: string; streak?: number } | undefined,
+  today: string,
+): { checkedInToday: boolean; streak: number } {
+  const last = typeof checkin?.last === "string" ? checkin.last : "";
+  const rawStreak =
+    typeof checkin?.streak === "number" && checkin.streak > 0 ? Math.floor(checkin.streak) : 0;
+  if (last === today) {
+    return { checkedInToday: true, streak: Math.max(1, rawStreak) };
+  }
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (last === localDay(yesterday)) {
+    return { checkedInToday: false, streak: rawStreak };
+  }
+  return { checkedInToday: false, streak: 0 };
+}
+
+export function displayNameForPet(pet: PetRecord, language: PetLanguage): string {
+  const figName = pet.figureNames?.[figureNameKey(pet.figure)];
+  if (typeof figName === "string" && figName.trim() !== "") return figName.trim();
+  if (typeof pet.name === "string" && pet.name.trim() !== "") return pet.name.trim();
+  if (pet.figure) {
+    return describeActiveCharacter(petRecordAsChatDoc(pet), language).displayName;
+  }
+  return language === "zh" ? "宠物" : "Pet";
+}
+
+export function panelStateForPet(
+  pet: PetRecord,
+  shared: NormalizedShared,
+  petCount: number,
+  ui: {
+    resting: boolean;
+    menuAt: { x: number; y: number } | null;
+    language: PetLanguage;
+  },
+): PanelState {
+  const today = localDay(new Date());
+  const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
+  const habits = resolveEffectiveHabits(pet, shared);
+  const doing =
+    typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
+  return {
+    petId: pet.id,
+    petCount,
+    visible: pet.visible !== false,
+    name: displayNameForPet(pet, ui.language),
+    fullness:
+      typeof pet.fullness === "number" ? Math.min(100, Math.max(0, Math.round(pet.fullness))) : 80,
+    food: shared.food,
+    coins: shared.coins,
+    doing,
+    resting: ui.resting,
+    area: habits.area,
+    talk: habits.talk,
+    sharedArea: shared.area,
+    sharedTalk: shared.talk,
+    inheritsArea: habits.inheritsArea,
+    inheritsTalk: habits.inheritsTalk,
+    language: ui.language,
+    ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
+    ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
+    ...(pet.figure ? { figure: pet.figure } : {}),
+    checkedInToday,
+    streak,
+    menuAt: ui.menuAt,
+  };
+}
 
 export interface SharedPetDoc {
   food?: number;
@@ -286,17 +370,28 @@ export function buildMultiPetPatch(
 ): Record<string, unknown> {
   const pool = normalizeMultiPet(doc);
   const target = pool.pets.find((p) => p.id === petId);
-  const isPrimary =
-    pool.activePetId === null || petId === pool.activePetId || changes.makeActive === true;
   const out: Record<string, unknown> = {};
 
-  if (changes.shared && Object.keys(changes.shared).length > 0) {
-    out.shared = changes.shared;
+  // When migrating a legacy single-pet document into `{ shared, pets, activePetId }` on the
+  // first write, materialize every legacy pet & shared field once and retire `doc.pet` / `doc.mood`
+  // so no dual-write mirroring is needed afterwards.
+  const migratingFromLegacy = doc.pets === undefined && (pool.pets.length > 0 || doc.pet !== undefined);
+  const sharedPatch: Record<string, unknown> = {};
+  if (migratingFromLegacy && doc.pet) {
+    const legacy = doc.pet;
+    const rawShared = doc.shared ?? {};
+    for (const key of ["food", "coins", "mined", "gift", "checkin", "area", "talk"] as const) {
+      if (legacy[key] !== undefined && rawShared[key] === undefined) {
+        sharedPatch[key] = legacy[key];
+      }
+    }
   }
-
-  // When migrating a legacy single-pet document into `pets` on the first write, materialize every
-  // existing legacy pet record so neither a partial update nor creating a second pet drops it.
-  const migratingFromLegacy = doc.pets === undefined && pool.pets.length > 0;
+  if (changes.shared) {
+    Object.assign(sharedPatch, changes.shared);
+  }
+  if (Object.keys(sharedPatch).length > 0) {
+    out.shared = sharedPatch;
+  }
 
   if (changes.pet || changes.mood) {
     const petsPatch: Record<string, unknown> = {};
@@ -332,26 +427,9 @@ export function buildMultiPetPatch(
   if (changes.makeActive) {
     out.activePetId = petId;
   }
-
-  // Keep legacy `pet` & `mood` mirrored for the primary pet and shared fields.
-  const legacyPetPatch: Record<string, unknown> = {};
-  if (isPrimary && changes.pet) {
-    Object.assign(legacyPetPatch, changes.pet);
-  }
-  if (changes.shared) {
-    for (const key of ["food", "coins", "mined", "gift", "checkin"] as const) {
-      if (key in changes.shared) legacyPetPatch[key] = changes.shared[key];
-    }
-    if (isPrimary) {
-      if ("area" in changes.shared && !target?.area) legacyPetPatch.area = changes.shared.area;
-      if ("talk" in changes.shared && !target?.talk) legacyPetPatch.talk = changes.shared.talk;
-    }
-  }
-  if (Object.keys(legacyPetPatch).length > 0) {
-    out.pet = legacyPetPatch;
-  }
-  if (isPrimary && changes.mood) {
-    out.mood = changes.mood;
+  if (migratingFromLegacy) {
+    out.pet = null;
+    out.mood = null;
   }
 
   return out;

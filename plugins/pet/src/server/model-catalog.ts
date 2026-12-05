@@ -24,6 +24,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { BUILTIN_CHARACTERS, type BuiltinCharacterMeta } from "../web/builtin-characters.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -118,42 +119,35 @@ const MAX_DOWNLOAD_REDIRECTS = 5;
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
-function coopanionRecipe(
-  id: string,
-  name: string,
-  nameZh: string,
-  description: string,
-  pack: string,
-): PetModelRecipe {
+function recipeFromCharacter(char: BuiltinCharacterMeta): PetModelRecipe {
+  if (char.pack !== undefined) {
+    return {
+      id: char.id,
+      name: char.name,
+      nameZh: char.nameZh,
+      description: char.summary,
+      engine: "Coopanion",
+      engineId: "coopanion",
+      driver: DRIVER_BY_ENGINE.coopanion,
+      pack: char.pack,
+      sourceKey: "coopanion-tarball",
+      sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
+      sourceUrl: COOPANION_SOURCE_URL,
+      previewPageUrl: `${COOPANION_WEB_TREE_URL}/${char.pack}`,
+      downloadUrl: COOPANION_TARBALL_URL,
+      sha256: COOPANION_TARBALL_SHA256,
+      licenseNote: COOPANION_LICENSE,
+    };
+  }
   return {
-    id,
-    name,
-    nameZh,
-    description,
-    engine: "Coopanion",
-    engineId: "coopanion",
-    driver: DRIVER_BY_ENGINE.coopanion,
-    pack,
-    sourceKey: "coopanion-tarball",
-    sourceLabel: `Pal-AI-Lab/Coopanion ${COOPANION_TAG}`,
-    sourceUrl: COOPANION_SOURCE_URL,
-    previewPageUrl: `${COOPANION_WEB_TREE_URL}/${pack}`,
-    downloadUrl: COOPANION_TARBALL_URL,
-    sha256: COOPANION_TARBALL_SHA256,
-    licenseNote: COOPANION_LICENSE,
-  };
-}
-
-function cubismRecipe(id: string, name: string, nameZh: string, sampleDir: string): PetModelRecipe {
-  return {
-    id,
-    name,
-    nameZh,
-    description: "Live2D official sample",
+    id: char.id,
+    name: char.name,
+    nameZh: char.nameZh,
+    description: char.summary,
     engine: "Live2D Cubism 5",
     engineId: "cubism",
     driver: DRIVER_BY_ENGINE.cubism,
-    sampleDir,
+    ...(char.sampleDir ? { sampleDir: char.sampleDir } : {}),
     sourceKey: "cubism-sdk-zip",
     sourceLabel: "Live2D SDK 5-r.5",
     sourceUrl: CUBISM_SOURCE_URL,
@@ -164,14 +158,8 @@ function cubismRecipe(id: string, name: string, nameZh: string, sampleDir: strin
   };
 }
 
-export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] = [
-  coopanionRecipe("coopanion-whale", "Sakana", "大肥鱼", "Chibi whale girl", "whale"),
-  coopanionRecipe("coopanion-little-gemini", "Little Gemini", "小哈基米", "Chibi cat girl", "little-gemini"),
-  coopanionRecipe("coopanion-coo", "Coo", "Coo", "Minimalist C-shaped pet", "coo"),
-  cubismRecipe("cubism-haru", "Haru", "小春", "Haru"),
-  cubismRecipe("cubism-hiyori", "Hiyori", "日和", "Hiyori"),
-  cubismRecipe("cubism-mao", "Mao", "真央", "Mao"),
-];
+export const BUILTIN_MODEL_RECIPES: readonly PetModelRecipe[] =
+  BUILTIN_CHARACTERS.map(recipeFromCharacter);
 
 export function defaultModelsRoot(): string {
   const fromEnv = process.env.PENGUIN_PET_MODELS_DIR?.trim();

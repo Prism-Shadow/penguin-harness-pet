@@ -292,8 +292,7 @@ describe("the code half", () => {
     });
 
     await capture(() => program.parseAsync(["name", "Mochi"], { from: "user" }));
-    expect(state.merges[1]).toMatchObject({
-      pet: { name: "Mochi" },
+    expect(state.merges[1]).toEqual({
       pets: { "default_project/pet": { name: "Mochi" } },
     });
   });

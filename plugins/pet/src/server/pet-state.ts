@@ -225,7 +225,7 @@ export function mergePetState(
           mergedShared.coins = coins;
           mergedShared.food = food;
         }
-        if (isObject(out.pet)) {
+        if (!isObject(out.pets) && isObject(out.pet)) {
           out.pet = {
             ...(out.pet as Record<string, unknown>),
             ...(mergedShared.mined !== undefined ? { mined: mergedShared.mined } : {}),
