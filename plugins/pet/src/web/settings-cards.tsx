@@ -232,7 +232,7 @@ export function PetIdentityCard({
                   <option value={activeAgentId}>{badgeText}</option>
                 ) : (
                   <>
-                    {!activeAgentId && <option value="">{copy.agentUnbound}</option>}
+                    {!currentAgent && <option value={activeAgentId}>{badgeText}</option>}
                     {agents.map((a) => (
                       <option key={a.agentId} value={a.agentId}>
                         {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}

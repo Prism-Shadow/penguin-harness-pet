@@ -163,7 +163,13 @@ try {
     await rename(staging, cubism);
   } catch (err) {
     if (hadExisting && !existsSync(cubism) && existsSync(backup)) {
-      await rename(backup, cubism).catch(() => undefined);
+      try {
+        await rename(backup, cubism);
+      } catch (rollbackErr) {
+        console.error(
+          `[fetch-cubism] Failed to restore ${cubism} from ${backup}: ${rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)}`,
+        );
+      }
     }
     throw err;
   }

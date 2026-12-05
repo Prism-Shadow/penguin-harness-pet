@@ -27,7 +27,7 @@
     "directory": "plugins/pet-live2d-cubism"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24.5.0"
   },
   "main": "./dist/index.js",
   "browser": "./src/web/index.ts",
