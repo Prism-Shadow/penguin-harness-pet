@@ -1,0 +1,403 @@
+/**
+ * End-to-end release compatibility test: downloads and boots the latest published
+ * `Prism-Shadow/penguin-harness` GitHub Release in an isolated temp `PENGUIN_HOME`, installs
+ * all three pet plugins (either published GitHub Release tarballs via `PENGUIN_PET_RELEASE_TAG`
+ * or the local built `plugins/*` directories), and drives a real Chromium browser through
+ * onboarding, Coopanion WebGL rendering, multi-pet persistence, and Danger Zone cleanup.
+ */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser } from "playwright-core";
+import { describe, expect, it } from "vitest";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HARNESS_REPO = "Prism-Shadow/penguin-harness";
+const PET_REPO = "Prism-Shadow/penguin-harness-pet";
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close(() => reject(new Error("failed to allocate free port")));
+        return;
+      }
+      const { port } = addr;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function extractArchive(archive: string, destDir: string): void {
+  if (process.platform === "win32") {
+    const winTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    execFileSync(winTar, ["-xf", archive, "-C", destDir], { stdio: "inherit" });
+    return;
+  }
+  execFileSync("tar", ["-xf", archive, "-C", destDir], { stdio: "inherit" });
+}
+
+function releaseAssetName(): string {
+  if (process.platform === "win32") return "penguin-win32-x64.zip";
+  if (process.platform === "darwin") {
+    return process.arch === "arm64" ? "penguin-darwin-arm64.tar.gz" : "penguin-darwin-x64.tar.gz";
+  }
+  return process.arch === "arm64" ? "penguin-linux-arm64.tar.gz" : "penguin-linux-x64.tar.gz";
+}
+
+async function resolveLatestHarnessTag(): Promise<string> {
+  if (process.env.PENGUIN_RELEASE_TAG?.trim()) {
+    return process.env.PENGUIN_RELEASE_TAG.trim();
+  }
+  // Use the web redirect instead of api.github.com to avoid unauthenticated API rate limits.
+  const res = await fetch(`https://github.com/${HARNESS_REPO}/releases/latest`, {
+    method: "HEAD",
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+  });
+  const location = res.headers.get("location") ?? "";
+  const match = location.match(/\/releases\/tag\/([^/?#]+)$/);
+  if (!match?.[1]) {
+    throw new Error(`Failed to resolve latest ${HARNESS_REPO} release (${res.status} ${location})`);
+  }
+  return decodeURIComponent(match[1]);
+}
+
+async function ensurePublishedHarness(tag: string): Promise<{
+  penguinDir: string;
+  nodeBin: string;
+  cliEntry: string;
+  webDist: string;
+}> {
+  const cacheDir = path.join(os.tmpdir(), "penguin-release-e2e", tag);
+  const payloadDir = path.join(cacheDir, "payload");
+  const penguinDir = path.join(payloadDir, "penguin");
+  const nodeBin =
+    process.platform === "win32"
+      ? path.join(penguinDir, "node", "node.exe")
+      : path.join(penguinDir, "node", "bin", "node");
+  const cliEntry = path.join(penguinDir, "lib", "dist", "penguin.js");
+  const webDist = path.join(penguinDir, "web");
+
+  if (!existsSync(cliEntry)) {
+    await mkdir(cacheDir, { recursive: true });
+    const assetName = releaseAssetName();
+    const archivePath = path.join(cacheDir, assetName);
+    if (!existsSync(archivePath)) {
+      const url = `https://github.com/${HARNESS_REPO}/releases/download/${encodeURIComponent(tag)}/${assetName}`;
+      const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(300_000) });
+      if (!res.ok) throw new Error(`Failed to download ${url} (${res.status})`);
+      await writeFile(archivePath, Buffer.from(await res.arrayBuffer()));
+    }
+    const appDir = path.join(cacheDir, "app");
+    if (!existsSync(appDir)) {
+      await mkdir(appDir, { recursive: true });
+      extractArchive(archivePath, appDir);
+    }
+    const innerPayload = existsSync(path.join(appDir, "payload.zip"))
+      ? path.join(appDir, "payload.zip")
+      : path.join(appDir, "payload.tar.gz");
+    await mkdir(payloadDir, { recursive: true });
+    extractArchive(innerPayload, payloadDir);
+  }
+
+  return {
+    penguinDir,
+    nodeBin: existsSync(nodeBin) ? nodeBin : process.execPath,
+    cliEntry,
+    webDist,
+  };
+}
+
+async function launchBrowser(): Promise<Browser> {
+  const headless = process.env.PENGUIN_E2E_HEADFUL !== "1";
+  const args = ["--use-gl=angle", "--enable-webgl"];
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    return chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+      headless,
+      args,
+    });
+  }
+  for (const channel of ["chrome", "msedge"] as const) {
+    try {
+      return await chromium.launch({ channel, headless, args });
+    } catch {
+      // Try next system browser channel.
+    }
+  }
+  return chromium.launch({ headless, args });
+}
+
+async function waitForClaimToken(
+  serverLogs: string[],
+  proc: ChildProcess,
+  timeoutMs = 60_000,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      throw new Error(`Published penguin server exited early with code ${proc.exitCode}`);
+    }
+    const joined = serverLogs.join("");
+    const match = joined.match(/\/api\/auth\/claim\?token=([A-Za-z0-9_-]+)\s/);
+    if (match?.[1]) return match[1];
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Published penguin server did not emit an auth claim link within ${timeoutMs}ms`);
+}
+
+async function waitForPluginActive(
+  base: string,
+  projectId: string,
+  authHeaders: Record<string, string>,
+  name: string,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastState = "absent";
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(
+        `${base}/api/projects/${encodeURIComponent(projectId)}/plugins/installed`,
+        {
+          headers: authHeaders,
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      if (res.ok) {
+        const body = (await res.json()) as {
+          plugins?: Array<{ specifier?: string; active?: boolean; error?: string }>;
+        };
+        const row = (body.plugins ?? []).find((p) => p.specifier === name);
+        if (row?.active === true) return;
+        if (row?.error) throw new Error(`Plugin ${name} failed to activate: ${row.error}`);
+        lastState = row ? `active=${String(row.active)}` : "absent";
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Plugin ")) throw err;
+      // Server momentarily resets connections while HMR swaps in the newly installed plugin.
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`Plugin ${name} did not become active within ${timeoutMs}ms (${lastState})`);
+}
+
+describe("pet e2e against latest published PenguinHarness release", () => {
+  it("loads and runs all three pet plugins on the latest published PenguinHarness release", async () => {
+    const harnessTag = await resolveLatestHarnessTag();
+    const { nodeBin, cliEntry, webDist } = await ensurePublishedHarness(harnessTag);
+    const penguinHome = await mkdtemp(path.join(os.tmpdir(), "penguin-pet-release-home-"));
+    const port = await freePort();
+    // PenguinHarness serves the app API on `localhost` and isolates `127.0.0.1` as the preview host.
+    const base = `http://localhost:${port}`;
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PENGUIN_HOME: penguinHome,
+      PENGUIN_WEB_DIST: webDist,
+      NODE_USE_ENV_PROXY: "1",
+    };
+
+    const serverLogs: string[] = [];
+    const server = spawn(nodeBin, [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    server.stdout?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
+    server.stderr?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
+
+    let browser: Browser | null = null;
+    try {
+      // Wait for the server's first-login claim link and exchange it for an admin session cookie.
+      const claimToken = await waitForClaimToken(serverLogs, server);
+      const claimRes = await fetch(`${base}/api/auth/claim?token=${encodeURIComponent(claimToken)}`, {
+        redirect: "manual",
+      });
+      const rawCookie = claimRes.headers.get("set-cookie");
+      expect(rawCookie).toBeTruthy();
+      const cookiePair = rawCookie!.split(";")[0]!;
+      const [cookieName, cookieValue] = cookiePair.split("=");
+      const authHeaders = { cookie: cookiePair };
+
+      const prefsRes = await fetch(`${base}/api/me/prefs`, {
+        method: "PUT",
+        headers: { ...authHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ lang: "en" }),
+      });
+      expect(prefsRes.ok).toBe(true);
+
+      const projectsBody = (await (
+        await fetch(`${base}/api/projects`, { headers: authHeaders })
+      ).json()) as { projects?: Array<{ projectId: string }> };
+      let projectId = projectsBody.projects?.[0]?.projectId;
+      if (!projectId) {
+        projectId = "pet-release-e2e";
+        const created = await fetch(`${base}/api/projects`, {
+          method: "POST",
+          headers: { ...authHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ projectId }),
+        });
+        expect(created.ok).toBe(true);
+      }
+
+      // 1. Install all three pet plugins (published release tarballs when PENGUIN_PET_RELEASE_TAG
+      //    is set, otherwise local built plugin packages via the published CLI's real installer).
+      const petTag = process.env.PENGUIN_PET_RELEASE_TAG?.trim();
+      const petVersion = petTag ? petTag.replace(/^v/, "") : "";
+      const targets = [
+        {
+          name: "@penguinharness/pet",
+          dir: path.join(REPO_ROOT, "plugins", "pet"),
+          tarball: `penguinharness-pet-${petVersion}.tgz`,
+        },
+        {
+          name: "@penguinharness/pet-live2d-coopanion",
+          dir: path.join(REPO_ROOT, "plugins", "pet-live2d-coopanion"),
+          tarball: `penguinharness-pet-live2d-coopanion-${petVersion}.tgz`,
+        },
+        {
+          name: "@penguinharness/pet-live2d-cubism",
+          dir: path.join(REPO_ROOT, "plugins", "pet-live2d-cubism"),
+          tarball: `penguinharness-pet-live2d-cubism-${petVersion}.tgz`,
+        },
+      ];
+
+      for (const target of targets) {
+        const specifier = petTag
+          ? `https://github.com/${PET_REPO}/releases/download/${encodeURIComponent(petTag)}/${target.tarball}`
+          : target.dir;
+        execFileSync(
+          nodeBin,
+          [
+            cliEntry,
+            "plugin",
+            "install",
+            specifier,
+            "--project-id",
+            projectId,
+            "--server",
+            base,
+            ...(petTag ? [] : ["--overwrite"]),
+          ],
+          { env, stdio: "inherit", timeout: 120_000 },
+        );
+        await waitForPluginActive(base, projectId, authHeaders, target.name);
+      }
+
+      const vendorRes = await fetch(
+        `${base}/api/plugins/@penguinharness/pet-live2d-cubism/vendor/live2dcubismcore.js`,
+        { headers: authHeaders },
+      );
+      expect(vendorRes.status).toBe(200);
+
+      // 2. Drive real Chromium browser against the published PenguinHarness server.
+      browser = await launchBrowser();
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await context.addCookies([
+        { name: cookieName!, value: cookieValue!, url: base },
+      ]);
+      const page = await context.newPage();
+      const pageErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+
+      // Onboarding -> create Pet #1 (Sakana) with Coopanion model -> verify real WebGL canvas.
+      await page.goto(`${base}/pet`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 30_000 });
+      await page.getByPlaceholder("Pet name").fill("Sakana");
+      await page.getByRole("button", { name: "Complete setup" }).click();
+
+      await page.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 90_000 });
+      await page
+        .locator('[data-pet-stage][data-pet-figure-ready="true"]')
+        .first()
+        .waitFor({ state: "visible", timeout: 60_000 });
+      const canvasSize = await page
+        .locator('[data-pet-driver-mount="@penguinharness/pet-live2d-coopanion"] canvas')
+        .first()
+        .evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
+      expect(canvasSize.w).toBeGreaterThan(0);
+      expect(canvasSize.h).toBeGreaterThan(0);
+
+      // 3. Create Pet #2 (Mochi), rename to Mochi2, feed, reload, verify canonical state.
+      await page.locator("[data-pet-new-btn]").click();
+      await page.locator("[data-pet-creator]").waitFor({ state: "visible", timeout: 20_000 });
+      await page.getByPlaceholder("Pet name").fill("Mochi");
+      await page.getByRole("button", { name: "Create pet" }).click();
+
+      await page.locator("[data-pet-roster]").waitFor({ state: "visible", timeout: 60_000 });
+      await page.locator("[data-pet-actor]").nth(1).waitFor({ state: "attached", timeout: 10_000 });
+      expect(await page.locator("[data-pet-actor]").count()).toBe(2);
+
+      await page.getByRole("tab", { name: "Settings" }).click();
+      const identity = page.locator("[data-pet-identity-card]");
+      await identity.waitFor({ state: "visible", timeout: 15_000 });
+      await identity.locator("input").first().fill("Mochi2");
+      await identity.getByRole("button", { name: "Save" }).click();
+
+      await page.getByRole("tab", { name: "Overview" }).click();
+      await page.getByRole("button", { name: "Feed +20" }).click();
+      await page.locator("text=2 portions").waitFor({ state: "visible", timeout: 10_000 });
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator("[data-pet-roster]").waitFor({ state: "visible", timeout: 30_000 });
+      const stateAfterReload = (await (
+        await fetch(`${base}/api/plugins/@penguinharness/pet/state`, { headers: authHeaders })
+      ).json()) as {
+        state: {
+          shared?: { food?: number };
+          pets?: Record<string, { name?: string }>;
+          pet?: unknown;
+        };
+      };
+      expect(stateAfterReload.state.pet).toBeUndefined();
+      expect(
+        Object.values(stateAfterReload.state.pets ?? {})
+          .map((p) => p.name)
+          .sort(),
+      ).toEqual(["Mochi2", "Sakana"]);
+      expect(stateAfterReload.state.shared?.food).toBe(2);
+
+      // 4. Danger Zone scoped delete (no ghost resurrection) + full reset to onboarding.
+      await page.getByRole("tab", { name: "Shared & Data" }).click();
+      await page.locator("[data-pet-danger-zone]").waitFor({ state: "visible", timeout: 15_000 });
+      await page.getByRole("checkbox", { name: "Delete pet (Mochi2)" }).click();
+      await page.locator("[data-pet-danger-clean]").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
+      await page.locator("[data-pet-roster]").waitFor({ state: "hidden", timeout: 15_000 });
+      await page.locator("[data-pet-actor]").nth(1).waitFor({ state: "detached", timeout: 10_000 });
+
+      await page.waitForTimeout(3_500);
+      expect(await page.locator("[data-pet-actor]").count()).toBe(1);
+
+      await page.getByRole("checkbox", { name: "Reset current pet" }).click();
+      await page.locator("[data-pet-danger-clean]").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
+      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 15_000 });
+      await page.locator("[data-pet-actor]").first().waitFor({ state: "detached", timeout: 10_000 });
+      expect(await page.locator("[data-pet-actor]").count()).toBe(0);
+
+      expect(pageErrors).toEqual([]);
+    } catch (err) {
+      if (serverLogs.length > 0) {
+        console.error("[pet-release-e2e] server logs:\n" + serverLogs.join("").slice(-3000));
+      }
+      throw err;
+    } finally {
+      await browser?.close().catch(() => undefined);
+      if (server.exitCode === null) {
+        server.kill();
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      await rm(penguinHome, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }, 480_000);
+});
