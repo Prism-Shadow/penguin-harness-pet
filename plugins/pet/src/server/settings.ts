@@ -26,7 +26,7 @@ export interface PetStateChannel {
 /** The key one plugin package's state lives under in the settings store. */
 export const petStateKey = (pkg: string): string => `plugin-state:${pkg}`;
 
-/** The settings store keys owned by the pet's companion Live2D drivers. */
+/** Only reset legacy Pet-owned groups, never shared live2d-* driver settings. */
 export const PET_DRIVER_CONFIG_KEYS = [
   "plugin-config:pet-live2d-coopanion",
   "plugin-config:pet-live2d-cubism",

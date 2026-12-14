@@ -2,13 +2,13 @@
  * `PetWebModule` — the pet plugin's Web UI Module.
  *
  * Contributes the persistent pet stage overlay to `WebAppModule.layers` and the `/pet`
- * dashboard page to `WebAppModule.pages`, and collects figure drivers contributed by
- * companion modules (`@penguinharness/pet-live2d-cubism`, `@penguinharness/pet-live2d-coopanion`)
- * on `PetWebModule.drivers`.
+ * dashboard page to WebAppModule. The Live2D runtime owns official figure
+ * drivers. The old local slot is retained for Pet-specific third-party extensions.
  */
 import { createElement, type ComponentType } from "react";
-import { Bind, Module, Provide, type ClassCtx } from "@prismshadow/penguin-core/kernel";
+import { Bind, Module, Provide, Use, type ClassCtx } from "@prismshadow/penguin-core/kernel";
 import {
+  Live2DSource,
   clearPetFigureDrivers,
   PetFigureDrivers,
   registerPetFigureDriver,
@@ -51,6 +51,7 @@ import { PetStageLayer } from "./stage-layer.js";
   },
 })
 export class PetWebModule {
+  @Use() live2d!: Live2DSource;
   @Provide() drivers!: PetFigureDrivers;
   @Bind("pet.layer") layer: ComponentType = PetStageLayer;
   @Bind("pet.page") page: ComponentType = PetPage;
@@ -67,6 +68,12 @@ export class PetWebModule {
         registerPetFigureDriver(data.driver, code);
       }
     }
+    for (const id of this.live2d?.listLive2D() ?? []) {
+      const factory = this.live2d.resolveLive2D(id);
+      if (!factory) continue;
+      instanceDrivers.set(id, factory);
+      registerPetFigureDriver(id, factory);
+    }
     const drivers: PetFigureDrivers = {
       resolve: (driver: string) => instanceDrivers.get(driver),
       list: () => [...instanceDrivers.keys()],
@@ -77,4 +84,3 @@ export class PetWebModule {
     };
   }
 }
-

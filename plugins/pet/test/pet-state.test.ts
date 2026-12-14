@@ -86,16 +86,19 @@ describe("mergePetState", () => {
     expect(next).toEqual({ pets: { a: { id: "a", mood: { doing: "idle" } } } });
 
     // Clearing a bubble for a pet that was already deleted (or prototype key) must not recreate a stub.
-    expect(
-      mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } }),
-    ).toEqual({ pets: {} });
+    expect(mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } })).toEqual({
+      pets: {},
+    });
     expect(
       mergePetState({ pets: {} }, { pets: { constructor: { mood: { bubble: null } } } }),
     ).toEqual({ pets: {} });
 
     // Server-side hunger decay only updates existing pets, deduplicates rapid multi-tab ticks,
     // and never resurrects deleted ones.
-    const decayedOnce = mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 });
+    const decayedOnce = mergePetState(
+      { pets: { a: { id: "a", fullness: 50 } } },
+      { decayFullness: 1 },
+    );
     expect(decayedOnce).toMatchObject({ pets: { a: { id: "a", fullness: 49 } } });
     const decayedTwice = mergePetState(decayedOnce, { decayFullness: 1 });
     expect(decayedTwice).toEqual(decayedOnce);
@@ -221,6 +224,7 @@ describe("the pet's state routes", () => {
   it("selectively cleans chat session, companion state, driver configs, and downloaded models", async () => {
     const store = new Map<string, string>([
       ["plugin-config:pet-live2d-coopanion", JSON.stringify({ packDir: "/tmp/whale" })],
+      ["plugin-config:live2d-cubism", JSON.stringify({ modelDir: "/shared/model" })],
       ["plugin-config:pet-live2d-cubism", JSON.stringify({ modelDir: "/tmp/haru" })],
     ]);
     const settings = fakeSettings(store);
@@ -301,6 +305,7 @@ describe("the pet's state routes", () => {
       ]);
       expect(store.get("plugin-config:pet-live2d-coopanion")).toBe("{}");
       expect(store.get("plugin-config:pet-live2d-cubism")).toBe("{}");
+      expect(store.get("plugin-config:live2d-cubism")).toContain("/shared/model");
       expect(body.cleaned.removedModelDirs).toEqual([path.join(tmpRoot, "coopanion")]);
       expect(existsSync(path.join(tmpRoot, "coopanion"))).toBe(false);
       expect(existsSync(path.join(tmpRoot, "custom-keep", "keep.txt"))).toBe(true);

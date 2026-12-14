@@ -43,15 +43,15 @@ export interface AgentOption {
 
 export const ENGINE_META = {
   coopanion: {
-    driver: "@penguinharness/pet-live2d-coopanion",
-    serverModule: "PetLive2dCoopanion",
-    configGroup: "pet-live2d-coopanion",
+    driver: "@penguinharness/live2d-coopanion",
+    serverModule: "Live2dCoopanion",
+    configGroup: "live2d-coopanion",
     dirKey: "packDir",
   },
   cubism: {
-    driver: "@penguinharness/pet-live2d-cubism",
-    serverModule: "PetLive2dCubism",
-    configGroup: "pet-live2d-cubism",
+    driver: "@penguinharness/live2d-cubism",
+    serverModule: "Live2dCubism",
+    configGroup: "live2d-cubism",
     dirKey: "modelDir",
   },
 } as const;

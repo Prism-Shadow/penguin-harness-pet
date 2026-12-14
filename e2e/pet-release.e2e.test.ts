@@ -1,7 +1,7 @@
 /**
  * End-to-end release compatibility test: downloads and boots the latest published
  * `Prism-Shadow/penguin-harness` GitHub Release in an isolated temp `PENGUIN_HOME`, installs
- * all three pet plugins (either published GitHub Release tarballs via `PENGUIN_PET_RELEASE_TAG`
+ * Pet and the three Live2D plugins (either published GitHub Release tarballs via `PENGUIN_PET_RELEASE_TAG`
  * or the local built `plugins/*` directories), and drives a real Chromium browser through
  * onboarding, Coopanion WebGL rendering, multi-pet persistence, and Danger Zone cleanup.
  */
@@ -192,7 +192,7 @@ async function waitForPluginActive(
 }
 
 describe("pet e2e against latest published PenguinHarness release", () => {
-  it("loads and runs all three pet plugins on the latest published PenguinHarness release", async () => {
+  it("loads and runs Pet and the three Live2D plugins on the latest published PenguinHarness release", async () => {
     const harnessTag = await resolveLatestHarnessTag();
     const { nodeBin, cliEntry, webDist } = await ensurePublishedHarness(harnessTag);
     const penguinHome = await mkdtemp(path.join(os.tmpdir(), "penguin-pet-release-home-"));
@@ -208,10 +208,14 @@ describe("pet e2e against latest published PenguinHarness release", () => {
     };
 
     const serverLogs: string[] = [];
-    const server = spawn(nodeBin, [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const server = spawn(
+      nodeBin,
+      [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)],
+      {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     server.stdout?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
     server.stderr?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
 
@@ -219,9 +223,12 @@ describe("pet e2e against latest published PenguinHarness release", () => {
     try {
       // Wait for the server's first-login claim link and exchange it for an admin session cookie.
       const claimToken = await waitForClaimToken(serverLogs, server);
-      const claimRes = await fetch(`${base}/api/auth/claim?token=${encodeURIComponent(claimToken)}`, {
-        redirect: "manual",
-      });
+      const claimRes = await fetch(
+        `${base}/api/auth/claim?token=${encodeURIComponent(claimToken)}`,
+        {
+          redirect: "manual",
+        },
+      );
       const rawCookie = claimRes.headers.get("set-cookie");
       expect(rawCookie).toBeTruthy();
       const cookiePair = rawCookie!.split(";")[0]!;
@@ -249,25 +256,30 @@ describe("pet e2e against latest published PenguinHarness release", () => {
         expect(created.ok).toBe(true);
       }
 
-      // 1. Install all three pet plugins (published release tarballs when PENGUIN_PET_RELEASE_TAG
+      // 1. Install Pet and the three Live2D plugins (published release tarballs when PENGUIN_PET_RELEASE_TAG
       //    is set, otherwise local built plugin packages via the published CLI's real installer).
       const petTag = process.env.PENGUIN_PET_RELEASE_TAG?.trim();
       const petVersion = petTag ? petTag.replace(/^v/, "") : "";
       const targets = [
+        {
+          name: "@penguinharness/live2d",
+          dir: path.join(REPO_ROOT, "plugins", "live2d"),
+          tarball: `penguinharness-live2d-${petVersion}.tgz`,
+        },
         {
           name: "@penguinharness/pet",
           dir: path.join(REPO_ROOT, "plugins", "pet"),
           tarball: `penguinharness-pet-${petVersion}.tgz`,
         },
         {
-          name: "@penguinharness/pet-live2d-coopanion",
-          dir: path.join(REPO_ROOT, "plugins", "pet-live2d-coopanion"),
-          tarball: `penguinharness-pet-live2d-coopanion-${petVersion}.tgz`,
+          name: "@penguinharness/live2d-coopanion",
+          dir: path.join(REPO_ROOT, "plugins", "live2d-coopanion"),
+          tarball: `penguinharness-live2d-coopanion-${petVersion}.tgz`,
         },
         {
-          name: "@penguinharness/pet-live2d-cubism",
-          dir: path.join(REPO_ROOT, "plugins", "pet-live2d-cubism"),
-          tarball: `penguinharness-pet-live2d-cubism-${petVersion}.tgz`,
+          name: "@penguinharness/live2d-cubism",
+          dir: path.join(REPO_ROOT, "plugins", "live2d-cubism"),
+          tarball: `penguinharness-live2d-cubism-${petVersion}.tgz`,
         },
       ];
 
@@ -294,7 +306,7 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       }
 
       const vendorRes = await fetch(
-        `${base}/api/plugins/@penguinharness/pet-live2d-cubism/vendor/live2dcubismcore.js`,
+        `${base}/api/plugins/@penguinharness/live2d-cubism/vendor/live2dcubismcore.js`,
         { headers: authHeaders },
       );
       expect(vendorRes.status).toBe(200);
@@ -302,26 +314,28 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       // 2. Drive real Chromium browser against the published PenguinHarness server.
       browser = await launchBrowser();
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      await context.addCookies([
-        { name: cookieName!, value: cookieValue!, url: base },
-      ]);
+      await context.addCookies([{ name: cookieName!, value: cookieValue!, url: base }]);
       const page = await context.newPage();
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
       // Onboarding -> create Pet #1 (Sakana) with Coopanion model -> verify real WebGL canvas.
       await page.goto(`${base}/pet`, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 30_000 });
+      await page
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 30_000 });
       await page.getByPlaceholder("Pet name").fill("Sakana");
       await page.getByRole("button", { name: "Complete setup" }).click();
 
-      await page.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 90_000 });
+      await page
+        .locator('[data-pet-tab="overview"]')
+        .waitFor({ state: "visible", timeout: 90_000 });
       await page
         .locator('[data-pet-stage][data-pet-figure-ready="true"]')
         .first()
         .waitFor({ state: "visible", timeout: 60_000 });
       const canvasSize = await page
-        .locator('[data-pet-driver-mount="@penguinharness/pet-live2d-coopanion"] canvas')
+        .locator('[data-pet-driver-mount="@penguinharness/live2d-coopanion"] canvas')
         .first()
         .evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
       expect(canvasSize.w).toBeGreaterThan(0);
@@ -381,8 +395,13 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       await page.getByRole("checkbox", { name: "Reset current pet" }).click();
       await page.locator("[data-pet-danger-clean]").click();
       await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 15_000 });
-      await page.locator("[data-pet-actor]").first().waitFor({ state: "detached", timeout: 10_000 });
+      await page
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 15_000 });
+      await page
+        .locator("[data-pet-actor]")
+        .first()
+        .waitFor({ state: "detached", timeout: 10_000 });
       expect(await page.locator("[data-pet-actor]").count()).toBe(0);
 
       expect(pageErrors).toEqual([]);

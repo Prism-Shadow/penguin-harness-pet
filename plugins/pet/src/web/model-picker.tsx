@@ -1,10 +1,19 @@
+import { live2DId } from "./contract.js";
 /**
  * Shared Live2D / Coopanion model picker (`ModelPicker`) reused by both `PetCreatorForm`
  * (onboarding & "+ New pet") and `AppearanceCard` (Settings tab). Single source of truth for
  * catalog loading, prev/next stepping, local folder inspection, on-demand download, driver
  * enablement, and dotted-grid character preview.
  */
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import {
   Button,
   Card,
@@ -197,17 +206,17 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
         }
       }
 
-      const coopDir = String(dirByGroup.get("pet-live2d-coopanion")?.packDir ?? "");
+      const coopDir = String(dirByGroup.get(ENGINE_META.coopanion.configGroup)?.packDir ?? "");
       if (mode === "settings" && activeFigure) {
         if (activeFigure.driver === "none") {
           setSelected("none");
         } else if (activeFigure.modelId && list.some((m) => m.id === activeFigure.modelId)) {
           setSelected(activeFigure.modelId);
-        } else if (activeFigure.driver === ENGINE_META.cubism.driver) {
+        } else if (live2DId(String(activeFigure.driver)) === ENGINE_META.cubism.driver) {
           setCustomEngine("cubism");
-          setCustomDir(String(dirByGroup.get("pet-live2d-cubism")?.modelDir ?? ""));
+          setCustomDir(String(dirByGroup.get(ENGINE_META.cubism.configGroup)?.modelDir ?? ""));
           setSelected("custom");
-        } else if (activeFigure.driver === ENGINE_META.coopanion.driver) {
+        } else if (live2DId(String(activeFigure.driver)) === ENGINE_META.coopanion.driver) {
           const match = list.find((m) => m.pack && m.pack === activeFigure.pack);
           if (match) {
             setSelected(match.id);
@@ -266,7 +275,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     mode === "settings" &&
     ((selected === "none" && activeFigure?.driver === "none") ||
       (activeBuiltin !== null &&
-        activeFigure?.driver === activeBuiltin.driver &&
+        live2DId(String(activeFigure?.driver)) === activeBuiltin.driver &&
         (activeFigure?.modelId === activeBuiltin.id ||
           (activeBuiltin.pack !== undefined && activeFigure?.pack === activeBuiltin.pack))));
 
@@ -326,7 +335,13 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     if (!dir) {
       setCustomValid(false);
       setCustomMsg(copy.folderPlaceholder);
-      return { valid: false, dir: "", chars: [], selectedPack: "", message: copy.folderPlaceholder };
+      return {
+        valid: false,
+        dir: "",
+        chars: [],
+        selectedPack: "",
+        message: copy.folderPlaceholder,
+      };
     }
     const res = await fetch(`${MODELS_API}/inspect`, {
       method: "POST",
@@ -588,8 +603,7 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
             style={{
               width: `${previewPx}px`,
               minHeight: `${previewPx}px`,
-              backgroundImage:
-                "radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px)",
+              backgroundImage: "radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px)",
               backgroundSize: "14px 14px",
             }}
           >

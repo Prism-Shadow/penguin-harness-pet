@@ -1,0 +1,64 @@
+{
+  "name": "@penguinharness/live2d-coopanion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Live2D figure driver for trusted Coopanion installations.",
+  "keywords": [
+    "penguin-plugin",
+    "penguinharness",
+    "live2d",
+    "coopanion",
+    "figure-pack"
+  ],
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Prism-Shadow",
+    "url": "https://github.com/Prism-Shadow"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Prism-Shadow/penguin-harness-pet.git",
+    "directory": "plugins/live2d-coopanion"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "./dist/index.js",
+  "browser": "./src/web/index.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "import": "./dist/server/index.js"
+    },
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "import": "./dist/web.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src/web",
+    "icon.svg",
+    "ifaces.json"
+  ],
+  "scripts": {
+    "gen:ifaces": "penguin-gen-ifaces --project tsconfig.json --out ifaces.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "pnpm run gen:ifaces && tsup"
+  },
+  "peerDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14"
+  },
+  "devDependencies": {
+    "@penguinharness/live2d": "workspace:*",
+    "@prismshadow/penguin-core": ">=0.2.14",
+    "tsup": "^8.3.0",
+    "vitest": "^4.1.12",
+    "hono": "^4.13.11",
+    "@types/node": "^24.0.0"
+  }
+}

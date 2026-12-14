@@ -50,6 +50,7 @@
     "@prismshadow/penguin-ui": ">=0.2.14"
   },
   "devDependencies": {
+    "@penguinharness/live2d": "workspace:*",
     "@prismshadow/penguin-core": ">=0.2.14",
     "@prismshadow/penguin-ui": ">=0.2.14",
     "@types/react": "^19.1.0",

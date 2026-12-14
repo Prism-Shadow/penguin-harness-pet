@@ -8,18 +8,10 @@
  * library, and default habits are shared (`shared`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, CloseButton, Input, menuPanelClass, toastError } from "@prismshadow/penguin-ui";
+import { askPetAgent, formatPetChatError } from "./agent-chat.js";
 import {
-  Button,
-  CloseButton,
-  Input,
-  menuPanelClass,
-  toastError,
-} from "@prismshadow/penguin-ui";
-import {
-  askPetAgent,
-  formatPetChatError,
-} from "./agent-chat.js";
-import {
+  live2DId,
   listPetFigureDrivers,
   resolvePetFigureDriver,
   type CreatePetFigure,
@@ -124,8 +116,13 @@ function resolveDriverForPet(
     return null;
   }
   if (explicit !== "") {
-    const fn = resolve(explicit);
-    if (fn) return { driverId: explicit, createFigure: fn, figureConfig: figureBlock };
+    const canonical = live2DId(explicit);
+    const current = resolve(canonical);
+    if (current) return { driverId: canonical, createFigure: current, figureConfig: figureBlock };
+    if (canonical !== explicit) {
+      const legacy = resolve(explicit);
+      if (legacy) return { driverId: explicit, createFigure: legacy, figureConfig: figureBlock };
+    }
   }
   const all = list();
   if (all.length > 0) {
@@ -710,7 +707,11 @@ function PetActor({
             <p
               role="alert"
               data-pet-chat-error
-              style={{ color: "var(--ui-tone-danger-fg, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
+              style={{
+                color: "var(--ui-tone-danger-fg, #dc2626)",
+                fontSize: "11px",
+                lineHeight: 1.35,
+              }}
               className="px-1"
             >
               {chatError}

@@ -1,96 +1,23 @@
-/**
- * The pet figure contract: what a figure driver module (`@penguinharness/pet-live2d-cubism`,
- * `@penguinharness/pet-live2d-coopanion`, or another driver registered on `PetWebModule.drivers`)
- * implements, and what `PetWebModule` calls.
- */
+/** Compatibility surface for Pet extensions. Live2D owns the figure contract. */
 import { Interface, type Slot } from "@prismshadow/penguin-core/kernel";
+import type {
+  CreateFigure as CreatePetFigure,
+  FigureDriverContribution as PetFigureDriverContribution,
+} from "@penguinharness/live2d/sdk";
+export type { CreatePetFigure, PetFigureDriverContribution };
+export type {
+  FigureStage as PetStage,
+  FigureConfig as PetFigureConfig,
+  FigureLayout as PetFigureLayout,
+  FigureInstance as PetFigureInstance,
+  FigureDriverModule,
+} from "@penguinharness/live2d/sdk";
 
-/** The stage `PetWebModule` hands `createFigure`: the DOM root, bounds, and callbacks. */
-export interface PetStage {
-  /** The stage element; the driver appends its canvas or element tree inside it. */
-  root: HTMLElement;
-  /** The stage's dimensions right now, in CSS pixels. */
-  bounds(): {
-    W: number;
-    H: number;
-    /** The ground line's y, in stage pixels. */
-    floorY: number;
-    /** The figure's unit scale in CSS pixels (~48 at a typical window size). */
-    S: number;
-  };
-  /** Reports an event from the figure (`"touch"` when a pointer-down hits her). */
-  emit(kind: string, detail?: unknown): void;
-  /** Shows a speech bubble above her head. */
-  talk(text: string): void;
-  /** Where to drop her on the first frame, in stage pixels. */
-  start?: { x: number; y: number };
-}
-
-/** The configuration `PetWebModule` hands `createFigure`. */
-export interface PetFigureConfig {
-  /** Optional base URL for the driver's assets. */
-  url?: string;
-  /** The stored `pet.figure` object verbatim. */
-  figure?: unknown;
-  /** Reads the app's current dark-mode state. */
-  dark?: () => boolean;
-}
-
-/** Where the pet is on the stage right now, in stage pixels. */
-export interface PetFigureLayout {
-  /** Circles that count as touching the pet. */
-  hit: ReadonlyArray<{ x: number; y: number; r: number }>;
-  /** Where the speech bubble's tail points (above her head). */
-  bubble: { x: number; y: number };
-}
-
-/** A live figure on the stage: what `createFigure(stage, config)` resolves to. */
-export interface PetFigureInstance {
-  /** Advances the figure by `dt` seconds and draws one frame. */
-  step(dt: number): void;
-  /** Where the figure's hit circles and speech-bubble anchor sit right now. */
-  layout(): PetFigureLayout;
-  /** Plays a named motion or expression (`"excited"`, `"sad"`, `"sit"`, `"sleep"`, `"stand"`). */
-  do?(word: string): void;
-  /** A small moment on top of the current state (`"bounce"`, `"nod"`, `"cheer"`, `"wave"`, `"eat"`). */
-  cue?(kind: string): void;
-  /** Walks to `x` (stage pixels); answers false when the figure cannot walk right now. */
-  walk?(x: number, run?: boolean): boolean;
-  /** Stops a walk in progress. */
-  stopWalk?(): void;
-  /** Forwards a pointer event in stage coordinates (`at` is null on `"cancel"` / `"leave"`). */
-  pointer?(
-    type: "down" | "move" | "up" | "cancel" | "leave",
-    at: { x: number; y: number } | null,
-  ): void;
-  /** Places the figure at `x` (and optional `y`) facing `facing`, when not walking. */
-  place?(x: number, facing: 1 | -1, y?: number): void;
-  /** Tells the figure about stage conditions. */
-  set?(s: { roam?: "free" | "off"; dialogOpen?: boolean; state?: string; dark?: boolean }): void;
-  /** Legacy speech pulse: nudges the mouth open. */
-  talk?(): void;
-  /** Re-measures the stage after a window resize. */
-  resize?(): void;
-  /** Tears down the figure and removes what it appended to `stage.root`. */
-  dispose?(): void;
-  /** Words `do(word)` understands on this figure. */
-  readonly words?: readonly string[];
-}
-
-export type CreatePetFigure = (
-  stage: PetStage,
-  config: PetFigureConfig,
-) => Promise<PetFigureInstance>;
-
-/** What a figure driver module exports. */
-export interface FigureDriverModule {
-  createFigure: CreatePetFigure;
-}
-
-/** Data half of a `PetWebModule.drivers` slot contribution. */
-export interface PetFigureDriverContribution {
-  /** Driver package identifier, e.g. `"@penguinharness/pet-live2d-cubism"`. */
-  driver: string;
+/** The host reads the shared registry but cannot change another host's drivers. */
+@Interface()
+export abstract class Live2DSource {
+  abstract listLive2D(): readonly string[];
+  abstract resolveLive2D(id: string): CreatePetFigure | undefined;
 }
 
 export interface PetFigureDriversSlots {
@@ -124,4 +51,16 @@ export function listPetFigureDrivers(): readonly string[] {
 /** Clears the fallback module-level driver registry when a fresh Web App container setups. */
 export function clearPetFigureDrivers(): void {
   driverRegistry.clear();
+}
+
+/** Resolve old saved preferences without changing unknown extension ids or "none". */
+export function live2DId(id: string): string {
+  switch (id) {
+    case "@penguinharness/pet-live2d-coopanion":
+      return "@penguinharness/live2d-coopanion";
+    case "@penguinharness/pet-live2d-cubism":
+      return "@penguinharness/live2d-cubism";
+    default:
+      return id;
+  }
 }
