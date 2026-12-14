@@ -33,8 +33,19 @@ describe("pet model catalog & inspector", () => {
     const list = listModelCatalog(root);
     expect(list.length).toBeGreaterThanOrEqual(4);
     expect(list.every((m) => m.installed === false)).toBe(true);
-    expect(list.some((m) => m.id === "coopanion-whale" && m.engine === "Coopanion" && m.pack === "whale")).toBe(true);
-    expect(list.some((m) => m.id === "coopanion-little-gemini" && m.engine === "Coopanion" && m.pack === "little-gemini")).toBe(true);
+    expect(
+      list.some(
+        (m) => m.id === "coopanion-whale" && m.engine === "Coopanion" && m.pack === "whale",
+      ),
+    ).toBe(true);
+    expect(
+      list.some(
+        (m) =>
+          m.id === "coopanion-little-gemini" &&
+          m.engine === "Coopanion" &&
+          m.pack === "little-gemini",
+      ),
+    ).toBe(true);
     expect(list.some((m) => m.id === "cubism-haru" && m.engine === "Live2D Cubism 5")).toBe(true);
   });
 
@@ -113,7 +124,13 @@ describe("pet model catalog & inspector", () => {
       },
       async extractArchive(_archive, format, destDir) {
         expect(format).toBe("tar.gz");
-        const webDir = path.join(destDir, "Coopanion-0.2.27", "packages", "cortico-world-desktop-pet", "web");
+        const webDir = path.join(
+          destDir,
+          "Coopanion-0.2.27",
+          "packages",
+          "cortico-world-desktop-pet",
+          "web",
+        );
         await mkdir(path.join(webDir, "kit"), { recursive: true });
         await mkdir(path.join(webDir, "whale"), { recursive: true });
         await mkdir(path.join(webDir, "little-gemini"), { recursive: true });
@@ -126,7 +143,9 @@ describe("pet model catalog & inspector", () => {
           path.join(webDir, "little-gemini", "figure.json"),
           JSON.stringify({ api: 2, entry: "figure.js", export: "createLittleGeminiBody" }),
         );
-        await symlink(path.join(webDir, "kit", "body.js"), path.join(webDir, "escape.js")).catch(() => undefined);
+        await symlink(path.join(webDir, "kit", "body.js"), path.join(webDir, "escape.js")).catch(
+          () => undefined,
+        );
       },
     });
 
@@ -161,12 +180,20 @@ describe("pet model catalog & inspector", () => {
         const res = path.join(destDir, "Sdk", "Samples", "Resources");
         await mkdir(path.join(res, "Haru"), { recursive: true });
         await mkdir(path.join(res, "Hiyori"), { recursive: true });
-        await writeFile(path.join(res, "Haru", "Haru.model3.json"), '{"FileReferences":{"Moc":"Haru.moc3"}}');
-        await writeFile(path.join(res, "Hiyori", "Hiyori.model3.json"), '{"FileReferences":{"Moc":"overwritten"}}');
+        await writeFile(
+          path.join(res, "Haru", "Haru.model3.json"),
+          '{"FileReferences":{"Moc":"Haru.moc3"}}',
+        );
+        await writeFile(
+          path.join(res, "Hiyori", "Hiyori.model3.json"),
+          '{"FileReferences":{"Moc":"overwritten"}}',
+        );
       },
     });
     expect(status.installed).toBe(true);
-    expect(await readFile(path.join(hiyoriDir, "pet.model3.json"), "utf8")).toBe('{"custom":"keep"}');
+    expect(await readFile(path.join(hiyoriDir, "pet.model3.json"), "utf8")).toBe(
+      '{"custom":"keep"}',
+    );
   });
 
   it("enforces SHA-256 verification for pinned built-in archives", async () => {
@@ -200,11 +227,20 @@ describe("pet model catalog & inspector", () => {
         await writeFile(destFile, fakeBytes);
       },
       async extractArchive(_archive, _format, destDir) {
-        const webDir = path.join(destDir, "Coopanion", "packages", "cortico-world-desktop-pet", "web");
+        const webDir = path.join(
+          destDir,
+          "Coopanion",
+          "packages",
+          "cortico-world-desktop-pet",
+          "web",
+        );
         await mkdir(path.join(webDir, "kit"), { recursive: true });
         await mkdir(path.join(webDir, "whale"), { recursive: true });
         await writeFile(path.join(webDir, "kit", "body.js"), "export {};");
-        await writeFile(path.join(webDir, "whale", "figure.json"), '{"api":2,"entry":"f.js","export":"x"}');
+        await writeFile(
+          path.join(webDir, "whale", "figure.json"),
+          '{"api":2,"entry":"f.js","export":"x"}',
+        );
       },
     });
 
@@ -220,7 +256,7 @@ describe("pet model catalog & inspector", () => {
     expect(dlRes.status).toBe(200);
     const dlBody = (await dlRes.json()) as { localDir: string; pack: string; driver: string };
     expect(dlBody.pack).toBe("whale");
-    expect(dlBody.driver).toBe("@penguinharness/pet-live2d-coopanion");
+    expect(dlBody.driver).toBe("@penguinharness/live2d-coopanion");
 
     const inspectRes = await app.request("/inspect", {
       method: "POST",
@@ -228,7 +264,10 @@ describe("pet model catalog & inspector", () => {
       body: JSON.stringify({ dir: dlBody.localDir, engine: "coopanion" }),
     });
     expect(inspectRes.status).toBe(200);
-    const inspectBody = (await inspectRes.json()) as { valid: boolean; characters: Array<{ id: string }> };
+    const inspectBody = (await inspectRes.json()) as {
+      valid: boolean;
+      characters: Array<{ id: string }>;
+    };
     expect(inspectBody.valid).toBe(true);
     expect(inspectBody.characters.map((c) => c.id)).toContain("whale");
 
@@ -276,22 +315,16 @@ describe("pet model catalog & inspector", () => {
     expect(await okBuiltin.text()).toBe("PNGDATA");
 
     // Local custom directory thumbnail
-    const okCustom = await app.request(
-      `/preview?dir=${encodeURIComponent(webDir)}&pack=whale`,
-    );
+    const okCustom = await app.request(`/preview?dir=${encodeURIComponent(webDir)}&pack=whale`);
     expect(okCustom.status).toBe(200);
     expect(await okCustom.text()).toBe("PNGDATA");
 
     // Traversal in figure.json thumb is rejected
-    const badThumb = await app.request(
-      `/preview?dir=${encodeURIComponent(webDir)}&pack=evil`,
-    );
+    const badThumb = await app.request(`/preview?dir=${encodeURIComponent(webDir)}&pack=evil`);
     expect(badThumb.status).toBe(404);
 
     // Traversal in pack query param is rejected
-    const badPack = await app.request(
-      `/preview?dir=${encodeURIComponent(webDir)}&pack=..`,
-    );
+    const badPack = await app.request(`/preview?dir=${encodeURIComponent(webDir)}&pack=..`);
     expect(badPack.status).toBe(404);
   });
 });

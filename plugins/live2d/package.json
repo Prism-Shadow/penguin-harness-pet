@@ -1,0 +1,61 @@
+{
+  "name": "@penguinharness/live2d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Host-independent Live2D figure contract, registry and Penguin browser service.",
+  "keywords": [
+    "penguin-plugin",
+    "penguinharness",
+    "live2d"
+  ],
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Prism-Shadow",
+    "url": "https://github.com/Prism-Shadow"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Prism-Shadow/penguin-harness-pet.git",
+    "directory": "plugins/live2d"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "./dist/index.js",
+  "browser": "./src/web/index.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./dist/sdk.js",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "import": "./dist/server/index.js"
+    },
+    "./sdk": {
+      "types": "./src/web/sdk.ts",
+      "import": "./dist/sdk.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src/web",
+    "ifaces.json"
+  ],
+  "scripts": {
+    "gen:ifaces": "penguin-gen-ifaces --project tsconfig.json --out ifaces.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build": "pnpm run gen:ifaces && tsup"
+  },
+  "peerDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14"
+  },
+  "devDependencies": {
+    "@prismshadow/penguin-core": ">=0.2.14",
+    "tsup": "^8.3.0",
+    "vitest": "^4.1.12",
+    "@types/node": "^24.0.0"
+  }
+}

@@ -61,8 +61,8 @@ const COPY = {
       multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
     optSharedLabel: "重置共享数据",
     optSharedHint: "口粮、代币、挖矿/签到与默认习惯等共享数据（保留宠物）",
-    optDriverLabel: "清空驱动目录配置",
-    optDriverHint: "Coopanion / Cubism 目录",
+    optDriverLabel: "清空旧版宠物驱动目录",
+    optDriverHint: "不修改共享 Live2D 目录",
     optModelsLabel: "删除已下载的模型",
     optModelsHint: (count: number) => (count > 0 ? `${count} 个内置模型` : "无已下载模型"),
     selectAll: "全选",
@@ -98,8 +98,8 @@ const COPY = {
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset shared data",
     optSharedHint: "Shared food, coins, mining/check-ins, and default habits (keeps pets)",
-    optDriverLabel: "Clear driver paths",
-    optDriverHint: "Coopanion / Cubism folders",
+    optDriverLabel: "Clear legacy Pet driver paths",
+    optDriverHint: "Shared Live2D paths are not changed",
     optModelsLabel: "Delete downloaded models",
     optModelsHint: (count: number) =>
       count > 0 ? `${count} built-in model(s)` : "No downloaded models",
@@ -243,11 +243,7 @@ export function PetIdentityCard({
               </Select>
             </div>
           </PrefRow>
-          <ToggleRow
-            label={copy.visibleLabel}
-            checked={state.visible}
-            onChange={onVisibleChange}
-          />
+          <ToggleRow label={copy.visibleLabel} checked={state.visible} onChange={onVisibleChange} />
         </SettingsGroup>
       </RuledSection>
     </div>
@@ -334,11 +330,7 @@ export function SharedHabitsCard({
 }
 
 type CleanupOptionKey =
-  | "chatSession"
-  | "petState"
-  | "sharedState"
-  | "driverConfigs"
-  | "downloadedModels";
+  "chatSession" | "petState" | "sharedState" | "driverConfigs" | "downloadedModels";
 
 const EMPTY_CLEANUP_SELECTION: Record<CleanupOptionKey, boolean> = {
   chatSession: false,
@@ -359,9 +351,8 @@ export function DangerZoneCard({
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
   const multi = state.petCount > 1;
-  const [selection, setSelection] = useState<Record<CleanupOptionKey, boolean>>(
-    EMPTY_CLEANUP_SELECTION,
-  );
+  const [selection, setSelection] =
+    useState<Record<CleanupOptionKey, boolean>>(EMPTY_CLEANUP_SELECTION);
   const [downloadedCount, setDownloadedCount] = useState<number>(0);
   const [modelsRoot, setModelsRoot] = useState<string>("");
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -552,8 +543,7 @@ export function DangerZoneCard({
             items={selectedItems.map((item) => ({
               key: item.key,
               name: item.label,
-              where:
-                item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
+              where: item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
             }))}
             limit={10}
             more={copy.confirmMore}
