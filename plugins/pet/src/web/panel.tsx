@@ -109,7 +109,7 @@ const COPY = {
     usageTotal: (tokens: string) => `${tokens} total`,
     usageLess: "Less",
     usageMore: "More",
-    habitTitle: "Movement & interaction",
+    habitTitle: "Movement & chat",
     editDefaults: "Shared defaults",
     usageError: "Couldn’t load token usage.",
     retry: "Retry",
@@ -329,7 +329,27 @@ export function UsageGraph({
         level={2}
         title={copy.usageTitle}
         description={copy.usageSub(weeksCount)}
-        actions={<Pill>{copy.usageTotal(formatTokens(total))}</Pill>}
+        actions={
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex items-center justify-end gap-1.5">
+              <Text variant="caption">{copy.usageLess}</Text>
+              {([0, 1, 2, 3, 4] as const).map((level) => (
+                <span
+                  key={level}
+                  style={{
+                    display: "inline-block",
+                    width: "10px",
+                    height: "10px",
+                    borderRadius: "2px",
+                    backgroundColor: HEAT_CELL_BG[level],
+                  }}
+                />
+              ))}
+              <Text variant="caption">{copy.usageMore}</Text>
+            </div>
+            <Pill>{copy.usageTotal(formatTokens(total))}</Pill>
+          </div>
+        }
       />
       {/* Anchor narrow scrollers to the latest week while keeping the days chronological. */}
       <div className="overflow-x-auto pb-0.5" style={{ direction: "rtl" }}>
@@ -362,7 +382,7 @@ export function UsageGraph({
                       display: "block",
                       width: "100%",
                       aspectRatio: "1 / 1",
-                      maxHeight: 16,
+                      maxHeight: 12,
                       borderRadius: "2px",
                       backgroundColor: entry
                         ? HEAT_CELL_BG[heatLevel(entry.tokens, busiest)]
@@ -374,22 +394,6 @@ export function UsageGraph({
             </div>
           ))}
         </div>
-      </div>
-      <div className="flex items-center justify-end gap-1.5">
-        <Text variant="caption">{copy.usageLess}</Text>
-        {([0, 1, 2, 3, 4] as const).map((level) => (
-          <span
-            key={level}
-            style={{
-              display: "inline-block",
-              width: "10px",
-              height: "10px",
-              borderRadius: "2px",
-              backgroundColor: HEAT_CELL_BG[level],
-            }}
-          />
-        ))}
-        <Text variant="caption">{copy.usageMore}</Text>
       </div>
     </Card>
   );
@@ -514,9 +518,8 @@ export function HabitCard({
           </div>
         </PrefRow>
       </SettingsGroup>
-      <div className="mt-3">{children}</div>
       {hasOverride && (
-        <div className="flex justify-end">
+        <div className="mt-1 flex justify-end">
           <Button
             variant="link"
             size="xs"
@@ -529,6 +532,7 @@ export function HabitCard({
           </Button>
         </div>
       )}
+      {children && <div className="mt-3">{children}</div>}
     </Card>
   );
 }
