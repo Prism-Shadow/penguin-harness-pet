@@ -214,6 +214,7 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       ...process.env,
       PENGUIN_SEED_ADMIN_PASSWORD: password,
       PENGUIN_HOME: penguinHome,
+      PENGUIN_PET_MODELS_DIR: path.join(penguinHome, "pet-models"),
       PENGUIN_WEB_DIST: webDist,
       NODE_USE_ENV_PROXY: "1",
     };

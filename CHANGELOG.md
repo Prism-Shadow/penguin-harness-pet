@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### `@penguinharness/pet`
 - Start with the built-in penguin without downloading a model, or choose a Live2D character during setup.
+- Fetch Coopanion models directly from GitHub’s archive host and verify the pinned checksum before extraction.
 - Chat, feed, show, hide and resize pets from the overview. The context menu also adjusts size per pet on this device.
 - Keep the composer beside the pet, recover missed pointer releases and prevent drag gestures from triggering a chat.
 
