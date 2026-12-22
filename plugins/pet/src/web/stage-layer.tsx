@@ -8,17 +8,8 @@
  * library, and default habits are shared (`shared`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Button,
-  CloseButton,
-  Input,
-  menuPanelClass,
-  toastError,
-} from "@prismshadow/penguin-ui";
-import {
-  askPetAgent,
-  formatPetChatError,
-} from "./agent-chat.js";
+import { Button, CloseButton, Input, menuPanelClass, toastError } from "@prismshadow/penguin-ui";
+import { askPetAgent, formatPetChatError } from "./agent-chat.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -49,8 +40,15 @@ import {
   type PetRecord,
   type StoredPetDoc,
 } from "./multi-pet.js";
+import { PenguinPreview } from "./penguin-preview.js";
+import { penguinFigure } from "./penguin-figure.js";
+import { onPetChat, requestPetChat } from "./pet-actions.js";
+import { usePetSize } from "./pet-size-control.js";
+import { scaleFigure } from "./stage-geometry.js";
+import { paintSurfaces } from "./stage-surfaces.js";
 import { PetMenu } from "./panel.js";
 import type { PetLanguage, PetMenuCallbacks } from "./types.js";
+import { usePetDrag } from "./use-pet-drag.js";
 
 const HUNGER_STEP = 1;
 const HUNGER_EVERY_MS = 180_000;
@@ -123,6 +121,17 @@ function resolveDriverForPet(
   if (explicit === "none" || (hasExplicitDriver && explicit === "")) {
     return null;
   }
+  if (explicit === "builtin") {
+    return {
+      driverId: explicit,
+      figureConfig: figureBlock,
+      createFigure: async (stage) => {
+        const body = stage.root.parentElement?.querySelector<HTMLElement>("[data-pet-penguin]");
+        if (!body) throw new Error("Pet artwork is missing");
+        return penguinFigure(stage, body);
+      },
+    };
+  }
   if (explicit !== "") {
     const fn = resolve(explicit);
     if (fn) return { driverId: explicit, createFigure: fn, figureConfig: figureBlock };
@@ -169,6 +178,9 @@ function PetActor({
     },
   ): Promise<StoredPetDoc | null>;
 }) {
+  const { size } = usePetSize(pet.id);
+  const scaleRef = useRef(size / 100);
+  scaleRef.current = size / 100;
   const stageRootRef = useRef<HTMLDivElement>(null);
   const hitBoxRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -197,13 +209,11 @@ function PetActor({
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const chatBusyRef = useRef(false);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
-    lastX: number;
-  } | null>(null);
+  const { handlers: dragHandlers, isActive: hasPointer } = usePetDrag({
+    figureRef,
+    onDrop: (slotX) => void onPatch(pet.id, { pet: { slotX } }),
+    onDoubleClick: () => handleFeed(),
+  });
 
   const say = useCallback((text: string, durationMs = 5_000) => {
     if (unmountedRef.current) return;
@@ -229,7 +239,7 @@ function PetActor({
   }, [remoteBubble, say, onClearRemoteBubble]);
 
   const sendToAgent = useCallback(
-    async (userMessage: string) => {
+    async (userMessage: string, fromComposer = false) => {
       if (chatBusyRef.current) return;
       const lang = detectLanguage();
       setLanguage(lang);
@@ -267,6 +277,7 @@ function PetActor({
           }
           setBubbleText(null);
           const msg = formatPetChatError(err, lang);
+          if (fromComposer) setChatDraft(userMessage);
           setChatError(msg);
           toastError(msg);
         }
@@ -324,6 +335,11 @@ function PetActor({
       emit(kind: string, detail?: unknown) {
         if (cancelled || unmountedRef.current) return;
         if (kind === "touch") {
+          if (hasPointer()) return;
+          if (resolved.driverId === "builtin") {
+            requestPetChat(pet.id);
+            return;
+          }
           const touchKind =
             detail && typeof detail === "object" && "kind" in detail
               ? (detail as { kind?: unknown }).kind
@@ -365,8 +381,9 @@ function PetActor({
           }
           return;
         }
-        figureRef.current = instance;
-        (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = instance;
+        const display = scaleFigure(instance, stageRoot, () => scaleRef.current);
+        figureRef.current = display;
+        (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = display;
         setFigureReady(true);
       })
       .catch((err) => {
@@ -387,7 +404,7 @@ function PetActor({
         // ignore disposal error
       }
     };
-  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, slotFraction]);
+  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, slotFraction, hasPointer]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -406,13 +423,14 @@ function PetActor({
   useEffect(() => {
     const fig = figureRef.current;
     if (!fig) return;
+    if (chatOpen || menuAt) fig.stopWalk?.();
     fig.set?.({
-      roam: effectiveHabits.area === "spot" || resting || chatOpen ? "off" : "free",
+      roam: effectiveHabits.area === "spot" || resting || chatOpen || menuAt ? "off" : "free",
       dialogOpen: chatOpen,
       state: resting ? "sleep" : (pet.mood?.doing ?? "idle"),
       dark: isDarkDocument(),
     });
-  }, [effectiveHabits.area, pet.mood?.doing, resting, chatOpen, figureReady]);
+  }, [effectiveHabits.area, pet.mood?.doing, resting, chatOpen, figureReady, menuAt]);
 
   useEffect(() => {
     let rafId = 0;
@@ -424,30 +442,7 @@ function PetActor({
       const fig = figureRef.current;
       if (fig) {
         fig.step(dt);
-        const layout = fig.layout();
-        const hit = layout.hit[0];
-        const hitEl = hitBoxRef.current;
-        if (hit && hitEl && hit.r > 0) {
-          const d = Math.max(48, Math.round(hit.r * 2));
-          hitEl.style.width = `${d}px`;
-          hitEl.style.height = `${d}px`;
-          hitEl.style.transform = `translate3d(${Math.round(hit.x - d / 2)}px, ${Math.round(hit.y - d / 2)}px, 0)`;
-        }
-        const bubbleEl = bubbleRef.current;
-        if (bubbleEl && layout.bubble) {
-          const bx = Math.max(90, Math.min((window.innerWidth || 800) - 90, layout.bubble.x));
-          const by = Math.max(44, layout.bubble.y);
-          bubbleEl.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
-        }
-        const chatEl = chatBoxRef.current;
-        if (chatEl && layout.bubble) {
-          const cx = Math.max(150, Math.min((window.innerWidth || 800) - 150, layout.bubble.x));
-          const cy = Math.min(
-            (window.innerHeight || 600) - 18,
-            Math.max(92, (hit?.y ?? layout.bubble.y) + (hit?.r ?? 60) + 12),
-          );
-          chatEl.style.transform = `translate3d(${Math.round(cx)}px, ${Math.round(cy)}px, 0) translate(-50%, -100%)`;
-        }
+        paintSurfaces(fig.layout(), hitBoxRef.current, chatBoxRef.current, bubbleRef.current);
       }
       rafId = requestAnimationFrame(frame);
     };
@@ -463,7 +458,7 @@ function PetActor({
 
   useEffect(() => {
     const id = setInterval(() => {
-      if (resting || chatOpen) return;
+      if (resting || chatOpen || menuAt || hasPointer()) return;
       const fig = figureRef.current;
       if (!fig) return;
       const habits = resolveEffectiveHabits(petRef.current, sharedRef.current);
@@ -475,12 +470,16 @@ function PetActor({
       }
     }, 10_000);
     return () => clearInterval(id);
-  }, [resting, chatOpen]);
+  }, [resting, chatOpen, menuAt, hasPointer]);
 
   const handleFeed = useCallback(() => {
     const food = sharedRef.current.food;
     const fullness = typeof petRef.current.fullness === "number" ? petRef.current.fullness : 80;
     const lang = detectLanguage();
+    if (fullness >= 100) {
+      say(lang === "zh" ? "吃饱了" : "Already full");
+      return;
+    }
     if (food < 1) {
       say(lang === "zh" ? "口粮不足" : "Out of food");
       return;
@@ -488,7 +487,9 @@ function PetActor({
     const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
     figureRef.current?.cue?.("cheer");
     figureRef.current?.do?.("excited");
-    say(lang === "zh" ? "饱食度 +20" : "+20 fullness");
+    say(
+      lang === "zh" ? `饱食度 +${nextFullness - fullness}` : `+${nextFullness - fullness} fullness`,
+    );
     void onPatch(petRef.current.id, {
       pet: { fullness: nextFullness },
       mood: { doing: "eat" },
@@ -501,6 +502,18 @@ function PetActor({
     setLanguage(detectLanguage());
     setChatOpen(true);
   }, []);
+
+  useEffect(() => {
+    if (!figureReady) return;
+    return onPetChat(
+      pet.id,
+      () => {
+        handleChat();
+        chatBoxRef.current?.querySelector("input")?.focus({ preventScroll: true });
+      },
+      () => setChatOpen(false),
+    );
+  }, [pet.id, figureReady, handleChat]);
 
   const restingRef = useRef(resting);
   restingRef.current = resting;
@@ -520,7 +533,7 @@ function PetActor({
 
   const menuCallbacks: PetMenuCallbacks = {
     onFeed: handleFeed,
-    onChat: handleChat,
+    onChat: () => requestPetChat(pet.id),
     onToggleRest: handleToggleRest,
     onOpenWorkbench: () => void openWorkbenchForPet(petRef.current),
     onCloseMenu: () => setMenuAt(null),
@@ -540,34 +553,68 @@ function PetActor({
         data-pet-figure-ready={figureReady ? "true" : "false"}
         style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
         className="pointer-events-none absolute inset-0"
-      />
-
-      <div
-        ref={bubbleRef}
-        data-pet-bubble
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          maxWidth: "230px",
-          pointerEvents: "none",
-          zIndex: 40,
-          transform: `translate3d(${initialLeftVw}vw, 75vh, 0) translate(-50%, -100%)`,
-          display: bubbleText ? "block" : "none",
-        }}
-        className="pointer-events-none absolute z-40 max-w-[230px] rounded-md border border-line bg-overlay px-2.5 py-1.5 text-xs whitespace-pre-wrap text-fg shadow-lg"
       >
-        {bubbleText}
+        {resolvedDriver?.driverId === "builtin" && (
+          <div
+            data-pet-penguin
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              visibility: figureReady ? "visible" : "hidden",
+              width: 128,
+              height: 128,
+            }}
+          >
+            <PenguinPreview size={128} />
+          </div>
+        )}
       </div>
+
+      {bubbleText && (
+        <div
+          ref={bubbleRef}
+          data-pet-bubble
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            maxHeight: "min(32dvh, 240px)",
+            overflowY: "auto",
+            overflowWrap: "anywhere",
+            pointerEvents: chatOpen ? "auto" : "none",
+            userSelect: "text",
+            zIndex: 40,
+            opacity: 0,
+            inlineSize: "fit-content",
+            maxInlineSize: "min(320px, calc(100vw - 20px))",
+          }}
+          className="pointer-events-none absolute z-40 max-w-[230px] rounded-md border border-line bg-overlay px-2.5 py-1.5 text-xs whitespace-pre-wrap text-fg shadow-lg"
+        >
+          {bubbleText}
+        </div>
+      )}
 
       <div
         ref={hitBoxRef}
         data-pet-hit
         title={panelState.name}
+        role="button"
+        tabIndex={figureReady ? 0 : -1}
+        aria-label={
+          language === "zh" ? "与" + panelState.name + "对话" : "Chat with " + panelState.name
+        }
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            requestPetChat(pet.id);
+          }
+        }}
         style={{
           position: "absolute",
           left: 0,
           top: 0,
+          visibility: "hidden",
           width: "120px",
           height: "140px",
           pointerEvents: figureReady ? "auto" : "none",
@@ -582,58 +629,7 @@ function PetActor({
             ? "pointer-events-auto absolute z-30 cursor-grab rounded-full touch-none active:cursor-grabbing"
             : "pointer-events-none absolute z-30 rounded-full"
         }
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          dragRef.current = {
-            pointerId: e.pointerId,
-            startX: e.clientX,
-            startY: e.clientY,
-            moved: false,
-            lastX: e.clientX,
-          };
-          figureRef.current?.stopWalk?.();
-          figureRef.current?.pointer?.("down", { x: e.clientX, y: e.clientY });
-        }}
-        onPointerMove={(e) => {
-          const drag = dragRef.current;
-          if (!drag || drag.pointerId !== e.pointerId) {
-            figureRef.current?.pointer?.("move", { x: e.clientX, y: e.clientY });
-            return;
-          }
-          const dx = e.clientX - drag.startX;
-          const dy = e.clientY - drag.startY;
-          if (!drag.moved && Math.hypot(dx, dy) > 6) {
-            drag.moved = true;
-          }
-          if (drag.moved) {
-            const stepDx = e.clientX - drag.lastX;
-            const facing: 1 | -1 = stepDx < 0 ? -1 : 1;
-            drag.lastX = e.clientX;
-            figureRef.current?.pointer?.("move", { x: e.clientX, y: e.clientY });
-            figureRef.current?.place?.(e.clientX, facing);
-          }
-        }}
-        onPointerUp={(e) => {
-          const drag = dragRef.current;
-          dragRef.current = null;
-          figureRef.current?.pointer?.("up", { x: e.clientX, y: e.clientY });
-          if (drag?.moved) {
-            const W = Math.max(1, window.innerWidth || 800);
-            const nextFrac = Math.max(0.08, Math.min(0.92, e.clientX / W));
-            void onPatch(pet.id, { pet: { slotX: Math.round(nextFrac * 1000) / 1000 } });
-          } else if (drag && !drag.moved && !figureReady) {
-            handleChat();
-          }
-        }}
-        onPointerCancel={() => {
-          dragRef.current = null;
-          figureRef.current?.pointer?.("cancel", null);
-        }}
-        onDoubleClick={(e) => {
-          e.preventDefault();
-          handleFeed();
-        }}
+        {...dragHandlers}
         onContextMenu={(e) => {
           e.preventDefault();
           setLanguage(detectLanguage());
@@ -649,22 +645,27 @@ function PetActor({
             position: "absolute",
             left: 0,
             top: 0,
-            width: "300px",
+            width: "320px",
+            maxHeight: "min(45dvh, 200px)",
+            overflowY: "auto",
+            userSelect: "text",
             pointerEvents: "auto",
             zIndex: 45,
-            transform: `translate3d(${initialLeftVw}vw, calc(100vh - 24px), 0) translate(-50%, -100%)`,
+            opacity: 0,
           }}
           className={`${menuPanelClass} pointer-events-auto absolute flex flex-col gap-1.5 p-2`}
           onSubmit={(e) => {
             e.preventDefault();
             const text = chatDraft.trim();
-            if (!text || chatBusy) return;
+            if (!text || chatBusy || chatBusyRef.current) return;
             setChatDraft("");
             setChatError(null);
-            void sendToAgent(text);
+            void sendToAgent(text, true);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Escape") {
+              e.stopPropagation();
               e.preventDefault();
               setChatOpen(false);
               setChatError(null);
@@ -678,7 +679,8 @@ function PetActor({
                 type="text"
                 size="sm"
                 value={chatDraft}
-                disabled={chatBusy}
+                readOnly={chatBusy}
+                aria-label={language === "zh" ? "消息" : "Message"}
                 onChange={(e) => {
                   setChatDraft(e.target.value);
                   if (chatError) setChatError(null);
@@ -710,8 +712,8 @@ function PetActor({
             <p
               role="alert"
               data-pet-chat-error
-              style={{ color: "var(--ui-tone-danger-fg, #dc2626)", fontSize: "11px", lineHeight: 1.35 }}
-              className="px-1"
+              style={{ overflowWrap: "anywhere" }}
+              className="px-1 text-xs text-tone-danger-fg"
             >
               {chatError}
             </p>

@@ -1,16 +1,17 @@
-/**
- * Shared Live2D / Coopanion model picker (`ModelPicker`) reused by both `PetCreatorForm`
- * (onboarding & "+ New pet") and `AppearanceCard` (Settings tab). Single source of truth for
- * catalog loading, prev/next stepping, local folder inspection, on-demand download, driver
- * enablement, and dotted-grid character preview.
- */
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+/** Shared appearance picker for setup, new pets and Settings. */
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Button,
   Card,
-  Field,
   GlyphIcon,
-  Heading,
   ICONS,
   Input,
   Link,
@@ -19,7 +20,6 @@ import {
   RuledSection,
   Select,
   Text,
-  toastError,
 } from "@prismshadow/penguin-ui";
 import { FolderPickerModal } from "./folder-picker.js";
 import {
@@ -28,9 +28,11 @@ import {
   MODELS_API,
   PLUGIN_CONFIG_API,
   ensureDriverAndDir,
+  subscribePetStateUpdated,
   type CatalogModel,
   type DiscoveredChar,
 } from "./model-client.js";
+import { PenguinPreview } from "./penguin-preview.js";
 import type { PanelFigureState, PetLanguage } from "./types.js";
 
 export interface ResolvedModelFigure {
@@ -39,97 +41,178 @@ export interface ResolvedModelFigure {
 }
 
 export interface ModelPickerHandle {
-  /** Ensures driver & model download/validation, returning the resolved figure or null on error. */
   resolveFigure(): Promise<ResolvedModelFigure | null>;
 }
 
 export interface ModelSelectionInfo {
   defaultName: string;
   summary: string;
+  canResolve: boolean;
+  needsDownload: boolean;
 }
+
+export interface ModelPickerProps {
+  language: PetLanguage;
+  mode: "create" | "settings";
+  projectId?: string;
+  activeFigure?: PanelFigureState;
+  activeDisplayName?: string;
+  disabled?: boolean;
+  onSelectionChange?: (info: ModelSelectionInfo) => void;
+  onBusyChange?: (busy: boolean) => void;
+  onApplyFigure?: (figure: Record<string, unknown>) => Promise<void> | void;
+  children?: ReactNode;
+}
+
+const PENGUIN = {
+  driver: "builtin",
+  modelId: "penguin",
+  characterName: "Penguin",
+  characterNameZh: "小企鹅",
+} as const;
 
 const COPY = {
   zh: {
     modelSection: "模型",
     appearanceSection: "形象",
     refresh: "刷新",
+    loading: "正在检查可用模型…",
     prev: "上一个模型",
     next: "下一个模型",
+    builtin: "内置",
+    builtinNote: "无需下载，随时可以陪在你身边。",
+    usePenguin: "改用小企鹅",
     customOption: "使用本地模型目录…",
     noneOption: "暂不显示形象",
-    noneNote: "暂不在桌面显示形象，稍后可随时在「设置」中启用。",
+    noneNote: "桌面上将不显示宠物。你可以随时在设置中选择形象。",
     ready: "已就绪",
     notInstalled: "未下载",
     downloading: "下载中…",
     download: "下载",
     downloadAndUse: "下载并应用",
     apply: "应用",
+    applying: "正在应用…",
     applied: "当前",
     officialPreview: "官方预览",
     previewWaitDownload: "下载后可预览",
     previewNone: "暂无预览图",
-    setFolder: "待选择目录",
     engineLabel: "渲染引擎",
     dirLabelCoopanion: "模型目录 (web/)",
     dirLabelCubism: "模型目录",
-    folderPlaceholder: "输入或浏览本地模型目录",
+    folderPlaceholder: "输入或浏览模型目录",
     browse: "浏览…",
     load: "校验",
+    checking: "正在校验…",
+    checked: "目录校验通过",
     characterLabel: "角色",
-    errInvalidFolder: "请先选择有效的本地模型目录",
+    trusted: "仅选择可信目录。更改模型目录会影响使用该引擎的其他宠物。",
+    errInvalidFolder: "无法读取模型，请检查目录和渲染引擎。",
     defaultPetName: "宠物",
+    catalogError: "模型列表加载失败。你仍可使用内置小企鹅。",
+    unavailable: "此模型不可用，请刷新或选择其他形象。",
+    driverUnknown: "无法确认驱动状态，请刷新后重试。",
+    driverNeeded: "使用此形象时将尝试安装对应的驱动。",
+    driverLoading: "正在配置驱动…",
+    driverError: "驱动未就绪，请检查插件和模型目录后重试。",
+    downloadError: "模型下载失败，请检查网络后重试。",
+    applyError: "未能应用形象，请重试。",
   },
   en: {
     modelSection: "Model",
     appearanceSection: "Appearance",
     refresh: "Refresh",
+    loading: "Checking available models…",
     prev: "Previous model",
     next: "Next model",
+    builtin: "Built in",
+    builtinNote: "Ready to join you on your desktop. No download needed.",
+    usePenguin: "Use Penguin",
     customOption: "Use my own model folder…",
     noneOption: "Hide figure",
-    noneNote: "No desktop figure shown yet. You can enable one later in Settings.",
+    noneNote:
+      "Your pet will be hidden on the desktop. Choose an appearance in Settings at any time.",
     ready: "Ready",
     notInstalled: "Not downloaded",
     downloading: "Downloading…",
     download: "Download",
     downloadAndUse: "Download & apply",
     apply: "Apply",
+    applying: "Applying…",
     applied: "Active",
     officialPreview: "Official preview",
-    previewWaitDownload: "Preview is not available until download.",
-    previewNone: "No preview image.",
-    setFolder: "Set folder",
+    previewWaitDownload: "Download to preview",
+    previewNone: "No preview available",
     engineLabel: "Engine",
-    dirLabelCoopanion: "Folder (web/)",
+    dirLabelCoopanion: "Model folder (web/)",
     dirLabelCubism: "Model folder",
-    folderPlaceholder: "/path/to/model",
+    folderPlaceholder: "Enter or browse for a model folder",
     browse: "Browse…",
     load: "Check",
+    checking: "Checking…",
+    checked: "Folder verified",
     characterLabel: "Character",
-    errInvalidFolder: "Choose a valid local model folder",
+    trusted: "Choose a trusted folder. Changing it affects other pets using this engine.",
+    errInvalidFolder: "Couldn’t load the model. Check the folder and engine.",
     defaultPetName: "Pet",
+    catalogError: "Couldn’t load the model list. The built-in Penguin is still available.",
+    unavailable: "Model unavailable. Refresh or choose another appearance.",
+    driverUnknown: "Couldn’t check the driver. Refresh to try again.",
+    driverNeeded: "We’ll try to install the driver when you use this appearance.",
+    driverLoading: "Setting up driver…",
+    driverError: "Driver unavailable. Check the plugin and model folder, then try again.",
+    downloadError: "Download failed. Check your connection and try again.",
+    applyError: "Couldn’t apply this appearance. Try again.",
   },
 } as const;
 
-export interface ModelPickerProps {
-  language: PetLanguage;
-  mode: "create" | "settings";
-  projectId?: string;
-  /** Active figure in settings mode (used to preselect & compute `Active` state). */
-  activeFigure?: PanelFigureState;
-  /** Label shown in settings section header (e.g. current character display name). */
-  activeDisplayName?: string;
-  /** Disables controls while an outer form is submitting. */
-  disabled?: boolean;
-  /** Fired whenever the chosen model changes (create mode uses this for default pet name & summary). */
-  onSelectionChange?: (info: ModelSelectionInfo) => void;
-  /** Fired when busy state changes (downloading / applying). */
-  onBusyChange?: (busy: boolean) => void;
-  /** Settings mode: applies the chosen figure directly (awaited while busy). */
-  onApplyFigure?: (figure: Record<string, unknown>) => Promise<void> | void;
+type Engine = CatalogModel["engineId"];
+
+async function readJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
 }
 
-export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(function ModelPicker(
+async function readModels() {
+  const { models } = await readJson<{ models: CatalogModel[] }>(MODELS_API);
+  return models.filter((m) => m.engineId === "coopanion" || m.engineId === "cubism");
+}
+
+async function readModules() {
+  const { modules } = await readJson<{ modules: string[] }>(CONTRIBUTIONS_API);
+  return new Set(modules.map(String));
+}
+
+function driverRunning(engine: Engine, modules: ReadonlySet<string> | null) {
+  return modules?.has(ENGINE_META[engine].serverModule) ?? false;
+}
+
+function activeChoice(figure?: PanelFigureState) {
+  if (figure?.driver === "none") return "none";
+  if (figure?.driver === PENGUIN.driver) return PENGUIN.modelId;
+  if (figure?.modelId) return figure.modelId;
+  if (
+    figure?.driver === ENGINE_META.cubism.driver ||
+    figure?.driver === ENGINE_META.coopanion.driver
+  ) {
+    return "custom";
+  }
+  return undefined;
+}
+
+export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(
+  function ModelPicker(props, ref) {
+    // Reset drafts when switching pets/figures, never on a background catalog refresh.
+    const figure = props.activeFigure;
+    const key = JSON.stringify([figure?.driver, figure?.modelId, figure?.pack, figure?.rev]);
+    return <Picker key={key} {...props} ref={ref} />;
+  },
+);
+
+const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
   {
     language,
     mode,
@@ -140,715 +223,611 @@ export const ModelPicker = forwardRef<ModelPickerHandle, ModelPickerProps>(funct
     onSelectionChange,
     onBusyChange,
     onApplyFigure,
+    children,
   },
   ref,
 ) {
   const copy = COPY[language] ?? COPY.zh;
-  const packInputId = useId();
+  const isSettings = mode === "settings";
+  const penguin = language === "zh" ? PENGUIN.characterNameZh : PENGUIN.characterName;
+  const labelOf = (item: { name: string; nameZh?: string }) =>
+    language === "zh" ? item.nameZh || item.name : item.name;
 
   const [models, setModels] = useState<CatalogModel[]>([]);
-  const [runningModules, setRunningModules] = useState<ReadonlySet<string>>(() => new Set());
-  const [selected, setSelected] = useState<string>("");
-  const [customEngine, setCustomEngine] = useState<"coopanion" | "cubism">("coopanion");
-  const [customDir, setCustomDir] = useState("");
-  const [customPack, setCustomPack] = useState("");
-  const [customChars, setCustomChars] = useState<DiscoveredChar[]>([]);
-  const [customMsg, setCustomMsg] = useState<string | null>(null);
-  const [customValid, setCustomValid] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-
-  const [refreshing, setRefreshing] = useState(false);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [modules, setModules] = useState<ReadonlySet<string> | null>(null);
+  const [refreshing, setRefreshing] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState<"checking" | "downloading" | "driverLoading" | null>(null);
   const [applying, setApplying] = useState(false);
-  const [imgBroken, setImgBroken] = useState(false);
-  const inspectSeqRef = useRef(0);
-
-  const labelOf = useCallback(
-    (item: { name: string; nameZh?: string }) =>
-      language === "zh" ? item.nameZh || item.name : item.name,
-    [language],
-  );
+  const [brokenImage, setBrokenImage] = useState("");
+  const catalogSeq = useRef(0);
+  const busy = disabled || applying || working !== null;
 
   const loadCatalog = useCallback(async () => {
+    const seq = ++catalogSeq.current;
     setRefreshing(true);
-    try {
-      const [modelsRes, contribRes, cfgRes] = await Promise.all([
-        fetch(MODELS_API, { credentials: "same-origin" }),
-        fetch(CONTRIBUTIONS_API, { credentials: "same-origin" }),
-        fetch(PLUGIN_CONFIG_API, { credentials: "same-origin" }),
-      ]);
-      let list: CatalogModel[] = [];
-      if (modelsRes.ok) {
-        const data = (await modelsRes.json()) as { models?: CatalogModel[] };
-        list = Array.isArray(data.models) ? data.models : [];
-        setModels(list);
-      }
-      if (contribRes.ok) {
-        const data = (await contribRes.json()) as { modules?: string[] };
-        setRunningModules(new Set((data.modules ?? []).map(String)));
-      }
-      const dirByGroup = new Map<string, Record<string, unknown>>();
-      if (cfgRes.ok) {
-        const data = (await cfgRes.json()) as {
-          plugins?: Array<{ name?: string; values?: Record<string, unknown> }>;
-        };
-        for (const group of data.plugins ?? []) {
-          if (group.name) dirByGroup.set(group.name, group.values ?? {});
-        }
-      }
-
-      const coopDir = String(dirByGroup.get("pet-live2d-coopanion")?.packDir ?? "");
-      if (mode === "settings" && activeFigure) {
-        if (activeFigure.driver === "none") {
-          setSelected("none");
-        } else if (activeFigure.modelId && list.some((m) => m.id === activeFigure.modelId)) {
-          setSelected(activeFigure.modelId);
-        } else if (activeFigure.driver === ENGINE_META.cubism.driver) {
-          setCustomEngine("cubism");
-          setCustomDir(String(dirByGroup.get("pet-live2d-cubism")?.modelDir ?? ""));
-          setSelected("custom");
-        } else if (activeFigure.driver === ENGINE_META.coopanion.driver) {
-          const match = list.find((m) => m.pack && m.pack === activeFigure.pack);
-          if (match) {
-            setSelected(match.id);
-          } else {
-            setCustomEngine("coopanion");
-            setCustomDir(coopDir);
-            setCustomPack(activeFigure.pack ?? "");
-            setSelected("custom");
-          }
-        } else if (list.length > 0) {
-          setSelected(list[0]!.id);
-        } else {
-          setSelected("none");
-        }
-      } else {
-        if (coopDir && !customDir) setCustomDir(coopDir);
-        setSelected((prev) => {
-          if (prev) return prev;
-          const installed = list.find((m) => m.installed);
-          return installed?.id ?? list[0]?.id ?? "none";
-        });
-      }
-    } catch {
-      setSelected((prev) => prev || "none");
-    } finally {
-      setRefreshing(false);
+    const [list, running] = await Promise.all([
+      readModels().catch(() => null),
+      readModules().catch(() => null),
+    ]);
+    if (seq !== catalogSeq.current) return;
+    setRefreshing(false);
+    setCatalogError(!list);
+    if (list) setModels(list);
+    setModules(running);
+    if (!isSettings) {
+      const ready = list?.find(
+        (m) => m.installed && m.localDir && driverRunning(m.engineId, running),
+      );
+      // Only the first response may supply a default. User choices always take precedence.
+      setSelection((prev) => prev ?? ready?.id ?? PENGUIN.modelId);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when active figure changes
-  }, [mode, activeFigure?.driver, activeFigure?.modelId, activeFigure?.pack]);
+  }, [isSettings]);
 
   useEffect(() => {
     void loadCatalog();
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin) return;
-      if (
-        ev.data &&
-        typeof ev.data === "object" &&
-        (ev.data as { type?: unknown }).type === "pet:state-updated"
-      ) {
-        void loadCatalog();
-      }
+    const unsubscribe = subscribePetStateUpdated(() => void loadCatalog());
+    return () => {
+      catalogSeq.current++;
+      unsubscribe();
     };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
   }, [loadCatalog]);
 
-  const orderedModels = [
-    ...models.filter((m) => m.engineId === "coopanion"),
-    ...models.filter((m) => m.engineId === "cubism"),
-  ];
-  const choices = [...orderedModels.map((m) => m.id), "custom", "none"];
-  const currentIdx = choices.indexOf(selected);
-  const activeBuiltin = models.find((m) => m.id === selected) ?? null;
-
-  const isCurrentActive =
-    mode === "settings" &&
-    ((selected === "none" && activeFigure?.driver === "none") ||
-      (activeBuiltin !== null &&
-        activeFigure?.driver === activeBuiltin.driver &&
-        (activeFigure?.modelId === activeBuiltin.id ||
-          (activeBuiltin.pack !== undefined && activeFigure?.pack === activeBuiltin.pack))));
-
-  const busy = disabled || applying || downloadingId !== null || selected === "";
-  useEffect(() => {
-    onBusyChange?.(applying || downloadingId !== null || selected === "");
-  }, [applying, downloadingId, selected, onBusyChange]);
-
-  useEffect(() => {
-    if (!onSelectionChange) return;
-    if (activeBuiltin) {
-      const name = labelOf(activeBuiltin);
-      onSelectionChange({ defaultName: name, summary: `${name} · ${activeBuiltin.engine}` });
-    } else if (selected === "custom") {
-      const ch = customChars.find((c) => c.id === customPack);
-      const name = ch
-        ? labelOf(ch)
-        : customPack || (customEngine === "cubism" ? "Live2D" : "Coopanion");
-      onSelectionChange({
-        defaultName: name,
-        summary: customEngine === "cubism" ? "Live2D Cubism 5" : customPack || "Coopanion",
-      });
-    } else if (selected === "none") {
-      onSelectionChange({ defaultName: copy.defaultPetName, summary: copy.noneOption });
-    }
-  }, [
-    activeBuiltin,
-    selected,
-    customChars,
-    customPack,
-    customEngine,
-    labelOf,
-    copy.defaultPetName,
-    copy.noneOption,
-    onSelectionChange,
-  ]);
-
+  const active = activeChoice(activeFigure);
+  const selected = selection ?? active ?? PENGUIN.modelId;
+  const builtin = selected === PENGUIN.modelId;
+  const custom = selected === "custom";
+  const hidden = selected === "none";
+  const model = models.find((item) => item.id === selected);
+  const missing = !builtin && !custom && !hidden && !model;
+  const needsDownload = !!model && !model.installed;
+  const choices = [PENGUIN.modelId, ...models.map((m) => m.id), "custom", "none"];
+  const choose = (value: string) => {
+    setError("");
+    setSelection(value);
+  };
   const stepChoice = (delta: number) => {
-    if (choices.length <= 1) return;
-    const nextIdx = ((currentIdx < 0 ? 0 : currentIdx) + delta + choices.length) % choices.length;
-    setSelected(choices[nextIdx]!);
+    const idx = choices.indexOf(selected);
+    choose(choices[(Math.max(idx, 0) + delta + choices.length) % choices.length]!);
   };
 
-  const inspectCustom = async (
-    dirOverride?: string,
-  ): Promise<{
-    valid: boolean;
-    dir: string;
-    chars: DiscoveredChar[];
-    selectedPack: string;
-    message?: string;
-    modelName?: string;
-    stale?: boolean;
-  }> => {
-    const seq = ++inspectSeqRef.current;
-    const dir = (dirOverride ?? customDir).trim();
-    if (!dir) {
-      setCustomValid(false);
-      setCustomMsg(copy.folderPlaceholder);
-      return { valid: false, dir: "", chars: [], selectedPack: "", message: copy.folderPlaceholder };
-    }
-    const res = await fetch(`${MODELS_API}/inspect`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dir, engine: customEngine }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      valid?: boolean;
-      dir?: string;
-      message?: string;
-      modelName?: string;
-      characters?: DiscoveredChar[];
+  const [customEngine, setCustomEngine] = useState<Engine>(
+    activeFigure?.driver === ENGINE_META.cubism.driver ? "cubism" : "coopanion",
+  );
+  const [customDir, setCustomDir] = useState<string>();
+  const [customPack, setCustomPack] = useState(activeFigure?.pack ?? "");
+  const [customChars, setCustomChars] = useState<DiscoveredChar[]>([]);
+  const [customModelName, setCustomModelName] = useState("");
+  const [customValid, setCustomValid] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // Read admin configuration only when a local folder is actually requested.
+  useEffect(() => {
+    if (!custom || customDir !== undefined) return;
+    let cancelled = false;
+    const meta = ENGINE_META[customEngine];
+    void readJson<{ plugins: Array<{ name: string; values?: Record<string, unknown> }> }>(
+      PLUGIN_CONFIG_API,
+    )
+      .then(({ plugins }) => {
+        const dir = plugins.find((p) => p.name === meta.configGroup)?.values?.[meta.dirKey];
+        if (!cancelled && typeof dir === "string") setCustomDir((prev) => prev ?? dir);
+      })
+      .catch(() => {
+        // Config may be inaccessible. Manual entry and the folder browser still work.
+      });
+    return () => {
+      cancelled = true;
     };
-    const resolvedDir = data.dir || dir;
-    const chars = Array.isArray(data.characters) ? data.characters : [];
-    const currentPack = customPack.trim();
-    const selectedPack =
-      customEngine === "coopanion"
-        ? chars.length > 0 && !chars.some((c) => c.id === currentPack)
-          ? chars[0]!.id
-          : currentPack
-        : "";
-    if (seq !== inspectSeqRef.current) {
-      return {
-        valid: false,
-        dir: resolvedDir,
-        chars,
-        selectedPack,
-        stale: true,
-      };
-    }
-    setCustomDir(resolvedDir);
-    setCustomChars(chars);
-    setCustomValid(Boolean(data.valid));
-    setCustomMsg(data.message ?? null);
-    if (customEngine === "coopanion" && selectedPack !== customPack) {
-      setCustomPack(selectedPack);
-    }
-    return {
-      valid: Boolean(data.valid),
-      dir: resolvedDir,
-      chars,
-      selectedPack,
-      ...(typeof data.message === "string" && data.message ? { message: data.message } : {}),
-      ...(typeof data.modelName === "string" && data.modelName.trim()
-        ? { modelName: data.modelName.trim() }
-        : {}),
-    };
+  }, [custom, customDir, customEngine]);
+
+  const changeFolder = (dir?: string) => {
+    setError("");
+    setCustomDir(dir);
+    setCustomPack("");
+    setCustomChars([]);
+    setCustomModelName("");
+    setCustomValid(false);
   };
 
-  const downloadBuiltin = async (model: CatalogModel): Promise<string> => {
-    setDownloadingId(model.id);
+  const engine = custom ? customEngine : model?.engineId;
+  const hasDriver = engine && driverRunning(engine, modules);
+  const current =
+    isSettings &&
+    active === selected &&
+    (builtin || hidden || (model?.installed && hasDriver && model.driver === activeFigure?.driver));
+  const canResolve =
+    builtin || hidden || (!!modules && (custom ? !!customDir?.trim() : !!model && !catalogError));
+  const character = customChars.find((ch) => ch.id === customPack);
+  const defaultName = builtin
+    ? penguin
+    : model
+      ? labelOf(model)
+      : custom
+        ? character
+          ? labelOf(character)
+          : customModelName || customPack || (customEngine === "cubism" ? "Live2D" : "Coopanion")
+        : copy.defaultPetName;
+  const summary = model
+    ? `${defaultName} · ${model.engine}`
+    : hidden
+      ? copy.noneOption
+      : defaultName;
+
+  useEffect(() => {
+    onBusyChange?.(applying || working !== null);
+  }, [applying, working, onBusyChange]);
+
+  useEffect(() => {
+    onSelectionChange?.({ defaultName, summary, canResolve, needsDownload });
+  }, [defaultName, summary, canResolve, needsDownload, onSelectionChange]);
+
+  const inspectCustom = async (dir = customDir, pack = customPack) => {
+    setWorking("checking");
+    setError("");
+    setCustomValid(false);
     try {
-      const dlRes = await fetch(`${MODELS_API}/${encodeURIComponent(model.id)}/download`, {
+      const res = await fetch(`${MODELS_API}/inspect`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dir: dir?.trim(), engine: customEngine }),
+      });
+      const data = (await res.json()) as {
+        valid?: boolean;
+        dir?: string;
+        modelName?: string;
+        characters?: DiscoveredChar[];
+      };
+      const chars = data.characters ?? [];
+      const ch = chars.find((item) => item.id === pack) ?? chars[0];
+      if (!res.ok || !data.valid || !data.dir || (customEngine === "coopanion" && !ch)) {
+        throw new Error(copy.errInvalidFolder);
+      }
+      setCustomDir(data.dir);
+      setCustomChars(chars);
+      setCustomPack(ch?.id ?? "");
+      setCustomModelName(data.modelName ?? "");
+      setCustomValid(true);
+      return { dir: data.dir, ch, modelName: data.modelName };
+    } catch {
+      setCustomChars([]);
+      setError(copy.errInvalidFolder);
+      return null;
+    } finally {
+      setWorking(null);
+    }
+  };
+
+  const downloadModel = async (item: CatalogModel) => {
+    setWorking("downloading");
+    setError("");
+    try {
+      const response = await fetch(`${MODELS_API}/${encodeURIComponent(item.id)}/download`, {
         method: "POST",
         credentials: "same-origin",
       });
-      const payload = (await dlRes.json().catch(() => ({}))) as {
-        localDir?: string;
-        message?: string;
-      };
-      if (!dlRes.ok) {
-        throw new Error(payload.message || `Download failed (${dlRes.status})`);
+      const { model: downloaded } = (await response.json()) as { model?: CatalogModel };
+      if (
+        !response.ok ||
+        downloaded?.id !== item.id ||
+        !downloaded.installed ||
+        !downloaded.localDir
+      ) {
+        throw new Error(copy.downloadError);
       }
-      const targetDir = payload.localDir || model.localDir;
-      await loadCatalog();
-      return targetDir;
+      setModels((prev) => prev.map((m) => (m.id === item.id ? downloaded : m)));
+      void loadCatalog();
+      return downloaded.localDir;
+    } catch {
+      setError(copy.downloadError);
+      return null;
     } finally {
-      setDownloadingId(null);
+      setWorking(null);
+    }
+  };
+
+  const prepareDriver = async (engineId: Engine, dir: string) => {
+    if (!modules) return false;
+    setWorking("driverLoading");
+    try {
+      await ensureDriverAndDir(engineId, dir, modules, projectId);
+      const running = await readModules();
+      setModules(running);
+      if (!driverRunning(engineId, running)) throw new Error(copy.driverError);
+      return true;
+    } catch {
+      setError(copy.driverError);
+      void loadCatalog();
+      return false;
+    } finally {
+      setWorking(null);
     }
   };
 
   const resolveFigure = async (): Promise<ResolvedModelFigure | null> => {
-    if (selected === "none") {
+    setError("");
+    if (!canResolve || busy) return null;
+    setSelection(selected);
+    if (builtin) {
+      return { figure: { ...PENGUIN, rev: Date.now() }, figureKey: PENGUIN.modelId };
+    }
+    if (hidden) {
       return { figure: { driver: "none", rev: Date.now() }, figureKey: "none" };
     }
-    if (selected === "custom") {
+    if (custom) {
       const inspected = await inspectCustom();
-      if (inspected.stale) return null;
-      if (!inspected.valid) {
-        toastError(inspected.message || copy.errInvalidFolder);
+      if (!inspected) return null;
+      const { dir, ch, modelName } = inspected;
+      if ((customValid || customPack) && customPack !== (ch?.id ?? "")) {
+        setError(copy.unavailable);
         return null;
       }
-      await ensureDriverAndDir(customEngine, inspected.dir, runningModules, projectId);
-      const pack = inspected.selectedPack;
-      const ch = inspected.chars.find((c) => c.id === pack);
-      const characterName = ch?.name || inspected.modelName || pack || undefined;
-      const characterNameZh = ch?.nameZh || undefined;
+      if (!(await prepareDriver(customEngine, dir))) return null;
+      const driver = ENGINE_META[customEngine].driver;
+      const characterName = ch?.name || modelName || ch?.id;
       return {
         figure: {
-          driver: ENGINE_META[customEngine].driver,
+          driver,
           rev: Date.now(),
-          ...(pack ? { pack } : {}),
+          ...(ch?.id ? { pack: ch.id } : {}),
           ...(characterName ? { characterName } : {}),
-          ...(characterNameZh ? { characterNameZh } : {}),
+          ...(ch?.nameZh ? { characterNameZh: ch.nameZh } : {}),
           ...(ch?.description ? { characterAbout: ch.description } : {}),
         },
-        figureKey: pack
-          ? `${ENGINE_META[customEngine].driver}:${pack}`
-          : ENGINE_META[customEngine].driver,
+        figureKey: ch?.id ? `${driver}:${ch.id}` : driver,
       };
     }
-    if (activeBuiltin) {
-      const targetDir = activeBuiltin.installed
-        ? activeBuiltin.localDir
-        : await downloadBuiltin(activeBuiltin);
-      await ensureDriverAndDir(activeBuiltin.engineId, targetDir, runningModules, projectId);
-      return {
-        figure: {
-          driver: activeBuiltin.driver,
-          modelId: activeBuiltin.id,
-          characterName: activeBuiltin.name,
-          ...(activeBuiltin.nameZh ? { characterNameZh: activeBuiltin.nameZh } : {}),
-          characterAbout: activeBuiltin.description,
-          rev: Date.now(),
-          ...(activeBuiltin.pack ? { pack: activeBuiltin.pack } : {}),
-        },
-        figureKey: activeBuiltin.id,
-      };
+    if (!model) return null;
+
+    let dir: string | null;
+    if (model.installed) {
+      // A cleanup in another tab may have removed the assets since the preview loaded.
+      setWorking("checking");
+      const list = await readModels().catch(() => null);
+      setWorking(null);
+      const fresh = list?.find((m) => m.id === model.id && m.installed);
+      if (!fresh?.localDir) {
+        if (list) setModels(list);
+        setError(copy.unavailable);
+        return null;
+      }
+      dir = fresh.localDir;
+    } else {
+      dir = await downloadModel(model);
     }
-    return { figure: { driver: "none", rev: Date.now() }, figureKey: "none" };
+    if (!dir || !(await prepareDriver(model.engineId, dir))) return null;
+    return {
+      figure: {
+        driver: model.driver,
+        modelId: model.id,
+        characterName: model.name,
+        ...(model.nameZh ? { characterNameZh: model.nameZh } : {}),
+        characterAbout: model.description,
+        rev: Date.now(),
+        ...(model.pack ? { pack: model.pack } : {}),
+      },
+      figureKey: model.id,
+    };
   };
 
   useImperativeHandle(ref, () => ({ resolveFigure }));
 
   const applyInSettings = async () => {
-    if (!onApplyFigure) return;
+    if (!onApplyFigure || busy) return;
     setApplying(true);
     try {
       const resolved = await resolveFigure();
       if (resolved) await onApplyFigure(resolved.figure);
-    } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError(copy.applyError);
     } finally {
       setApplying(false);
     }
   };
 
-  // Preview image (supports both installed built-in and local Coopanion characters).
-  let previewUrl: string | null = null;
-  let previewAlt = "";
-  let previewPlaceholder: string = copy.previewNone;
-  if (activeBuiltin) {
-    previewAlt = labelOf(activeBuiltin);
-    if (activeBuiltin.installed && activeBuiltin.hasLocalThumb) {
-      previewUrl = `${MODELS_API}/preview?model=${encodeURIComponent(activeBuiltin.id)}`;
-    } else {
-      previewPlaceholder = activeBuiltin.installed ? copy.previewNone : copy.previewWaitDownload;
-    }
-  } else if (selected === "custom") {
-    const activeChar = customChars.find((c) => c.id === customPack);
-    previewAlt = activeChar ? labelOf(activeChar) : customPack || "Model";
-    if (customValid && customDir.trim()) {
-      const qs = new URLSearchParams({ dir: customDir.trim() });
-      if (customEngine === "coopanion" && customPack.trim()) {
-        qs.set("pack", customPack.trim());
-      }
-      if (customEngine === "cubism" || activeChar?.hasLocalThumb) {
-        previewUrl = `${MODELS_API}/preview?${qs.toString()}`;
-      }
-    }
+  let previewUrl = "";
+  if (model?.installed && model.hasLocalThumb) {
+    previewUrl = `${MODELS_API}/preview?model=${encodeURIComponent(model.id)}`;
+  } else if (custom && customValid && customDir && character?.hasLocalThumb) {
+    const query = new URLSearchParams({ dir: customDir, pack: customPack });
+    previewUrl = `${MODELS_API}/preview?${query}`;
   }
+  const previewPlaceholder = hidden
+    ? copy.noneOption
+    : missing && refreshing
+      ? copy.loading
+      : model?.engineId === "coopanion" && needsDownload
+        ? copy.previewWaitDownload
+        : copy.previewNone;
+  const source = [model?.sourceLabel, model?.licenseNote].filter(Boolean).join(" · ");
+  const status = working ? copy[working] : refreshing ? copy.loading : "";
+  const driverHint =
+    engine && !hasDriver && !refreshing ? (modules ? copy.driverNeeded : copy.driverUnknown) : "";
+  const showFallback = !builtin && !hidden && (error || driverHint || missing || catalogError);
+  const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 } as const;
 
-  useEffect(() => {
-    setImgBroken(false);
-  }, [previewUrl]);
-
-  const previewPx = mode === "create" ? 204 : 144;
-  const sourceMetaParts = activeBuiltin
-    ? [activeBuiltin.sourceLabel, activeBuiltin.licenseNote].filter(Boolean)
-    : [];
-
-  return (
-    <RuledSection
-      title={mode === "create" ? copy.modelSection : copy.appearanceSection}
-      actions={
-        mode === "settings" && activeDisplayName ? (
-          <Pill>
-            {currentIdx >= 0 && choices.length > 0
-              ? `${activeDisplayName} · ${currentIdx + 1}/${choices.length}`
-              : activeDisplayName}
-          </Pill>
-        ) : (
-          <>
-            {currentIdx >= 0 && choices.length > 0 && (
-              <Text variant="caption" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {currentIdx + 1} / {choices.length}
-              </Text>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              leading={<GlyphIcon d={ICONS.refresh} size={13} />}
-              disabled={refreshing || busy}
-              onClick={() => void loadCatalog()}
-            >
-              {copy.refresh}
-            </Button>
-          </>
-        )
-      }
-    >
-      <Card padding="md" className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon-sm"
-            aria-label={copy.prev}
-            title={copy.prev}
-            disabled={choices.length <= 1 || busy}
-            onClick={() => stepChoice(-1)}
-          >
-            <GlyphIcon d={ICONS.chevronLeft} size={14} />
-          </Button>
-          <div className="min-w-0 flex-1">
-            <Select
-              size="sm"
-              value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              aria-label={mode === "create" ? copy.modelSection : copy.appearanceSection}
-              disabled={busy}
-            >
-              {orderedModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {labelOf(m)} [{m.engine}]{m.installed ? "" : ` · ${copy.notInstalled}`}
-                </option>
-              ))}
-              <option value="custom">{copy.customOption}</option>
-              <option value="none">{copy.noneOption}</option>
-            </Select>
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon-sm"
-            aria-label={copy.next}
-            title={copy.next}
-            disabled={choices.length <= 1 || busy}
-            onClick={() => stepChoice(1)}
-          >
-            <GlyphIcon d={ICONS.chevronRight} size={14} />
-          </Button>
+  const card = (
+    <Card padding="md" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
+      <div style={{ ...row, gap: 16, alignItems: "stretch" }}>
+        <div
+          data-preview-box
+          style={{
+            flex: "1 1 8rem",
+            display: "grid",
+            placeItems: "center",
+            minHeight: isSettings ? 128 : 152,
+            minWidth: 0,
+            padding: 12,
+            textAlign: "center",
+            borderRadius: 12,
+            border: "1px solid var(--ui-line-muted)",
+            backgroundColor: "var(--ui-surface-muted)",
+            backgroundImage:
+              "radial-gradient(ellipse at center, var(--ui-accent-tint), transparent 80%), radial-gradient(var(--ui-line) 1px, transparent 1px)",
+            backgroundSize: "100% 100%, 14px 14px",
+            backgroundPosition: "center",
+            overflow: "hidden",
+          }}
+        >
+          {builtin ? (
+            <PenguinPreview size={isSettings ? 100 : 120} />
+          ) : previewUrl && brokenImage !== previewUrl ? (
+            <img
+              key={previewUrl}
+              src={previewUrl}
+              alt={defaultName}
+              onError={() => setBrokenImage(previewUrl)}
+              style={{ maxWidth: "100%", maxHeight: isSettings ? 108 : 132, objectFit: "contain" }}
+            />
+          ) : (
+            <Text variant="caption">{previewPlaceholder}</Text>
+          )}
         </div>
 
         <div
           style={{
+            flex: "3 1 18rem",
+            minWidth: 0,
             display: "grid",
-            gridTemplateColumns: `${previewPx}px minmax(0, 1fr)`,
-            gap: "18px",
-            alignItems: "stretch",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            gap: 10,
+            alignContent: "center",
+            overflowWrap: "anywhere",
           }}
         >
-          <div
-            data-preview-box
-            className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-inset p-3"
-            style={{
-              width: `${previewPx}px`,
-              minHeight: `${previewPx}px`,
-              backgroundImage:
-                "radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px)",
-              backgroundSize: "14px 14px",
-            }}
-          >
-            {previewUrl && !imgBroken ? (
-              <img
-                src={previewUrl}
-                alt={previewAlt}
-                onError={() => setImgBroken(true)}
-                style={{
-                  maxWidth: "100%",
-                  maxHeight: `${previewPx - 24}px`,
-                  width: "auto",
-                  height: "auto",
-                  objectFit: "contain",
-                  display: "block",
+          <div style={{ ...row, justifyContent: "space-between" }}>
+            <Text variant="label">{isSettings ? copy.modelSection : copy.appearanceSection}</Text>
+            <div style={row}>
+              <span role="status">{status && <Text variant="caption">{status}</Text>}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={copy.refresh}
+                title={copy.refresh}
+                disabled={refreshing || busy}
+                onClick={() => {
+                  setError("");
+                  setBrokenImage("");
+                  void loadCatalog();
                 }}
-              />
-            ) : (
-              <Text variant="caption" className="px-2 text-center">
-                {previewPlaceholder}
-              </Text>
-            )}
+              >
+                <GlyphIcon d={ICONS.refresh} size={13} />
+              </Button>
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", gap: 6 }}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon-sm"
+              aria-label={copy.prev}
+              title={copy.prev}
+              disabled={busy}
+              onClick={() => stepChoice(-1)}
+            >
+              <GlyphIcon d={ICONS.chevronLeft} size={14} />
+            </Button>
+            <Select
+              size="sm"
+              value={selected}
+              onChange={(e) => choose(e.target.value)}
+              aria-label={isSettings ? copy.appearanceSection : copy.modelSection}
+              disabled={busy}
+            >
+              <option value={PENGUIN.modelId}>{`${penguin} · ${copy.builtin}`}</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {`${labelOf(m)} [${m.engine}]${m.installed ? "" : " · " + copy.notInstalled}`}
+                </option>
+              ))}
+              {missing && (
+                <option disabled value={selected}>
+                  {activeDisplayName || selected}
+                </option>
+              )}
+              <option value="custom">{copy.customOption}</option>
+              <option value="none">{copy.noneOption}</option>
+            </Select>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon-sm"
+              aria-label={copy.next}
+              title={copy.next}
+              disabled={busy}
+              onClick={() => stepChoice(1)}
+            >
+              <GlyphIcon d={ICONS.chevronRight} size={14} />
+            </Button>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-between gap-3">
-            {activeBuiltin && (
-              <>
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Heading level={3}>{labelOf(activeBuiltin)}</Heading>
-                      <Pill tone="info">{activeBuiltin.engine}</Pill>
-                    </div>
-                    <Pill tone={activeBuiltin.installed ? "success" : "neutral"}>
-                      {downloadingId === activeBuiltin.id
-                        ? copy.downloading
-                        : activeBuiltin.installed
-                          ? copy.ready
-                          : copy.notInstalled}
-                    </Pill>
-                  </div>
-                  <Text variant="body" as="p" className="text-fg-muted">
-                    {activeBuiltin.description}
-                  </Text>
-                  {sourceMetaParts.length > 0 && (
-                    <Text variant="caption" as="p">
-                      {sourceMetaParts.join(" · ")}
-                    </Text>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  {mode === "settings" ? (
-                    <Button
-                      type="button"
-                      variant={isCurrentActive ? "secondary" : "primary"}
-                      size="sm"
-                      disabled={busy || isCurrentActive}
-                      loading={applying || downloadingId === activeBuiltin.id}
-                      onClick={() => void applyInSettings()}
-                    >
-                      {applying || downloadingId === activeBuiltin.id
-                        ? copy.downloading
-                        : isCurrentActive
-                          ? copy.applied
-                          : activeBuiltin.installed
-                            ? copy.apply
-                            : copy.downloadAndUse}
-                    </Button>
-                  ) : (
-                    !activeBuiltin.installed && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leading={<GlyphIcon d={ICONS.download} size={13} />}
-                        disabled={busy}
-                        loading={downloadingId === activeBuiltin.id}
-                        onClick={() =>
-                          void downloadBuiltin(activeBuiltin).catch((err) =>
-                            toastError(err instanceof Error ? err.message : String(err)),
-                          )
-                        }
-                      >
-                        {copy.download}
-                      </Button>
-                    )
-                  )}
-                  {activeBuiltin.previewPageUrl && (
-                    <Link
-                      href={activeBuiltin.previewPageUrl}
-                      external
-                      variant="standalone"
-                      className="text-sm"
-                    >
-                      {copy.officialPreview}
-                    </Link>
-                  )}
-                </div>
-              </>
-            )}
-
-            {selected === "custom" && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Pill tone="info">
-                    {customEngine === "cubism" ? "Live2D Cubism 5" : "Coopanion"}
-                  </Pill>
-                  <Pill tone={customValid ? "success" : "neutral"}>
-                    {customValid ? copy.ready : copy.setFolder}
-                  </Pill>
-                </div>
-
-                <Field label={copy.engineLabel}>
-                  <Select
+          {(builtin || hidden) && (
+            <Text variant="small">{builtin ? copy.builtinNote : copy.noneNote}</Text>
+          )}
+          {model && (
+            <>
+              <div style={row}>
+                {needsDownload ? (
+                  <Pill>{copy.notInstalled}</Pill>
+                ) : hasDriver && !catalogError && !error ? (
+                  <Pill tone="success">{copy.ready}</Pill>
+                ) : null}
+                {needsDownload && !isSettings && (
+                  <Button
+                    type="button"
+                    variant="secondary"
                     size="sm"
                     disabled={busy}
-                    value={customEngine}
-                    onChange={(e) => {
-                      inspectSeqRef.current += 1;
-                      setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
-                      setCustomChars([]);
-                      setCustomValid(false);
-                      setCustomMsg(null);
-                    }}
+                    loading={working === "downloading"}
+                    leading={<GlyphIcon d={ICONS.download} size={13} />}
+                    onClick={() => void downloadModel(model)}
                   >
-                    <option value="coopanion">Coopanion</option>
-                    <option value="cubism">Live2D Cubism 5</option>
-                  </Select>
-                </Field>
+                    {copy.download}
+                  </Button>
+                )}
+                {model.previewPageUrl && (
+                  <Link href={model.previewPageUrl} external variant="standalone">
+                    {copy.officialPreview}
+                  </Link>
+                )}
+              </div>
+              {source && <Text variant="caption">{source}</Text>}
+            </>
+          )}
 
-                <Field
-                  label={
-                    customEngine === "coopanion" ? copy.dirLabelCoopanion : copy.dirLabelCubism
-                  }
+          {custom && (
+            <>
+              <Select
+                label={copy.engineLabel}
+                size="sm"
+                disabled={busy}
+                value={customEngine}
+                onChange={(e) => {
+                  setCustomEngine(e.target.value === "cubism" ? "cubism" : "coopanion");
+                  changeFolder();
+                }}
+              >
+                <option value="coopanion">Coopanion</option>
+                <option value="cubism">Live2D Cubism 5</option>
+              </Select>
+              <Input
+                label={customEngine === "coopanion" ? copy.dirLabelCoopanion : copy.dirLabelCubism}
+                size="sm"
+                disabled={busy}
+                value={customDir ?? ""}
+                onChange={(e) => changeFolder(e.target.value)}
+                placeholder={copy.folderPlaceholder}
+                hint={copy.trusted}
+              />
+              <div style={row}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  leading={<GlyphIcon d={ICONS.folder} size={13} />}
+                  onClick={() => setPickerOpen(true)}
                 >
-                  <div className="flex gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Input
-                        size="sm"
-                        disabled={busy}
-                        value={customDir}
-                        onChange={(e) => {
-                          inspectSeqRef.current += 1;
-                          setCustomDir(e.target.value);
-                          setCustomValid(false);
-                          setCustomMsg(null);
-                        }}
-                        placeholder={copy.folderPlaceholder}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy}
-                      leading={<GlyphIcon d={ICONS.folder} size={13} />}
-                      onClick={() => setPickerOpen(true)}
-                    >
-                      {copy.browse}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => void inspectCustom()}
-                    >
-                      {copy.load}
-                    </Button>
-                  </div>
-                </Field>
-
-                {customMsg && (
-                  <Notice tone={customValid ? "success" : "danger"}>{customMsg}</Notice>
-                )}
-
-                {customEngine === "coopanion" && customChars.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Text variant="label" as="span">
-                        {copy.characterLabel}
-                      </Text>
-                      {customChars.map((ch) => (
-                        <Button
-                          key={ch.id}
-                          type="button"
-                          size="xs"
-                          disabled={busy}
-                          variant={customPack === ch.id ? "primary" : "secondary"}
-                          onClick={() => setCustomPack(ch.id)}
-                        >
-                          {labelOf(ch) ? `${labelOf(ch)} (${ch.id})` : ch.id}
-                        </Button>
-                      ))}
-                    </div>
-                    <Input
-                      id={packInputId}
-                      size="sm"
-                      disabled={busy}
-                      value={customPack}
-                      onChange={(e) => setCustomPack(e.target.value)}
-                      placeholder="whale"
-                    />
-                  </div>
-                )}
-
-                {mode === "settings" && (
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      disabled={busy}
-                      loading={applying}
-                      onClick={() => void applyInSettings()}
-                    >
-                      {copy.apply}
-                    </Button>
-                  </div>
-                )}
+                  {copy.browse}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy || !customDir?.trim()}
+                  onClick={() => void inspectCustom()}
+                >
+                  {copy.load}
+                </Button>
+                {customValid && <Pill tone="success">{copy.checked}</Pill>}
               </div>
-            )}
+              {customChars.length > 0 && (
+                <Select
+                  size="sm"
+                  label={copy.characterLabel}
+                  disabled={busy}
+                  value={customPack}
+                  onChange={(e) => setCustomPack(e.target.value)}
+                >
+                  {customChars.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.id ? `${labelOf(ch)} (${ch.id})` : labelOf(ch)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </>
+          )}
 
-            {selected === "none" && (
-              <div className="flex flex-col justify-between gap-3">
-                <Text variant="small" as="p" className="text-fg-muted">
-                  {copy.noneNote}
-                </Text>
-                {mode === "settings" && (
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant={isCurrentActive ? "secondary" : "primary"}
-                      size="sm"
-                      disabled={busy || isCurrentActive}
-                      onClick={() => void applyInSettings()}
-                    >
-                      {isCurrentActive ? copy.applied : copy.apply}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          {!refreshing && catalogError && <Text variant="caption">{copy.catalogError}</Text>}
+          {!refreshing && missing && !catalogError && (
+            <Text variant="small">{copy.unavailable}</Text>
+          )}
+          {driverHint && !error && <Text variant="small">{driverHint}</Text>}
+          {error && <Notice tone="danger">{error}</Notice>}
+          {(isSettings || showFallback) && (
+            <div style={row}>
+              {isSettings && (
+                <Button
+                  type="button"
+                  variant={current ? "secondary" : "primary"}
+                  size="sm"
+                  disabled={busy || !!current || !canResolve || !onApplyFigure}
+                  loading={applying}
+                  onClick={() => void applyInSettings()}
+                >
+                  {applying
+                    ? copy.applying
+                    : current
+                      ? copy.applied
+                      : needsDownload
+                        ? copy.downloadAndUse
+                        : copy.apply}
+                </Button>
+              )}
+              {showFallback && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => choose(PENGUIN.modelId)}
+                >
+                  {copy.usePenguin}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
-      </Card>
+      </div>
+      {children}
+      {pickerOpen && (
+        <FolderPickerModal
+          open
+          language={language}
+          initialPath={customDir}
+          projectId={projectId}
+          onClose={() => setPickerOpen(false)}
+          onSelect={(dir) => {
+            changeFolder(dir);
+            void inspectCustom(dir, "");
+          }}
+        />
+      )}
+    </Card>
+  );
 
-      <FolderPickerModal
-        open={pickerOpen}
-        language={language}
-        initialPath={customDir}
-        projectId={projectId}
-        onClose={() => setPickerOpen(false)}
-        onSelect={(dir) => {
-          setCustomDir(dir);
-          void inspectCustom(dir);
-        }}
-      />
+  if (!isSettings) return card;
+  return (
+    <RuledSection
+      title={copy.appearanceSection}
+      actions={activeDisplayName ? <Pill>{activeDisplayName}</Pill> : undefined}
+    >
+      {card}
     </RuledSection>
   );
 });
