@@ -565,10 +565,6 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
             borderRadius: 12,
             border: "1px solid var(--ui-line-muted)",
             backgroundColor: "var(--ui-surface-muted)",
-            backgroundImage:
-              "radial-gradient(ellipse at center, var(--ui-accent-tint), transparent 80%), radial-gradient(var(--ui-line) 1px, transparent 1px)",
-            backgroundSize: "100% 100%, 14px 14px",
-            backgroundPosition: "center",
             overflow: "hidden",
           }}
         >
@@ -635,7 +631,7 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
               size="sm"
               value={selected}
               onChange={(e) => choose(e.target.value)}
-              aria-label={isSettings ? copy.appearanceSection : copy.modelSection}
+              aria-label={isSettings ? copy.modelSection : copy.appearanceSection}
               disabled={busy}
             >
               <option value={PENGUIN.modelId}>{`${penguin} · ${copy.builtin}`}</option>

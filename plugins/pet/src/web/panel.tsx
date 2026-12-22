@@ -513,8 +513,8 @@ export function HabitCard({
             </Select>
           </div>
         </PrefRow>
-        {children}
       </SettingsGroup>
+      <div className="mt-3">{children}</div>
       {hasOverride && (
         <div className="flex justify-end">
           <Button
@@ -546,8 +546,21 @@ export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: Pe
     const update = () => {
       const el = menuRef.current;
       if (!el) return;
-      const left = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, at.x));
-      const top = Math.max(8, Math.min(window.innerHeight - el.offsetHeight - 8, at.y));
+      // Leave space to see the pet grow without moving the slider under the pointer.
+      const room = window.innerWidth - el.offsetWidth - 8;
+      const leftSide = at.x - 144 - el.offsetWidth;
+      const rightSide = at.x + 144;
+      const beside = leftSide >= 8 || rightSide <= room;
+      const x =
+        leftSide >= 8 ? leftSide : rightSide <= room ? rightSide : at.x - el.offsetWidth / 2;
+      const left = Math.max(8, Math.min(room, x));
+      const top = Math.max(
+        8,
+        Math.min(
+          window.innerHeight - el.offsetHeight - 8,
+          beside ? at.y : at.y - el.offsetHeight - 8,
+        ),
+      );
       setPos({ left, top });
     };
     update();

@@ -3,8 +3,9 @@ import { placeSurfaces } from "./stage-geometry.js";
 
 const px = (n: number) => Math.round(n) + "px";
 function place(el: HTMLElement, x: number, y: number) {
-  const transform = `translate3d(${px(x)}, ${px(y)}, 0px)`;
-  if (el.style.transform !== transform) el.style.transform = transform;
+  // The host's pop-in animation owns transform, including its filled final frame.
+  const translate = `${px(x)} ${px(y)}`;
+  if (el.style.translate !== translate) el.style.translate = translate;
   if (el.style.opacity === "0") el.style.opacity = "1";
 }
 

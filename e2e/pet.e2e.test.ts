@@ -111,7 +111,7 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       await window
         .locator("[data-pet-onboarding-native]")
         .waitFor({ state: "visible", timeout: 30_000 });
-      await window.locator('[data-pet-creator] [aria-label="Model"]').click();
+      await window.locator('[data-pet-creator] [aria-label="Appearance"]').click();
       await window.getByRole("option", { name: /Sakana/ }).click();
       await window.getByPlaceholder("Pet name").fill("Sakana");
       await window.getByRole("button", { name: /Complete setup|Download & create/ }).click();

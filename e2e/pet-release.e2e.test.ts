@@ -211,8 +211,8 @@ describe("pet e2e against latest published PenguinHarness release", () => {
 
     const password = crypto.randomUUID();
     const env: NodeJS.ProcessEnv = {
-      PENGUIN_SEED_ADMIN_PASSWORD: password,
       ...process.env,
+      PENGUIN_SEED_ADMIN_PASSWORD: password,
       PENGUIN_HOME: penguinHome,
       PENGUIN_WEB_DIST: webDist,
       NODE_USE_ENV_PROXY: "1",
@@ -322,7 +322,7 @@ describe("pet e2e against latest published PenguinHarness release", () => {
         .locator("[data-pet-onboarding-native]")
         .waitFor({ state: "visible", timeout: 30_000 });
       if (!petTag) {
-        await page.locator('[data-pet-creator] [aria-label="Model"]').click();
+        await page.locator('[data-pet-creator] [aria-label="Appearance"]').click();
         await page.getByRole("option", { name: /Sakana/ }).click();
       }
       await page.getByPlaceholder("Pet name").fill("Sakana");
@@ -341,6 +341,24 @@ describe("pet e2e against latest published PenguinHarness release", () => {
         .evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
       expect(canvasSize.w).toBeGreaterThan(0);
       expect(canvasSize.h).toBeGreaterThan(0);
+
+      if (!petTag) {
+        // Exercise the actual host stylesheet. Its pop-in animation fills transform
+        // even after the animation ends, so checking inline styles misses regressions.
+        await page.locator("[data-pet-chat]").click();
+        const composer = page.locator("[data-pet-chat-box]");
+        await composer.locator("input").fill("Unsent draft");
+        const anchored = await composer.evaluate(async (form) => {
+          await Promise.all(form.getAnimations().map((a) => a.finished));
+          const hit = form.parentElement!.querySelector("[data-pet-hit]")!.getBoundingClientRect();
+          const box = form.getBoundingClientRect();
+          const center = hit.x + hit.width / 2;
+          return box.bottom <= hit.top && box.left <= center && center <= box.right;
+        });
+        expect(anchored).toBe(true);
+        await page.keyboard.press("Escape");
+        await composer.waitFor({ state: "detached" });
+      }
 
       // 3. Create Pet #2 (Mochi), rename to Mochi2, feed, reload, verify canonical state.
       await page.locator("[data-pet-new-btn]").click();

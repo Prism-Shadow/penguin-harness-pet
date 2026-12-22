@@ -7,7 +7,7 @@
  * Agent (multiple pets may share one Agent), while coins, food pantry, daily check-in, model
  * library, and default habits are shared (`shared`).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, CloseButton, Input, menuPanelClass, toastError } from "@prismshadow/penguin-ui";
 import { askPetAgent, formatPetChatError } from "./agent-chat.js";
 import {
@@ -539,7 +539,12 @@ function PetActor({
     onCloseMenu: () => setMenuAt(null),
   };
 
-  const initialLeftVw = Math.round(slotFraction * 100);
+  useLayoutEffect(() => {
+    const figure = figureRef.current;
+    if (figureReady && figure) {
+      paintSurfaces(figure.layout(), hitBoxRef.current, chatBoxRef.current, bubbleRef.current);
+    }
+  }, [figureReady, chatOpen, chatError, bubbleText]);
 
   return (
     <div
@@ -571,7 +576,7 @@ function PetActor({
         )}
       </div>
 
-      {bubbleText && (
+      {figureReady && bubbleText && (
         <div
           ref={bubbleRef}
           data-pet-bubble
@@ -622,7 +627,6 @@ function PetActor({
           cursor: "grab",
           touchAction: "none",
           borderRadius: "9999px",
-          transform: `translate3d(calc(${initialLeftVw}vw - 60px), calc(100vh - 160px), 0)`,
         }}
         className={
           figureReady
@@ -633,11 +637,12 @@ function PetActor({
         onContextMenu={(e) => {
           e.preventDefault();
           setLanguage(detectLanguage());
-          setMenuAt({ x: e.clientX, y: e.clientY });
+          const rect = e.currentTarget.getBoundingClientRect();
+          setMenuAt({ x: rect.left + rect.width / 2, y: rect.top });
         }}
       />
 
-      {chatOpen && (
+      {figureReady && chatOpen && (
         <form
           ref={chatBoxRef}
           data-pet-chat-box
