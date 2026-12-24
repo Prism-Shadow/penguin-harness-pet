@@ -166,6 +166,7 @@ function PetDashboard({
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const docEpochRef = useRef(0);
+  const lastWriteId = useRef<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [activeTab, setActiveTab] = useState<WorkbenchTabKey>("overview");
   const [createOpen, setCreateOpen] = useState(false);
@@ -185,7 +186,9 @@ function PetDashboard({
     void refresh();
     const langObs = new MutationObserver(() => setLanguage(detectLanguage()));
     langObs.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-    const unsubscribe = subscribePetStateUpdated(refresh);
+    const unsubscribe = subscribePetStateUpdated(({ id }) => {
+      if (id !== lastWriteId.current) void refresh();
+    });
     return () => {
       docEpochRef.current += 1;
       langObs.disconnect();
@@ -215,7 +218,7 @@ function PetDashboard({
       await refresh();
     } else {
       acceptSnapshot(next);
-      notifyPetStateUpdated();
+      lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
     }
     setSaving(false);
   }
@@ -511,7 +514,6 @@ function PetDashboard({
               acceptSnapshot(nextDoc);
               const nextPool = normalizeMultiPet(nextDoc);
               setSelectedPetId(nextPool.activePetId);
-              notifyPetStateUpdated();
             }}
           />
         </div>

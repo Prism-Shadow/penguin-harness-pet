@@ -245,30 +245,36 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
   const catalogSeq = useRef(0);
   const busy = disabled || applying || working !== null;
 
-  const loadCatalog = useCallback(async () => {
-    const seq = ++catalogSeq.current;
-    setRefreshing(true);
-    const [list, running] = await Promise.all([
-      readModels().catch(() => null),
-      readModules().catch(() => null),
-    ]);
-    if (seq !== catalogSeq.current) return;
-    setRefreshing(false);
-    setCatalogError(!list);
-    if (list) setModels(list);
-    setModules(running);
-    if (!isSettings) {
-      const ready = list?.find(
-        (m) => m.installed && m.localDir && driverRunning(m.engineId, running),
-      );
-      // Only the first response may supply a default. User choices always take precedence.
-      setSelection((prev) => prev ?? ready?.id ?? PENGUIN.modelId);
-    }
-  }, [isSettings]);
+  const loadCatalog = useCallback(
+    async ({ modelsOnly = false } = {}) => {
+      const seq = ++catalogSeq.current;
+      setRefreshing(true);
+      const [list, running] = await Promise.all([
+        readModels().catch(() => null),
+        modelsOnly ? null : readModules().catch(() => null),
+      ]);
+      if (seq !== catalogSeq.current) return;
+      setRefreshing(false);
+      setCatalogError(!list);
+      if (list) setModels(list);
+      if (modelsOnly) return;
+      setModules(running);
+      if (!isSettings) {
+        const ready = list?.find(
+          (m) => m.installed && m.localDir && driverRunning(m.engineId, running),
+        );
+        // Only the first response may supply a default. User choices always take precedence.
+        setSelection((prev) => prev ?? ready?.id ?? PENGUIN.modelId);
+      }
+    },
+    [isSettings],
+  );
 
   useEffect(() => {
     void loadCatalog();
-    const unsubscribe = subscribePetStateUpdated(() => void loadCatalog());
+    const unsubscribe = subscribePetStateUpdated(({ catalogChanged }) => {
+      if (catalogChanged !== false) void loadCatalog();
+    });
     return () => {
       catalogSeq.current++;
       unsubscribe();
@@ -419,7 +425,8 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
         throw new Error(copy.downloadError);
       }
       setModels((prev) => prev.map((m) => (m.id === item.id ? downloaded : m)));
-      void loadCatalog();
+      // A pack can install sibling models. prepareDriver reads modules after installation.
+      void loadCatalog({ modelsOnly: true });
       return downloaded.localDir;
     } catch {
       setError(copy.downloadError);
