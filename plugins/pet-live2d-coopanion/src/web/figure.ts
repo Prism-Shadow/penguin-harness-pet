@@ -57,7 +57,14 @@ export interface PetFigureConfig {
 /** A pack's body, as the kit builds it: everything optional, the pack's own surface. */
 interface PackBody {
   step?(dt: number, draw?: boolean): void;
-  layout?(): { hit: Array<{ x: number; y: number; r: number }>; bubble: { x: number; y: number } };
+  layout?(): {
+    hit: Array<{ x: number; y: number; r: number }>;
+    bubble: { x: number; y: number };
+    mode?: string;
+    moving?: boolean;
+    pressing?: boolean;
+    busy?: boolean;
+  };
   do?(word: string): void;
   cue?(kind: string): void;
   walk?(x: number, run?: boolean): unknown;
@@ -211,12 +218,16 @@ function join(...parts: Array<string>): string {
 /**
  * The contract's face over the pack's body. Everything the page may ask is in the
  * interface; everything the body answers is in the kit's return — this class is the
- * seam, and holds no state of its own beyond the frame loop the page drives.
+ * seam. Only the page schedules frames.
  */
 export class CoopanionFigure {
   #body: PackBody;
   #root: HTMLElement;
   #disposed = false;
+  #resting: boolean | undefined = false;
+  #activeUntil = 0;
+  #state = "idle";
+  #dialogOpen = false;
 
   constructor(body: PackBody, root: HTMLElement) {
     this.#body = body;
@@ -224,57 +235,98 @@ export class CoopanionFigure {
   }
 
   step(dt: number) {
-    if (!this.#disposed) this.#body.step?.(dt, true);
+    if (this.#disposed) return;
+    this.#resting = undefined;
+    // Match the kit's spring integration limit after a late frame. Only the final
+    // substep paints the SVG, updates textures and draws the WebGL rig.
+    const elapsed = Math.min(0.25, Math.max(0, dt));
+    const steps = Math.max(1, Math.ceil(elapsed / 0.05));
+    for (let i = 1; i <= steps; i++) this.#body.step?.(elapsed / steps, i === steps);
   }
 
   layout() {
+    // Reuse the host's geometry read. Packs without explicit activity flags
+    // keep continuous frames, as do gestures, turns and airborne bodies.
+    const layout = this.#body.layout?.();
+    this.#resting =
+      layout?.moving === false &&
+      layout.pressing === false &&
+      layout.busy === false &&
+      (layout.mode === "idle" || layout.mode === "sit" || layout.mode === "sleep");
     return (
-      this.#body.layout?.() ?? {
+      layout ?? {
         hit: [{ x: 0, y: 0, r: 0 }],
         bubble: { x: 0, y: 0 },
       }
     );
   }
 
+  /** The kit's resting cadence, with a small allowance for refresh timestamp jitter. */
+  nextFrameMs(): number {
+    if (this.#resting === undefined) this.layout();
+    if (!this.#resting || this.#dialogOpen || (this.#state !== "idle" && this.#state !== "sleep"))
+      return 0;
+    return performance.now() < this.#activeUntil ? 0 : 32;
+  }
+
+  // Expressions, eye tracking and touch reactions can animate a stationary body.
+  #wake(ms = 1200) {
+    this.#activeUntil = Math.max(this.#activeUntil, performance.now() + ms);
+  }
+
   do(word: string) {
+    this.#wake(4500);
     this.#body.do?.(word);
   }
 
   cue(kind: string) {
+    this.#wake();
     this.#body.cue?.(kind);
   }
 
   walk(x: number, run?: boolean): boolean {
+    this.#wake();
     return this.#body.walk ? !!this.#body.walk(x, run) : false;
   }
 
   stopWalk() {
+    this.#wake();
     this.#body.stopWalk?.();
   }
 
   pointer(type: "down" | "move" | "up" | "cancel" | "leave", at: { x: number; y: number } | null) {
+    this.#wake();
     this.#body.pointer?.(type, at);
   }
 
   place(x: number, facing: 1 | -1, y?: number) {
+    this.#wake();
     this.#body.place?.(x, facing, y);
   }
 
-  set(s: { roam?: "free" | "off"; dialogOpen?: boolean; dark?: boolean }) {
+  set(s: { roam?: "free" | "off"; dialogOpen?: boolean; state?: string; dark?: boolean }) {
+    if (s.state !== undefined && s.state !== this.#state) {
+      this.#state = s.state;
+      this.#wake();
+    }
+    if (s.dialogOpen !== undefined) this.#dialogOpen = s.dialogOpen;
     this.#body.set?.(
       s.dark === undefined ? s : { ...s, theme: s.dark === true ? "dark" : "light" },
     );
   }
 
   talk() {
+    this.#wake();
     this.#body.talk?.();
   }
 
   resize() {
+    this.#wake();
     this.#body.resize?.();
   }
 
   dispose() {
+    if (this.#disposed) return;
     this.#disposed = true;
     this.#body.dispose?.();
     this.#root.remove();
