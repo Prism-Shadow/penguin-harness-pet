@@ -96,7 +96,7 @@ export interface ModelDirInspection {
 }
 
 const COOPANION_TAG = "v0.2.27";
-const COOPANION_TARBALL_URL = `https://github.com/Pal-AI-Lab/Coopanion/archive/refs/tags/${COOPANION_TAG}.tar.gz`;
+const COOPANION_TARBALL_URL = `https://codeload.github.com/Pal-AI-Lab/Coopanion/tar.gz/refs/tags/${COOPANION_TAG}`;
 const COOPANION_TARBALL_SHA256 = "5401ef344e909f9baf6f217ce2225b2d20b052707047cba5e1df0148d6dc0192";
 const COOPANION_SOURCE_URL = "https://github.com/Pal-AI-Lab/Coopanion";
 const COOPANION_WEB_TREE_URL = `https://github.com/Pal-AI-Lab/Coopanion/tree/${COOPANION_TAG}/packages/cortico-world-desktop-pet/web`;

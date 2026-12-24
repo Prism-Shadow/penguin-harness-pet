@@ -1,5 +1,5 @@
 /**
- * Settings sections mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`),
+ * Settings sections mounted inside the Pet workbench (`PetPage` / `PetEmbedPage`),
  * built with `@prismshadow/penguin-ui` (`RuledSection`, `SettingsGroup`, `PrefRow`, `ToggleRow`,
  * `Card`, `Pill`, `GlyphIcon`, `Checkbox`, `ConfirmModal`, `ImpactList`).
  */
@@ -228,26 +228,16 @@ export function PetIdentityCard({
                   }
                 }}
               >
-                {agents.length === 0 ? (
-                  <option value={activeAgentId}>{badgeText}</option>
-                ) : (
-                  <>
-                    {!currentAgent && <option value={activeAgentId}>{badgeText}</option>}
-                    {agents.map((a) => (
-                      <option key={a.agentId} value={a.agentId}>
-                        {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
-                      </option>
-                    ))}
-                  </>
-                )}
+                {!currentAgent && <option value={activeAgentId}>{badgeText}</option>}
+                {agents.map((a) => (
+                  <option key={a.agentId} value={a.agentId}>
+                    {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                  </option>
+                ))}
               </Select>
             </div>
           </PrefRow>
-          <ToggleRow
-            label={copy.visibleLabel}
-            checked={state.visible}
-            onChange={onVisibleChange}
-          />
+          <ToggleRow label={copy.visibleLabel} checked={state.visible} onChange={onVisibleChange} />
         </SettingsGroup>
       </RuledSection>
     </div>
@@ -334,11 +324,7 @@ export function SharedHabitsCard({
 }
 
 type CleanupOptionKey =
-  | "chatSession"
-  | "petState"
-  | "sharedState"
-  | "driverConfigs"
-  | "downloadedModels";
+  "chatSession" | "petState" | "sharedState" | "driverConfigs" | "downloadedModels";
 
 const EMPTY_CLEANUP_SELECTION: Record<CleanupOptionKey, boolean> = {
   chatSession: false,
@@ -359,9 +345,8 @@ export function DangerZoneCard({
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
   const multi = state.petCount > 1;
-  const [selection, setSelection] = useState<Record<CleanupOptionKey, boolean>>(
-    EMPTY_CLEANUP_SELECTION,
-  );
+  const [selection, setSelection] =
+    useState<Record<CleanupOptionKey, boolean>>(EMPTY_CLEANUP_SELECTION);
   const [downloadedCount, setDownloadedCount] = useState<number>(0);
   const [modelsRoot, setModelsRoot] = useState<string>("");
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -552,8 +537,7 @@ export function DangerZoneCard({
             items={selectedItems.map((item) => ({
               key: item.key,
               name: item.label,
-              where:
-                item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
+              where: item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
             }))}
             limit={10}
             more={copy.confirmMore}

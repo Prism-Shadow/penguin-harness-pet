@@ -56,6 +56,7 @@ class Motion {
     eyeOpen: 1,
     mouth: 0,
   };
+  readonly keys = Object.keys(this.values) as Array<keyof MotionValues>;
   attentionAt: number | null = null;
   /** Seconds since the walk started, or null when standing. */
   walkPhase: number | null = null;
@@ -121,10 +122,10 @@ class Motion {
       eyeOpen: 1 - blink,
       mouth: speaking ? 0.35 + Math.sin(elapsed * 9) * 0.3 : 0,
     };
-    const keys = Object.keys(target) as Array<keyof MotionValues>;
-    for (const key of keys) {
-      const tau = key === "eyeOpen" ? 0.035 : age < 0.9 ? 0.055 : 0.22;
-      this.values[key] += (target[key] - this.values[key]) * (1 - Math.exp(-Math.max(0, dt) / tau));
+    const blend = 1 - Math.exp(-Math.max(0, dt) / (age < 0.9 ? 0.055 : 0.22));
+    const eyeBlend = 1 - Math.exp(-Math.max(0, dt) / 0.035);
+    for (const key of this.keys) {
+      this.values[key] += (target[key] - this.values[key]) * (key === "eyeOpen" ? eyeBlend : blend);
     }
     if (this.walkPhase !== null) this.walkPhase += dt;
     return this.values;
@@ -167,7 +168,7 @@ export async function createFigure(stage: PetStage, config: PetFigureConfig): Pr
   const canvas = document.createElement("canvas");
   canvas.className = "pet-figure-cubism";
   canvas.setAttribute("data-pet-cubism-framing", figure.framing === "full" ? "full" : "bust");
-  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
+  canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;";
   stage.root.appendChild(canvas);
 
   const pet = new CubismPet(canvas, stage, figure);
@@ -187,6 +188,7 @@ export class CubismPet {
   #stage: PetStage;
   #figure: Record<string, unknown>;
   #model: PetModel | null = null;
+  #gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
   #motion = new Motion();
   #state = "idle";
   #roam: "free" | "off" = "free";
@@ -223,6 +225,7 @@ export class CubismPet {
         });
       if (!gl) throw new Error("WebGL would not start for the Cubism figure");
 
+      this.#gl = gl;
       const settings = (await (await readPack("pet.model3.json")).json()) as {
         FileReferences?: Record<string, unknown>;
       };
@@ -243,6 +246,13 @@ export class CubismPet {
   }
 
   /* ---------- the contract ---------- */
+
+  nextFrameMs(): number {
+    // Slow resting curves need fewer draws. Keep input, speech and expressions at display rate.
+    if (this.#walk || this.#pressed || this.#motion.attentionAt !== null || this.#dialogOpen)
+      return 0;
+    return this.#state === "idle" || this.#state === "sleep" ? 32 : 0;
+  }
 
   step(dt: number) {
     if (this.#disposed || !this.#model) return;
@@ -344,9 +354,16 @@ export class CubismPet {
   }
 
   dispose() {
+    if (this.#disposed) return;
     this.#disposed = true;
-    this.#model?.dispose();
-    this.#canvas.remove();
+    try {
+      this.#model?.dispose();
+    } finally {
+      // This canvas belongs to this figure alone. Free its context slot immediately.
+      this.#gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      this.#gl = null;
+      this.#canvas.remove();
+    }
   }
 
   /* ---------- internals ---------- */
@@ -367,10 +384,7 @@ export class CubismPet {
   }
 
   #resize() {
-    const b = this.#stage.bounds();
-    this.#canvas.width = Math.max(1, Math.round(b.W * devicePixelRatio));
-    this.#canvas.height = Math.max(1, Math.round(b.H * devicePixelRatio));
-    this.#model?.resize(this.#canvas.width, this.#canvas.height);
+    if (!this.#disposed) this.#fit(this.#stage.bounds());
   }
 
   #scaleOf(b: { H: number; S: number }) {
@@ -381,14 +395,18 @@ export class CubismPet {
     return unitPx * 3.6;
   }
 
-  #draw(b: { H: number; floorY: number; S: number }) {
-    const scale = this.#scaleOf(b) * devicePixelRatio;
-    const groundY = this.#groundY(b) * devicePixelRatio;
-    this.#model?.draw(this.#canvas.getContext("webgl2") ?? this.#canvas.getContext("webgl"), {
-      x: this.#x * devicePixelRatio,
-      groundY,
-      scale,
+  #fit(b: ReturnType<PetStage["bounds"]>) {
+    const dpr = devicePixelRatio;
+    return this.#model?.fitCanvas(this.#canvas, b, dpr, {
+      x: this.#x * dpr,
+      groundY: this.#groundY(b) * dpr,
+      scale: this.#scaleOf(b) * dpr,
       cropRatio: this.#cropRatio(),
     });
+  }
+
+  #draw(b: ReturnType<PetStage["bounds"]>) {
+    const at = this.#fit(b);
+    if (at) this.#model?.draw(this.#gl, at);
   }
 }

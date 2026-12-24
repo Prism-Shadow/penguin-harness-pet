@@ -137,8 +137,9 @@ async function launchBrowser(): Promise<Browser> {
   return chromium.launch({ headless, args });
 }
 
-async function waitForClaimToken(
-  serverLogs: string[],
+async function signIn(
+  base: string,
+  password: string,
   proc: ChildProcess,
   timeoutMs = 60_000,
 ): Promise<string> {
@@ -147,12 +148,20 @@ async function waitForClaimToken(
     if (proc.exitCode !== null) {
       throw new Error(`Published penguin server exited early with code ${proc.exitCode}`);
     }
-    const joined = serverLogs.join("");
-    const match = joined.match(/\/api\/auth\/claim\?token=([A-Za-z0-9_-]+)\s/);
-    if (match?.[1]) return match[1];
+    const response = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: "admin", password }),
+    }).catch(() => null);
+    if (response?.ok) {
+      const cookie = response.headers.get("set-cookie");
+      if (cookie) return cookie;
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error(`Published penguin server did not emit an auth claim link within ${timeoutMs}ms`);
+  throw new Error(
+    `Published penguin server did not accept the isolated test login within ${timeoutMs}ms`,
+  );
 }
 
 async function waitForPluginActive(
@@ -200,31 +209,32 @@ describe("pet e2e against latest published PenguinHarness release", () => {
     // PenguinHarness serves the app API on `localhost` and isolates `127.0.0.1` as the preview host.
     const base = `http://localhost:${port}`;
 
+    const password = crypto.randomUUID();
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      PENGUIN_SEED_ADMIN_PASSWORD: password,
       PENGUIN_HOME: penguinHome,
+      PENGUIN_PET_MODELS_DIR: path.join(penguinHome, "pet-models"),
       PENGUIN_WEB_DIST: webDist,
       NODE_USE_ENV_PROXY: "1",
     };
 
     const serverLogs: string[] = [];
-    const server = spawn(nodeBin, [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const server = spawn(
+      nodeBin,
+      [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)],
+      {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     server.stdout?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
     server.stderr?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
 
     let browser: Browser | null = null;
     try {
-      // Wait for the server's first-login claim link and exchange it for an admin session cookie.
-      const claimToken = await waitForClaimToken(serverLogs, server);
-      const claimRes = await fetch(`${base}/api/auth/claim?token=${encodeURIComponent(claimToken)}`, {
-        redirect: "manual",
-      });
-      const rawCookie = claimRes.headers.get("set-cookie");
-      expect(rawCookie).toBeTruthy();
-      const cookiePair = rawCookie!.split(";")[0]!;
+      const rawCookie = await signIn(base, password, server);
+      const cookiePair = rawCookie.split(";")[0]!;
       const [cookieName, cookieValue] = cookiePair.split("=");
       const authHeaders = { cookie: cookiePair };
 
@@ -302,20 +312,26 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       // 2. Drive real Chromium browser against the published PenguinHarness server.
       browser = await launchBrowser();
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      await context.addCookies([
-        { name: cookieName!, value: cookieValue!, url: base },
-      ]);
+      await context.addCookies([{ name: cookieName!, value: cookieValue!, url: base }]);
       const page = await context.newPage();
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
-      // Onboarding -> create Pet #1 (Sakana) with Coopanion model -> verify real WebGL canvas.
+      // Exercise the downloadable model explicitly even with offline setup available.
       await page.goto(`${base}/pet`, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 30_000 });
+      await page
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 30_000 });
+      if (!petTag) {
+        await page.locator('[data-pet-creator] [aria-label="Appearance"]').click();
+        await page.getByRole("option", { name: /Sakana/ }).click();
+      }
       await page.getByPlaceholder("Pet name").fill("Sakana");
-      await page.getByRole("button", { name: "Complete setup" }).click();
+      await page.getByRole("button", { name: /Complete setup|Download & create/ }).click();
 
-      await page.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 90_000 });
+      await page
+        .locator('[data-pet-tab="overview"]')
+        .waitFor({ state: "visible", timeout: 90_000 });
       await page
         .locator('[data-pet-stage][data-pet-figure-ready="true"]')
         .first()
@@ -326,6 +342,29 @@ describe("pet e2e against latest published PenguinHarness release", () => {
         .evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
       expect(canvasSize.w).toBeGreaterThan(0);
       expect(canvasSize.h).toBeGreaterThan(0);
+
+      if (!petTag) {
+        expect(await page.locator("[data-pet-usage-heatmap]").count()).toBe(0);
+        await page.getByRole("tab", { name: "Usage", exact: true }).click();
+        await page.locator("[data-pet-usage-heatmap]").waitFor({ state: "visible" });
+        await page.getByRole("tab", { name: "Overview", exact: true }).click();
+
+        // Exercise the actual host stylesheet. Its pop-in animation fills transform
+        // even after the animation ends, so checking inline styles misses regressions.
+        await page.locator("[data-pet-chat]").click();
+        const composer = page.locator("[data-pet-chat-box]");
+        await composer.locator("input").fill("Unsent draft");
+        const anchored = await composer.evaluate(async (form) => {
+          await Promise.all(form.getAnimations().map((a) => a.finished));
+          const hit = form.parentElement!.querySelector("[data-pet-hit]")!.getBoundingClientRect();
+          const box = form.getBoundingClientRect();
+          const center = hit.x + hit.width / 2;
+          return box.bottom <= hit.top && box.left <= center && center <= box.right;
+        });
+        expect(anchored).toBe(true);
+        await page.keyboard.press("Escape");
+        await composer.waitFor({ state: "detached" });
+      }
 
       // 3. Create Pet #2 (Mochi), rename to Mochi2, feed, reload, verify canonical state.
       await page.locator("[data-pet-new-btn]").click();
@@ -381,8 +420,13 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       await page.getByRole("checkbox", { name: "Reset current pet" }).click();
       await page.locator("[data-pet-danger-clean]").click();
       await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 15_000 });
-      await page.locator("[data-pet-actor]").first().waitFor({ state: "detached", timeout: 10_000 });
+      await page
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 15_000 });
+      await page
+        .locator("[data-pet-actor]")
+        .first()
+        .waitFor({ state: "detached", timeout: 10_000 });
       expect(await page.locator("[data-pet-actor]").count()).toBe(0);
 
       expect(pageErrors).toEqual([]);

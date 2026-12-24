@@ -75,18 +75,29 @@ function windowStart(weeks: number, today: Date): Date {
   return addDays(weekStart(today), -(weeks - 1) * 7);
 }
 
+const pendingUsage = new Map<string, Promise<DayUsage[]>>();
+
 /** The last `weeks` weeks of daily totals, oldest first, zero-filled. */
-export async function readDailyUsage(weeks: number): Promise<DayUsage[]> {
+export function readDailyUsage(weeks: number): Promise<DayUsage[]> {
   const today = new Date();
-  const days = dayWindow(weeks, today);
+  const query = new URLSearchParams({
+    groupBy: "date",
+    granularity: "day",
+    from: localDay(windowStart(weeks, today)),
+    to: localDay(today),
+  }).toString();
+  const pending = pendingUsage.get(query);
+  if (pending) return pending;
+  const request = loadDailyUsage(dayWindow(weeks, today), query).finally(() => {
+    pendingUsage.delete(query);
+  });
+  pendingUsage.set(query, request);
+  return request;
+}
+
+async function loadDailyUsage(days: DayUsage[], query: string): Promise<DayUsage[]> {
   const totals = new Map<string, number>();
   for (const id of await projectIds()) {
-    const query = new URLSearchParams({
-      groupBy: "date",
-      granularity: "day",
-      from: localDay(windowStart(weeks, today)),
-      to: localDay(today),
-    });
     const res = await fetch(`${API}/${encodeURIComponent(id)}/usage?${query}`, {
       credentials: "same-origin",
     });

@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+/**
+ * - Concurrent views of one date range share a read, while other ranges and retries stay fresh.
+ * - A failed project lookup must not prevent a later retry.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addDays,
   dayWindow,
   formatTokens,
   heatLevel,
   localDay,
+  readDailyUsage,
   weekStart,
 } from "../src/web/usage.js";
 
@@ -34,5 +39,46 @@ describe("usage helpers", () => {
     expect(win[0]?.day).toBe(localDay(addDays(mon, -7)));
     expect(win.at(-1)?.day).toBe("2026-11-18");
     expect(win.every((d) => d.tokens === 0)).toBe(true);
+  });
+});
+
+describe("daily usage requests", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shares only overlapping reads of the same date range", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 18, 12));
+    const fetch = vi.fn(async (url: string) =>
+      url === "/api/projects"
+        ? Response.json({ projects: [{ projectId: "demo" }] })
+        : Response.json({ series: [{ bucket: "2026-11-18", total: 42 }] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const [first, second, longer] = await Promise.all([
+      readDailyUsage(1),
+      readDailyUsage(1),
+      readDailyUsage(2),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(first.at(-1)?.tokens).toBe(42);
+    expect(second).toEqual(first);
+    expect(longer.length).toBe(first.length + 7);
+    await readDailyUsage(1);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("retries a failed project lookup", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ projects: [] })),
+    );
+    await expect(readDailyUsage(1)).rejects.toThrow("503");
+    await expect(readDailyUsage(1)).resolves.toEqual(expect.any(Array));
   });
 });

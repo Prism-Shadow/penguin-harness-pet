@@ -18,6 +18,8 @@ export interface PetStage {
     /** The figure's unit scale in CSS pixels (~48 at a typical window size). */
     S: number;
   };
+  /** Scale of local artwork relative to the stage, used to plant feet in stage coordinates. */
+  displayScale?(): number;
   /** Reports an event from the figure (`"touch"` when a pointer-down hits her). */
   emit(kind: string, detail?: unknown): void;
   /** Shows a speech bubble above her head. */
@@ -48,6 +50,8 @@ export interface PetFigureLayout {
 export interface PetFigureInstance {
   /** Advances the figure by `dt` seconds and draws one frame. */
   step(dt: number): void;
+  /** Optional minimum delay until the next step. Infinity sleeps until interaction or resize. */
+  nextFrameMs?(): number;
   /** Where the figure's hit circles and speech-bubble anchor sit right now. */
   layout(): PetFigureLayout;
   /** Plays a named motion or expression (`"excited"`, `"sad"`, `"sit"`, `"sleep"`, `"stand"`). */

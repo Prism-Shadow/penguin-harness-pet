@@ -15,7 +15,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const HARNESS_ROOT = process.env.PENGUIN_HARNESS || path.resolve(REPO_ROOT, "..", "penguin-harness");
+const HARNESS_ROOT =
+  process.env.PENGUIN_HARNESS || path.resolve(REPO_ROOT, "..", "penguin-harness");
 const DRIVER_PATH = path.join(
   HARNESS_ROOT,
   "plugins",
@@ -54,7 +55,10 @@ interface ElectronDriver {
         count(): Promise<number>;
         click(opts?: { timeout?: number }): Promise<void>;
         fill(value: string): Promise<void>;
-        waitFor(opts: { state: "visible" | "hidden" | "attached" | "detached"; timeout?: number }): Promise<void>;
+        waitFor(opts: {
+          state: "visible" | "hidden" | "attached" | "detached";
+          timeout?: number;
+        }): Promise<void>;
         evaluate<R>(fn: (el: any) => R): Promise<R>;
         textContent(): Promise<string | null>;
         locator(sel: string): any;
@@ -102,14 +106,20 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       );
       expect(vendorRes.status).toBe(200);
 
-      // 2. Open /pet onboarding, create Pet #1 with default Coopanion model, verify real WebGL canvas.
+      // 2. Open /pet onboarding, create Pet #1 with the Coopanion model, verify real WebGL canvas.
       await window.goto(`${base}/pet`, { waitUntil: "domcontentloaded" });
-      await window.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 30_000 });
+      await window
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 30_000 });
+      await window.locator('[data-pet-creator] [aria-label="Appearance"]').click();
+      await window.getByRole("option", { name: /Sakana/ }).click();
       await window.getByPlaceholder("Pet name").fill("Sakana");
-      await window.getByRole("button", { name: "Complete setup" }).click();
+      await window.getByRole("button", { name: /Complete setup|Download & create/ }).click();
 
       // Wait for Coopanion download (if needed) + live desktop stage mount & ready figure.
-      await window.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 90_000 });
+      await window
+        .locator('[data-pet-tab="overview"]')
+        .waitFor({ state: "visible", timeout: 90_000 });
       const stage = window.locator('[data-pet-stage][data-pet-figure-ready="true"]').first();
       await stage.waitFor({ state: "visible", timeout: 60_000 });
       const canvasSize = await window
@@ -121,7 +131,9 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
 
       // Verify /pet/embed bare workbench route renders cleanly with penguin-ui marker.
       await window.goto(`${base}/pet/embed`, { waitUntil: "domcontentloaded" });
-      await window.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 20_000 });
+      await window
+        .locator('[data-pet-tab="overview"]')
+        .waitFor({ state: "visible", timeout: 20_000 });
       const hasUiMarker = await window.locator("[data-penguin-ui]").count();
       expect(hasUiMarker).toBeGreaterThan(0);
 
@@ -134,12 +146,17 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       await window.getByRole("button", { name: "Create pet" }).click();
 
       await window.locator("[data-pet-roster]").waitFor({ state: "visible", timeout: 60_000 });
-      await window.locator("[data-pet-actor]").nth(1).waitFor({ state: "attached", timeout: 10_000 });
+      await window
+        .locator("[data-pet-actor]")
+        .nth(1)
+        .waitFor({ state: "attached", timeout: 10_000 });
       expect(await window.locator("[data-pet-actor]").count()).toBe(2);
 
       // Rename Mochi -> Mochi2 in Settings.
       await window.getByRole("tab", { name: "Settings" }).click();
-      await window.locator("[data-pet-identity-card]").waitFor({ state: "visible", timeout: 15_000 });
+      await window
+        .locator("[data-pet-identity-card]")
+        .waitFor({ state: "visible", timeout: 15_000 });
       const identity = window.locator("[data-pet-identity-card]");
       await identity.locator("input").first().fill("Mochi2");
       await identity.getByRole("button", { name: "Save" }).click();
@@ -174,7 +191,10 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       await window.locator("[data-pet-danger-clean]").click();
       await window.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
       await window.locator("[data-pet-roster]").waitFor({ state: "hidden", timeout: 15_000 });
-      await window.locator("[data-pet-actor]").nth(1).waitFor({ state: "detached", timeout: 10_000 });
+      await window
+        .locator("[data-pet-actor]")
+        .nth(1)
+        .waitFor({ state: "detached", timeout: 10_000 });
 
       // Wait past one 3s stage poll cycle to verify deleted pet never resurrects.
       await window.waitForTimeout(3_500);
@@ -184,8 +204,13 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       await window.getByRole("checkbox", { name: "Reset current pet" }).click();
       await window.locator("[data-pet-danger-clean]").click();
       await window.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
-      await window.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 15_000 });
-      await window.locator("[data-pet-actor]").first().waitFor({ state: "detached", timeout: 10_000 });
+      await window
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 15_000 });
+      await window
+        .locator("[data-pet-actor]")
+        .first()
+        .waitFor({ state: "detached", timeout: 10_000 });
       expect(await window.locator("[data-pet-actor]").count()).toBe(0);
 
       expect(pageErrors).toEqual([]);
