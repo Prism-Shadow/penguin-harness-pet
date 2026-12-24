@@ -247,6 +247,13 @@ export class CubismPet {
 
   /* ---------- the contract ---------- */
 
+  nextFrameMs(): number {
+    // Slow resting curves need fewer draws. Keep input, speech and expressions at display rate.
+    if (this.#walk || this.#pressed || this.#motion.attentionAt !== null || this.#dialogOpen)
+      return 0;
+    return this.#state === "idle" || this.#state === "sleep" ? 32 : 0;
+  }
+
   step(dt: number) {
     if (this.#disposed || !this.#model) return;
     if (this.#walk !== null) {

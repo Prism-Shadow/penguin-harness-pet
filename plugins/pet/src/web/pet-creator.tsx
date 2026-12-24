@@ -13,7 +13,7 @@ import {
   STARTER_FOOD,
   buildMultiPetPatch,
   createPetId,
-  defaultSlotX,
+  newPetSlot,
   normalizeMultiPet,
   type StoredPetDoc,
 } from "./multi-pet.js";
@@ -129,7 +129,7 @@ export function PetCreatorForm({
       const existingIds = new Set(pool.pets.map((p) => p.id));
       // Multiple pets can share an Agent, so always allocate an independent ID.
       const newPetId = createPetId(existingIds);
-      const slotX = Math.round(defaultSlotX(pool.pets.length, pool.pets.length + 1) * 1000) / 1000;
+      const slotX = Math.round(newPetSlot(pool.pets) * 1000) / 1000;
 
       const sharedPatch: Record<string, unknown> = {};
       if (!pool.shared.gift) {

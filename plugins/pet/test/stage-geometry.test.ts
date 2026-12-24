@@ -4,8 +4,9 @@
  * Given a streaming reply, its size never moves the composer or covers its input.
  * Given a keyboard or small screen, the panels share the usable space.
  */
-import { describe, expect, it } from "vitest";
-import { placeSurfaces, projectFigure } from "../src/web/stage-geometry.js";
+import { describe, expect, it, vi } from "vitest";
+import { placeSurfaces, projectFigure, scaleFigure } from "../src/web/stage-geometry.js";
+import { newPetSlot, type PetRecord } from "../src/web/multi-pet.js";
 
 const view = { width: 1024, height: 768, top: 0, left: 0 };
 const layout = { hit: [{ x: 400, y: 690, r: 50 }], bubble: { x: 400, y: 620 } };
@@ -67,4 +68,32 @@ describe("Stage layout", () => {
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(bubble!.y).toBeGreaterThan(box!.y + input.height);
   });
+});
+
+it("gives a new pet its own slot after the fourth pet and respects manual moves", () => {
+  const pets: PetRecord[] = [];
+  for (let i = 0; i < 6; i++) {
+    const slotX = newPetSlot(pets);
+    expect(pets.every((p) => Math.abs(p.slotX! - slotX) > 0.09)).toBe(true);
+    pets.push({ id: String(i), slotX });
+  }
+  expect(newPetSlot([{ id: "manual", slotX: 0.64 }])).not.toBe(0.64);
+});
+
+it("keeps separate pet anchors proportional when the window narrows", () => {
+  vi.stubGlobal("window", { innerWidth: 1440, innerHeight: 900 });
+  try {
+    const place = vi.fn();
+    const scaled = scaleFigure(
+      { step: vi.fn(), layout: () => ({ ...layout, hit: [{ x: 1080, y: 600, r: 50 }] }), place },
+      { style: {} } as HTMLElement,
+      () => 1,
+      vi.fn(),
+    );
+    vi.stubGlobal("window", { innerWidth: 1024, innerHeight: 900 });
+    scaled.resize!();
+    expect(place).toHaveBeenCalledWith(768, -1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

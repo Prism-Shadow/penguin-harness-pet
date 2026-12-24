@@ -55,6 +55,7 @@ export function scaleFigure(
   getScale: () => number,
   wake: () => void,
 ): PetFigureInstance {
+  let width = window.innerWidth;
   const read = () =>
     projectFigure(
       figure.layout(),
@@ -112,7 +113,19 @@ export function scaleFigure(
       wake();
       figure.talk?.();
     },
-    resize: () => figure.resize?.(),
+    resize() {
+      const next = window.innerWidth;
+      // Preserve spacing when narrowing the window instead of clamping several
+      // previously separate pets onto the same rightmost pixel.
+      const hit = width && next && next !== width ? figure.layout().hit[0] : undefined;
+      figure.resize?.();
+      if (hit && figure.place) {
+        const fraction = hit.x / width;
+        figure.stopWalk?.();
+        figure.place(fraction * next, fraction < 0.5 ? 1 : -1);
+      }
+      if (next) width = next;
+    },
     dispose: () => figure.dispose?.(),
     words: figure.words,
   };

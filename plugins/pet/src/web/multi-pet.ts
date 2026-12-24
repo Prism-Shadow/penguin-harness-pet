@@ -202,6 +202,17 @@ export function defaultSlotX(index: number, count: number): number {
   return Math.max(min, Math.min(max, max - index * step));
 }
 
+/** Only choose a slot for the newcomer. Existing pets keep their saved positions. */
+export function newPetSlot(pets: readonly PetRecord[]): number {
+  const preferred = defaultSlotX(pets.length, pets.length + 1);
+  const occupied = pets.map((pet, i) => pet.slotX ?? defaultSlotX(i, pets.length));
+  const clearance = (x: number) => Math.min(...occupied.map((other) => Math.abs(other - x)));
+  if (clearance(preferred) >= 0.14) return preferred;
+  const edges = [0.09, ...occupied.filter((x) => x > 0.09 && x < 0.91).sort((a, b) => a - b), 0.91];
+  const candidates = [0.09, 0.91, ...edges.slice(1).map((end, i) => (edges[i]! + end) / 2)];
+  return candidates.reduce((best, x) => (clearance(x) > clearance(best) ? x : best), preferred);
+}
+
 /**
  * Normalizes a stored `{ shared, pets, activePetId }` document into a shared config block and
  * a deterministic list of raised pets.
@@ -212,7 +223,9 @@ export function normalizeMultiPet(doc: StoredPetDoc): NormalizedPetPool {
   const shared: NormalizedShared = {
     food: typeof rawShared.food === "number" ? Math.max(0, Math.round(rawShared.food)) : 0,
     coins:
-      typeof rawShared.coins === "number" ? Math.max(0, Math.round(rawShared.coins * 100) / 100) : 0,
+      typeof rawShared.coins === "number"
+        ? Math.max(0, Math.round(rawShared.coins * 100) / 100)
+        : 0,
     mined: typeof rawShared.mined === "number" ? rawShared.mined : 0,
     gift: rawShared.gift === true,
     ...(rawShared.checkin ? { checkin: rawShared.checkin } : {}),
