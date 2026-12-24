@@ -1,5 +1,5 @@
 /**
- * The Pet 3-Tab workbench dashboard (`PetPage` for `/pet` and `PetEmbedPage` for `/pet/embed`),
+ * The Pet workbench dashboard (`PetPage` for `/pet` and `PetEmbedPage` for `/pet/embed`),
  * separated cleanly from the desktop stage overlay (`stage-layer.tsx`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -50,11 +50,12 @@ import {
 import type { PanelState, PetLanguage } from "./types.js";
 import { localDay } from "./usage.js";
 
-type WorkbenchTabKey = "overview" | "settings" | "manage";
+type WorkbenchTabKey = "overview" | "usage" | "settings" | "manage";
 
 const TAB_COPY = {
   zh: {
     overview: "概览",
+    usage: "用量",
     settings: "设置",
     manage: "共享与数据",
     newPet: "新建宠物",
@@ -73,6 +74,7 @@ const TAB_COPY = {
   },
   en: {
     overview: "Overview",
+    usage: "Usage",
     settings: "Settings",
     manage: "Shared & Data",
     newPet: "New pet",
@@ -359,9 +361,13 @@ function PetDashboard({
           {roster.length <= 5 ? (
             <>
               <style>{`
-                [data-pet-roster] .ui-segmented button {
+                [data-pet-roster] button {
                   overflow: hidden;
                   text-overflow: ellipsis;
+                }
+                [data-pet-roster] button[aria-pressed="true"] {
+                  font-weight: 600;
+                  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
                 }
               `}</style>
               <Segmented
@@ -390,6 +396,7 @@ function PetDashboard({
       <Tabs<WorkbenchTabKey>
         items={[
           { key: "overview", label: tabCopy.overview },
+          { key: "usage", label: tabCopy.usage },
           { key: "settings", label: tabCopy.settings },
           { key: "manage", label: tabCopy.manage },
         ]}
@@ -460,6 +467,11 @@ function PetDashboard({
               <PetSizeControl petId={state.petId} language={language} />
             </HabitCard>
           </div>
+        </div>
+      )}
+
+      {activeTab === "usage" && (
+        <div data-pet-tab="usage">
           <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
         </div>
       )}

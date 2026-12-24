@@ -1,5 +1,5 @@
 /**
- * Settings sections mounted inside the 3-Tab Pet workbench (`PetPage` / `PetEmbedPage`),
+ * Settings sections mounted inside the Pet workbench (`PetPage` / `PetEmbedPage`),
  * built with `@prismshadow/penguin-ui` (`RuledSection`, `SettingsGroup`, `PrefRow`, `ToggleRow`,
  * `Card`, `Pill`, `GlyphIcon`, `Checkbox`, `ConfirmModal`, `ImpactList`).
  */

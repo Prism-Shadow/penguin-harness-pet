@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### `@penguinharness/pet`
 - Give the built-in penguin alternating steps, weight shifts, flipper and scarf motion, and reactions to speech and touch.
 - Share one animation loop across pets, suspend idle penguins and hidden stages, and avoid reloading neighbors or repeatedly fetching the same workbench data.
+- Load the usage graph on demand in the Usage tab to keep the overview lightweight and the graph above the pets.
 - Start with the built-in penguin without downloading a model, or choose a Live2D character during setup.
 - Fetch Coopanion models directly from GitHub’s archive host and verify the pinned checksum before extraction.
 - Chat, feed, show, hide and resize pets from the overview. The context menu also adjusts size per pet on this device.

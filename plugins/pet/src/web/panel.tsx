@@ -299,7 +299,7 @@ export function StatusCard({
 }
 
 const HEAT_CELL_BG: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
-  0: "color-mix(in srgb, var(--ui-fg, #111827) 8%, transparent)",
+  0: "color-mix(in srgb, var(--ui-fg, #111827) 12%, transparent)",
   1: "color-mix(in srgb, var(--ui-accent, #111827) 25%, transparent)",
   2: "color-mix(in srgb, var(--ui-accent, #111827) 50%, transparent)",
   3: "color-mix(in srgb, var(--ui-accent, #111827) 75%, transparent)",

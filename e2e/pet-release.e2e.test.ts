@@ -344,6 +344,11 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       expect(canvasSize.h).toBeGreaterThan(0);
 
       if (!petTag) {
+        expect(await page.locator("[data-pet-usage-heatmap]").count()).toBe(0);
+        await page.getByRole("tab", { name: "Usage", exact: true }).click();
+        await page.locator("[data-pet-usage-heatmap]").waitFor({ state: "visible" });
+        await page.getByRole("tab", { name: "Overview", exact: true }).click();
+
         // Exercise the actual host stylesheet. Its pop-in animation fills transform
         // even after the animation ends, so checking inline styles misses regressions.
         await page.locator("[data-pet-chat]").click();
