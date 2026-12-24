@@ -19,6 +19,7 @@ import {
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
 import {
+  ENGINE_META,
   MODELS_API,
   fetchPetDoc,
   notifyPetStateUpdated,
@@ -291,8 +292,8 @@ function PetDashboard({
   const moodText = copy.moods[state.doing] ?? state.doing;
   const builtin = matchedPet.figure?.driver === "builtin";
   const headerThumbUrl =
-    !builtin &&
-    typeof matchedPet.figure?.modelId === "string" &&
+    matchedPet.figure?.driver === ENGINE_META.coopanion.driver &&
+    typeof matchedPet.figure.modelId === "string" &&
     matchedPet.figure.modelId.trim() !== ""
       ? `${MODELS_API}/preview?model=${encodeURIComponent(matchedPet.figure.modelId)}`
       : null;

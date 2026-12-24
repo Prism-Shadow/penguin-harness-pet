@@ -549,7 +549,11 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
       : model?.engineId === "coopanion" && needsDownload
         ? copy.previewWaitDownload
         : copy.previewNone;
-  const source = [model?.sourceLabel, model?.licenseNote].filter(Boolean).join(" · ");
+  const license =
+    language === "zh" && model?.licenseNote === "AGPL-3.0 (code) · third-party art"
+      ? "AGPL-3.0（代码） · 第三方美术素材"
+      : model?.licenseNote;
+  const source = [model?.sourceLabel, license].filter(Boolean).join(" · ");
   const status = working ? copy[working] : refreshing ? copy.loading : "";
   const driverHint =
     engine && !hasDriver && !refreshing ? (modules ? copy.driverNeeded : copy.driverUnknown) : "";
@@ -583,7 +587,13 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
               src={previewUrl}
               alt={defaultName}
               onError={() => setBrokenImage(previewUrl)}
-              style={{ maxWidth: "100%", maxHeight: isSettings ? 108 : 132, objectFit: "contain" }}
+              style={{
+                maxWidth: "100%",
+                maxHeight: isSettings ? 108 : 132,
+                objectFit: "contain",
+                alignSelf: "end",
+                marginBottom: -12,
+              }}
             />
           ) : (
             <Text variant="caption">{previewPlaceholder}</Text>
@@ -676,7 +686,7 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
               <div style={row}>
                 {needsDownload ? (
                   <Pill>{copy.notInstalled}</Pill>
-                ) : hasDriver && !catalogError && !error ? (
+                ) : hasDriver && !current && !catalogError && !error ? (
                   <Pill tone="success">{copy.ready}</Pill>
                 ) : null}
                 {needsDownload && !isSettings && (
@@ -774,23 +784,21 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
           {error && <Notice tone="danger">{error}</Notice>}
           {(isSettings || showFallback) && (
             <div style={row}>
-              {isSettings && (
-                <Button
-                  type="button"
-                  variant={current ? "secondary" : "primary"}
-                  size="sm"
-                  disabled={busy || !!current || !canResolve || !onApplyFigure}
-                  loading={applying}
-                  onClick={() => void applyInSettings()}
-                >
-                  {applying
-                    ? copy.applying
-                    : current
-                      ? copy.applied
-                      : needsDownload
-                        ? copy.downloadAndUse
-                        : copy.apply}
-                </Button>
+              {current && !applying ? (
+                <Pill tone="success">{copy.applied}</Pill>
+              ) : (
+                isSettings && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || !canResolve || !onApplyFigure}
+                    loading={applying}
+                    onClick={() => void applyInSettings()}
+                  >
+                    {applying ? copy.applying : needsDownload ? copy.downloadAndUse : copy.apply}
+                  </Button>
+                )
               )}
               {showFallback && (
                 <Button
