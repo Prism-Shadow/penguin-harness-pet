@@ -14,7 +14,7 @@ const rotate = (degrees: number) => `rotate(${degrees}deg)`;
 
 /** Each step has a fixed contact point in stage space. The first and last
  * steps cover half the usual distance so both feet start and finish together. */
-function gait({ from, stride, steps, phase }: Walk) {
+function gait({ from, stride, steps, phase }: Walk, scale: number) {
   const step = Math.floor(phase);
   const t = phase - step;
   const first = step === 0;
@@ -22,17 +22,18 @@ function gait({ from, stride, steps, phase }: Walk) {
   const contact = from + step * stride;
   const travel = first ? (t * t) / 2 : last ? -((1 - t) ** 2) / 2 : t - 0.5;
   const x = contact + travel * stride;
-  const planted = contact - x;
+  // The host scales artwork about the moving body, but stage positions are in CSS pixels.
+  const planted = (contact - x) / scale;
   const ease = t * t * (3 - 2 * t);
   const reach = first ? ease : last ? ease - 1 : 2 * ease - 1;
   const arc = Math.sin(t * Math.PI);
-  const strength = Math.min(1, Math.abs(stride) / 12);
+  const strength = Math.min(1, Math.abs(stride) / (12 * scale));
   const direction = Math.sign(stride);
   const leftPlanted = (step % 2 === 0) === direction > 0;
   const sway = (leftPlanted ? -1 : 1) * arc * strength;
   const lift = arc * arc * strength;
   const support = translate(planted, 0);
-  const swing = `${translate(planted + reach * stride, -9 * lift)} ${rotate(-direction * 18 * lift)}`;
+  const swing = `${translate(planted + (reach * stride) / scale, -9 * lift)} ${rotate(-direction * 18 * lift)}`;
   return {
     x,
     left: leftPlanted ? support : swing,
@@ -79,7 +80,7 @@ export function penguinFigure(
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
   let blink: Animation | undefined;
   function scheduleBlink() {
-    if (asleep || motion.matches || !eyes.animate) return;
+    if (asleep || motion.matches || !eyes.animate || body.ownerDocument?.hidden) return;
     blinkTimer = setTimeout(
       () => {
         blink = eyes.animate(
@@ -101,6 +102,7 @@ export function penguinFigure(
     scheduleBlink();
   }
   motion.addEventListener?.("change", resetBlink);
+  body.ownerDocument?.addEventListener("visibilitychange", resetBlink);
   scheduleBlink();
 
   function cue(kind: string) {
@@ -121,7 +123,7 @@ export function penguinFigure(
           walk = null;
         }
       }
-      const pose = walk && gait(walk);
+      const pose = walk && gait(walk, stage.displayScale?.() ?? 1);
       x = pose?.x ?? x;
       sway = pose?.sway ?? 0;
       rise = pose?.rise ?? 0;
@@ -163,7 +165,8 @@ export function penguinFigure(
         return true;
       }
       facing = Math.sign(distance);
-      const intervals = Math.max(1, Math.round(Math.abs(distance) / 18));
+      const scale = stage.displayScale?.() ?? 1;
+      const intervals = Math.max(1, Math.round(Math.abs(distance) / (18 * scale)));
       const stride = distance / intervals;
       walk = {
         from: x,
@@ -171,7 +174,7 @@ export function penguinFigure(
         stride,
         steps: intervals + 1,
         phase: 0,
-        cadence: (run ? 105 : 65) / Math.max(8, Math.abs(stride)),
+        cadence: (run ? 105 : 65) / Math.max(8, Math.abs(stride) / scale),
       };
       return true;
     },
@@ -193,6 +196,7 @@ export function penguinFigure(
     },
     dispose() {
       motion.removeEventListener?.("change", resetBlink);
+      body.ownerDocument?.removeEventListener("visibilitychange", resetBlink);
       cancelBlink();
     },
     cue,

@@ -339,6 +339,7 @@ function PetActor({
     const stage: PetStage = {
       root: mountEl,
       bounds,
+      displayScale: () => scaleRef.current,
       start: { x: Math.round(b0.W * startFrac), y: b0.floorY },
       emit(kind: string, detail?: unknown) {
         if (cancelled || unmountedRef.current) return;

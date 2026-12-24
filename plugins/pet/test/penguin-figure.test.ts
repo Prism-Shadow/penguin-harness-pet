@@ -19,7 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(reduced = false, animate?: () => { cancel(): void }) {
+function setup(reduced = false, animate?: () => { cancel(): void }, scale = 1) {
   vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
   const svg = renderToStaticMarkup(createElement(PenguinPreview, { size: 128 }));
   const styles = new Map<string, CSSStyleDeclaration>();
@@ -43,6 +43,7 @@ function setup(reduced = false, animate?: () => { cancel(): void }) {
   const fig = penguinFigure(
     {
       root: body,
+      displayScale: () => scale,
       bounds: () => ({ W: 800, H: 480, floorY: 460, S: 1 }),
       emit,
       talk: () => {},
@@ -58,9 +59,16 @@ function translation(style: CSSStyleDeclaration) {
   return { x: Number(x), y: Number(y) };
 }
 
-it.each([-1, 1])("alternates fixed foot contacts while traveling in direction %i", (direction) => {
-  const { fig, x, layer } = setup();
-  const goal = x() + direction * 120;
+it.each([
+  [-1, 1],
+  [1, 1],
+  [-1, 0.5],
+  [1, 0.5],
+  [-1, 2],
+  [1, 2],
+] as const)("plants each step in direction %i at scale %f", (direction, scale) => {
+  const { fig, x, layer } = setup(false, undefined, scale);
+  const goal = x() + direction * 120 * scale;
   expect(fig.walk!(goal)).toBe(true);
   const contacts: string[] = [];
   let plantedX = 0;
@@ -73,7 +81,7 @@ it.each([-1, 1])("alternates fixed foot contacts while traveling in direction %i
     expect(Math.max(left.y, right.y)).toBe(0);
     if (Math.min(left.y, right.y) > -0.1) continue;
     const foot = left.y === 0 ? "left" : "right";
-    const contactX = x() + (foot === "left" ? left.x : right.x);
+    const contactX = x() + scale * (foot === "left" ? left.x : right.x);
     if (contacts.at(-1) !== foot) {
       contacts.push(foot);
       plantedX = contactX;

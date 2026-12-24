@@ -18,6 +18,8 @@ export interface PetStage {
     /** The figure's unit scale in CSS pixels (~48 at a typical window size). */
     S: number;
   };
+  /** Scale of local artwork relative to the stage, used to plant feet in stage coordinates. */
+  displayScale?(): number;
   /** Reports an event from the figure (`"touch"` when a pointer-down hits her). */
   emit(kind: string, detail?: unknown): void;
   /** Shows a speech bubble above her head. */
