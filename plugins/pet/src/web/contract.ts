@@ -48,6 +48,8 @@ export interface PetFigureLayout {
 export interface PetFigureInstance {
   /** Advances the figure by `dt` seconds and draws one frame. */
   step(dt: number): void;
+  /** Optional minimum delay until the next step. Infinity sleeps until interaction or resize. */
+  nextFrameMs?(): number;
   /** Where the figure's hit circles and speech-bubble anchor sit right now. */
   layout(): PetFigureLayout;
   /** Plays a named motion or expression (`"excited"`, `"sad"`, `"sit"`, `"sleep"`, `"stand"`). */

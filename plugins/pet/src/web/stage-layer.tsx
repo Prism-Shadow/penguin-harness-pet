@@ -44,8 +44,9 @@ import { PenguinPreview } from "./penguin-preview.js";
 import { penguinFigure } from "./penguin-figure.js";
 import { onPetChat, requestPetChat } from "./pet-actions.js";
 import { usePetSize } from "./pet-size-control.js";
+import { StageClock } from "./stage-clock.js";
 import { scaleFigure } from "./stage-geometry.js";
-import { paintSurfaces } from "./stage-surfaces.js";
+import { createSurfacePainter } from "./stage-surfaces.js";
 import { PetMenu } from "./panel.js";
 import type { PetLanguage, PetMenuCallbacks } from "./types.js";
 import { usePetDrag } from "./use-pet-drag.js";
@@ -150,6 +151,7 @@ function resolveDriverForPet(
  * speech bubble, quick-chat composer, and lightweight right-click menu.
  */
 function PetActor({
+  clock,
   pet,
   shared,
   petCount,
@@ -160,6 +162,7 @@ function PetActor({
   onClearRemoteBubble,
   onPatch,
 }: {
+  clock: StageClock;
   pet: PetRecord;
   shared: NormalizedShared;
   petCount: number;
@@ -178,6 +181,10 @@ function PetActor({
     },
   ): Promise<StoredPetDoc | null>;
 }) {
+  const [surfaces] = useState(createSurfacePainter);
+  // Adding a neighbor changes the suggested slot, not the identity of a mounted figure.
+  const spawnSlot = useRef(slotFraction);
+  spawnSlot.current = slotFraction;
   const { size } = usePetSize(pet.id);
   const scaleRef = useRef(size / 100);
   scaleRef.current = size / 100;
@@ -309,6 +316,7 @@ function PetActor({
     if (!resolved) return;
 
     let cancelled = false;
+    let unregister: (() => void) | undefined;
     const mountEl = document.createElement("div");
     mountEl.setAttribute("data-pet-driver-mount", resolved.driverId);
     mountEl.style.cssText = "position:absolute;inset:0;pointer-events:none;";
@@ -326,7 +334,7 @@ function PetActor({
       petRef.current.slotX >= 0.05 &&
       petRef.current.slotX <= 0.95
         ? petRef.current.slotX
-        : slotFraction;
+        : spawnSlot.current;
 
     const stage: PetStage = {
       root: mountEl,
@@ -381,7 +389,21 @@ function PetActor({
           }
           return;
         }
-        const display = scaleFigure(instance, stageRoot, () => scaleRef.current);
+        const display: PetFigureInstance = scaleFigure(
+          instance,
+          stageRoot,
+          () => scaleRef.current,
+          () => clock.wake(display),
+        );
+        if (resolved.driverId === "builtin") display.step(0);
+        unregister = clock.add(display, () => {
+          surfaces.paint(
+            display.layout(),
+            hitBoxRef.current,
+            chatBoxRef.current,
+            bubbleRef.current,
+          );
+        });
         figureRef.current = display;
         (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = display;
         setFigureReady(true);
@@ -394,6 +416,7 @@ function PetActor({
 
     return () => {
       cancelled = true;
+      unregister?.();
       const prev = figureRef.current;
       figureRef.current = null;
       (stageRoot as unknown as { __petFigure?: PetFigureInstance | null }).__petFigure = null;
@@ -404,7 +427,7 @@ function PetActor({
         // ignore disposal error
       }
     };
-  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, slotFraction, hasPointer]);
+  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, clock, surfaces, hasPointer]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -433,44 +456,22 @@ function PetActor({
   }, [effectiveHabits.area, pet.mood?.doing, resting, chatOpen, figureReady, menuAt]);
 
   useEffect(() => {
-    let rafId = 0;
-    let last = performance.now();
-
-    const frame = (now: number) => {
-      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-      last = now;
-      const fig = figureRef.current;
-      if (fig) {
-        fig.step(dt);
-        paintSurfaces(fig.layout(), hitBoxRef.current, chatBoxRef.current, bubbleRef.current);
-      }
-      rafId = requestAnimationFrame(frame);
-    };
-
-    const onResize = () => figureRef.current?.resize?.();
-    window.addEventListener("resize", onResize);
-    rafId = requestAnimationFrame(frame);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", onResize);
-    };
-  }, []);
-
-  useEffect(() => {
+    if (!figureReady || resting || chatOpen || menuAt || effectiveHabits.area === "spot") return;
+    // Desynchronize walk starts for pets mounted together.
+    const period = 8000 + Math.random() * 4000;
     const id = setInterval(() => {
-      if (resting || chatOpen || menuAt || hasPointer()) return;
+      if (document.hidden || hasPointer()) return;
       const fig = figureRef.current;
       if (!fig) return;
-      const habits = resolveEffectiveHabits(petRef.current, sharedRef.current);
-      if (habits.area !== "spot" && Math.random() < 0.35) {
+      if (Math.random() < 0.35) {
         const W = window.innerWidth || 800;
         const margin = 90;
         const targetX = margin + Math.random() * Math.max(80, W - margin * 2);
         fig.walk?.(targetX, false);
       }
-    }, 10_000);
+    }, period);
     return () => clearInterval(id);
-  }, [resting, chatOpen, menuAt, hasPointer]);
+  }, [figureReady, effectiveHabits.area, resting, chatOpen, menuAt, hasPointer]);
 
   const handleFeed = useCallback(() => {
     const food = sharedRef.current.food;
@@ -539,12 +540,31 @@ function PetActor({
     onCloseMenu: () => setMenuAt(null),
   };
 
+  const hasBubble = !!bubbleText;
   useLayoutEffect(() => {
     const figure = figureRef.current;
-    if (figureReady && figure) {
-      paintSurfaces(figure.layout(), hitBoxRef.current, chatBoxRef.current, bubbleRef.current);
-    }
-  }, [figureReady, chatOpen, chatError, bubbleText]);
+    if (!figureReady || !figure) return;
+    const chat = chatBoxRef.current;
+    const reply = bubbleRef.current;
+    const update = () => {
+      surfaces.invalidate();
+      surfaces.paint(figure.layout(), hitBoxRef.current, chat, reply);
+    };
+    update();
+    if (!chat && !reply) return;
+    const observer = new ResizeObserver(update);
+    if (chat) observer.observe(chat);
+    if (reply) observer.observe(reply);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    return () => {
+      surfaces.invalidate();
+      observer.disconnect();
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+    };
+  }, [figureReady, chatOpen, hasBubble, size, surfaces]);
 
   return (
     <div
@@ -744,12 +764,14 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
 }
 
 function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
+  const [clock] = useState(() => new StageClock());
   const [doc, setDoc] = useState<StoredPetDoc>({});
   const docRef = useRef<StoredPetDoc>(doc);
   docRef.current = doc;
   // Bumped only by local writes so an in-flight read started before a write cannot roll it back,
   // while overlapping 3s polls simply skip rather than canceling a slow initial/in-flight sync.
   const writeEpochRef = useRef(0);
+  const lastWriteId = useRef<string | null>(null);
 
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [remoteBubbles, setRemoteBubbles] = useState<Record<string, string>>({});
@@ -770,7 +792,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
       if (next !== null) {
         writeEpochRef.current += 1;
         setDoc(next);
-        notifyPetStateUpdated();
+        lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
       }
       return next;
     },
@@ -822,7 +844,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
             if (disposed || startWriteEpoch !== writeEpochRef.current) return;
             if (gifted !== null) {
               current = gifted;
-              notifyPetStateUpdated();
+              lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
             }
           }
 
@@ -837,7 +859,12 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
           }
         }
 
-        if (!disposed && startWriteEpoch === writeEpochRef.current) setDoc(current);
+        if (
+          !disposed &&
+          startWriteEpoch === writeEpochRef.current &&
+          JSON.stringify(current) !== JSON.stringify(docRef.current)
+        )
+          setDoc(current);
       } finally {
         pollInFlight = false;
         if (isFirst && !disposed) setInitialLoaded(true);
@@ -849,11 +876,18 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     };
 
     void syncOnce(true);
-    const unsubscribe = subscribePetStateUpdated(() => void syncOnce(false));
+    const unsubscribe = subscribePetStateUpdated(({ id }) => {
+      if (id !== lastWriteId.current) void syncOnce(false);
+    });
+    const resume = () => {
+      if (!document.hidden) void syncOnce(false);
+    };
+    document.addEventListener("visibilitychange", resume);
     const pollId = setInterval(() => void syncOnce(false), POLL_MS);
     return () => {
       disposed = true;
       unsubscribe();
+      document.removeEventListener("visibilitychange", resume);
       clearInterval(pollId);
     };
   }, []);
@@ -880,7 +914,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         if (!disposed && updated !== null) {
           writeEpochRef.current += 1;
           setDoc(updated);
-          notifyPetStateUpdated();
+          lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
         }
       } finally {
         mining = false;
@@ -904,7 +938,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
       void patchPetDoc({ decayFullness: HUNGER_STEP }).then((next) => {
         if (!disposed && next !== null && startEpoch === writeEpochRef.current) {
           setDoc(next);
-          notifyPetStateUpdated();
+          lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
         }
       });
     }, HUNGER_EVERY_MS);
@@ -932,6 +966,7 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     >
       {visiblePets.map((pet, idx) => (
         <PetActor
+          clock={clock}
           key={pet.id}
           pet={pet}
           shared={pool.shared}

@@ -53,6 +53,7 @@ export function scaleFigure(
   figure: PetFigureInstance,
   mount: HTMLElement,
   getScale: () => number,
+  wake: () => void,
 ): PetFigureInstance {
   const read = () =>
     projectFigure(
@@ -62,10 +63,12 @@ export function scaleFigure(
     );
   return {
     step: (dt) => figure.step(dt),
+    nextFrameMs: () => figure.nextFrameMs?.() ?? 0,
     layout() {
       const { layout, scale, originX, offsetX } = read();
-      const transform = `translateX(${offsetX}px) scale(${scale})`;
-      const origin = `${originX}px 100%`;
+      // At natural size, avoid transforming the entire viewport for a tiny moving figure.
+      const transform = scale === 1 && !offsetX ? "" : `translateX(${offsetX}px) scale(${scale})`;
+      const origin = scale === 1 ? "" : `${originX}px 100%`;
       if (mount.style.transform !== transform) mount.style.transform = transform;
       if (mount.style.transformOrigin !== origin) mount.style.transformOrigin = origin;
       return layout;
@@ -74,16 +77,41 @@ export function scaleFigure(
       pointer(type, point) {
         // A drag moves the anchor itself in stage pixels. Only hit testing
         // needs inverse projection. Scaling drag deltas would change its speed.
+        wake();
         figure.pointer!(type, point && type === "down" ? read().inverse(point) : point);
       },
     }),
-    ...(figure.place && { place: (x, f, y) => figure.place!(x, f, y) }),
-    do: (word) => figure.do?.(word),
-    cue: (kind) => figure.cue?.(kind),
-    walk: (x, run) => figure.walk?.(x, run) ?? false,
-    stopWalk: () => figure.stopWalk?.(),
-    set: (state) => figure.set?.(state),
-    talk: () => figure.talk?.(),
+    ...(figure.place && {
+      place: (x, f, y) => {
+        wake();
+        figure.place!(x, f, y);
+      },
+    }),
+    do: (word) => {
+      wake();
+      figure.do?.(word);
+    },
+    cue: (kind) => {
+      wake();
+      figure.cue?.(kind);
+    },
+    walk: (x, run) => {
+      const started = figure.walk?.(x, run) ?? false;
+      if (started) wake();
+      return started;
+    },
+    stopWalk: () => {
+      wake();
+      figure.stopWalk?.();
+    },
+    set: (state) => {
+      wake();
+      figure.set?.(state);
+    },
+    talk: () => {
+      wake();
+      figure.talk?.();
+    },
     resize: () => figure.resize?.(),
     dispose: () => figure.dispose?.(),
     words: figure.words,
