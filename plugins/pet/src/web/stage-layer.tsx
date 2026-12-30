@@ -7,9 +7,9 @@
  * Agent (multiple pets may share one Agent), while coins, food pantry, daily check-in, model
  * library, and default habits are shared (`shared`).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Button, CloseButton, Input, menuPanelClass, toastError } from "@prismshadow/penguin-ui";
-import { askPetAgent, formatPetChatError } from "./agent-chat.js";
+import { askPetAgent, figureIdentityKey, formatPetChatError } from "./agent-chat.js";
 import {
   listPetFigureDrivers,
   resolvePetFigureDriver,
@@ -31,7 +31,6 @@ import {
   buildMultiPetPatch,
   defaultSlotX,
   detectLanguage,
-  displayNameForPet,
   normalizeMultiPet,
   panelStateForPet,
   petRecordAsChatDoc,
@@ -44,6 +43,7 @@ import { PenguinPreview } from "./penguin-preview.js";
 import { penguinFigure } from "./penguin-figure.js";
 import { onPetChat, requestPetChat } from "./pet-actions.js";
 import { usePetSize } from "./pet-size-control.js";
+import { chatBubble, emptyChat, stageChat } from "./stage-chat.js";
 import { StageClock } from "./stage-clock.js";
 import { scaleFigure } from "./stage-geometry.js";
 import { createSurfacePainter } from "./stage-surfaces.js";
@@ -204,98 +204,111 @@ function PetActor({
     setResting(pet.mood?.doing === "sleep");
   }, [pet.mood?.doing]);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatDraft, setChatDraft] = useState("");
-  const [chatBusy, setChatBusy] = useState(false);
-  const [chatError, setChatError] = useState<string | null>(null);
+  const [chat, dispatchChat] = useReducer(stageChat, emptyChat);
+  const { draft: chatDraft, error: chatError } = chat;
+  const chatBusy = chat.pending !== null;
+  const replyText = chatBubble(chat);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const [speech, setSpeech] = useState<string | null>(null);
+  const bubbleText = replyText ?? speech;
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [figureReady, setFigureReady] = useState(false);
 
   const unmountedRef = useRef(false);
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
-  const chatBusyRef = useRef(false);
+  // Bridge the interval between task acceptance and the session PATCH reaching React.
+  const localSession = useRef<{ chatSessionId: string; chatFigureKey: string } | null>(null);
+  const identity = figureIdentityKey(petRecordAsChatDoc(pet));
+  useLayoutEffect(() => {
+    localSession.current = null;
+  }, [pet.chatSessionId, pet.chatFigureKey]);
+
+  useLayoutEffect(() => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    localSession.current = null;
+    dispatchChat({ type: "reset" });
+  }, [pet.projectId, pet.agentId, identity]);
+
+  useEffect(() => {
+    if (chatOpen || chatBusy || !chat.reply || !figureReady) return;
+    const timer = setTimeout(() => dispatchChat({ type: "expire" }), 7_000);
+    return () => clearTimeout(timer);
+  }, [chatOpen, chatBusy, chat.reply, figureReady]);
+
   const { handlers: dragHandlers, isActive: hasPointer } = usePetDrag({
     figureRef,
     onDrop: (slotX) => void onPatch(pet.id, { pet: { slotX } }),
     onDoubleClick: () => handleFeed(),
   });
 
-  const say = useCallback((text: string, durationMs = 5_000) => {
+  const say = useCallback((text: string) => {
     if (unmountedRef.current) return;
     if (bubbleTimerRef.current !== null) clearTimeout(bubbleTimerRef.current);
-    setBubbleText(text);
+    setSpeech(text);
     figureRef.current?.talk?.();
-    if (durationMs > 0) {
-      bubbleTimerRef.current = setTimeout(() => {
-        if (unmountedRef.current) return;
-        setBubbleText(null);
-        bubbleTimerRef.current = null;
-      }, durationMs);
-    } else {
+    bubbleTimerRef.current = setTimeout(() => {
+      setSpeech(null);
       bubbleTimerRef.current = null;
-    }
+    }, 5_000);
   }, []);
 
   useEffect(() => {
-    if (remoteBubble && remoteBubble.trim() !== "") {
+    if (!replyText && figureReady && remoteBubble && remoteBubble.trim() !== "") {
       say(remoteBubble);
       onClearRemoteBubble();
     }
-  }, [remoteBubble, say, onClearRemoteBubble]);
+  }, [remoteBubble, say, onClearRemoteBubble, replyText, figureReady]);
 
   const sendToAgent = useCallback(
     async (userMessage: string, fromComposer = false) => {
-      if (chatBusyRef.current) return;
+      if (chatAbortRef.current || unmountedRef.current) return;
       const lang = detectLanguage();
-      setLanguage(lang);
-      setChatError(null);
-      chatBusyRef.current = true;
-      setChatBusy(true);
+      const pet = petRef.current;
+      const doc = petRecordAsChatDoc({ ...pet, ...localSession.current });
       const ac = new AbortController();
       chatAbortRef.current = ac;
-      say("…", 0);
+      const current = () => !ac.signal.aborted && chatAbortRef.current === ac;
+      setLanguage(lang);
+      dispatchChat({ type: "start", fromComposer });
+      setSpeech(null);
       try {
         const result = await askPetAgent({
-          doc: petRecordAsChatDoc(petRef.current),
+          doc,
           userMessage,
           lang,
           signal: ac.signal,
-          onDelta: (partial) => {
-            if (!unmountedRef.current) say(partial, 0);
+          onDelta: (text) => {
+            if (current()) dispatchChat({ type: "delta", text });
           },
           onSessionReady: (sessionId, figureKey) => {
-            void onPatch(petRef.current.id, {
-              pet: { chatSessionId: sessionId, chatFigureKey: figureKey },
-              makeActive: true,
-            });
+            if (!current()) return;
+            const session = { chatSessionId: sessionId, chatFigureKey: figureKey };
+            localSession.current = session;
+            void onPatch(pet.id, { pet: session, makeActive: true });
           },
         });
-        if (!unmountedRef.current) {
-          figureRef.current?.cue?.("bounce");
-          say(result.text, 7_000);
-        }
+        if (!current()) return;
+        dispatchChat({ type: "success", text: result.text });
       } catch (err) {
-        if (!unmountedRef.current && !ac.signal.aborted) {
-          if (bubbleTimerRef.current !== null) {
-            clearTimeout(bubbleTimerRef.current);
-            bubbleTimerRef.current = null;
-          }
-          setBubbleText(null);
-          const msg = formatPetChatError(err, lang);
-          if (fromComposer) setChatDraft(userMessage);
-          setChatError(msg);
-          toastError(msg);
+        if (current()) {
+          const text = formatPetChatError(err, lang);
+          dispatchChat({ type: "failure", text });
+          toastError(text);
         }
+        return;
       } finally {
         if (chatAbortRef.current === ac) chatAbortRef.current = null;
-        chatBusyRef.current = false;
-        if (!unmountedRef.current) setChatBusy(false);
       }
+      figureRef.current?.cue?.("bounce");
     },
-    [onPatch, say],
+    [onPatch],
   );
+
+  useEffect(() => {
+    if (replyText && figureReady) figureRef.current?.talk?.();
+  }, [replyText, figureReady]);
 
   const resolvedDriver = initialLoaded ? resolveDriverForPet(pet, drivers) : null;
   const driverConfigKey = resolvedDriver
@@ -683,9 +696,8 @@ function PetActor({
           onSubmit={(e) => {
             e.preventDefault();
             const text = chatDraft.trim();
-            if (!text || chatBusy || chatBusyRef.current) return;
-            setChatDraft("");
-            setChatError(null);
+            if (!text || chatBusy || chatAbortRef.current) return;
+            e.currentTarget.querySelector("input")?.focus({ preventScroll: true });
             void sendToAgent(text, true);
           }}
           onKeyDown={(e) => {
@@ -694,7 +706,7 @@ function PetActor({
               e.stopPropagation();
               e.preventDefault();
               setChatOpen(false);
-              setChatError(null);
+              dispatchChat({ type: "dismissError" });
             }
           }}
         >
@@ -705,12 +717,8 @@ function PetActor({
                 type="text"
                 size="sm"
                 value={chatDraft}
-                readOnly={chatBusy}
                 aria-label={language === "zh" ? "消息" : "Message"}
-                onChange={(e) => {
-                  setChatDraft(e.target.value);
-                  if (chatError) setChatError(null);
-                }}
+                onChange={(e) => dispatchChat({ type: "edit", text: e.target.value })}
                 placeholder={
                   language === "zh"
                     ? `和 ${panelState.name} 说点什么…`
@@ -730,7 +738,7 @@ function PetActor({
               label={language === "zh" ? "关闭对话" : "Close chat"}
               onClose={() => {
                 setChatOpen(false);
-                setChatError(null);
+                dispatchChat({ type: "dismissError" });
               }}
             />
           </div>
@@ -787,13 +795,19 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
         makeActive?: boolean;
       },
     ) => {
-      writeEpochRef.current += 1;
+      const epoch = ++writeEpochRef.current;
       const payload = buildMultiPetPatch(petId, changes);
       const next = await patchPetDoc(payload);
       if (next !== null) {
-        writeEpochRef.current += 1;
-        setDoc(next);
-        lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
+        // A late session save must not replace a newer pet or binding snapshot.
+        if (epoch === writeEpochRef.current) {
+          writeEpochRef.current += 1;
+          setDoc(next);
+          lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
+        } else {
+          // Let our own subscription fetch the merged state as well.
+          notifyPetStateUpdated({ catalogChanged: false });
+        }
       }
       return next;
     },
