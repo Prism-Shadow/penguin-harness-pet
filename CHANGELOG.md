@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### `@penguinharness/pet`
+- Keep a conversation on the same session, wait for the reply stream before sending, and recover missed replies without resending messages.
+- Switch pets from a list on the left and create a pet from the top of the list, with a compact selector for narrow workbenches.
 - Give the built-in penguin alternating steps, weight shifts, flipper and scarf motion, and reactions to speech and touch.
 - Share one animation loop across pets, suspend idle penguins and hidden stages, and avoid reloading neighbors or repeatedly fetching the same workbench data.
 - Load the usage graph on demand in the Usage tab to keep the overview lightweight and the graph above the pets.

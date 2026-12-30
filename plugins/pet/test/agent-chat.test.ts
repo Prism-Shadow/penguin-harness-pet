@@ -169,7 +169,8 @@ describe("pet agent-chat persona & identity", () => {
         agentId: "pet",
         // Stale whale session must NOT be reused after switching to Little Gemini
         chatSessionId: "old_whale_session",
-        chatFigureKey: "@penguinharness/pet-live2d-coopanion|coopanion-whale|whale|DeepSeek Chan|Pingu",
+        chatFigureKey:
+          "@penguinharness/pet-live2d-coopanion|coopanion-whale|whale|DeepSeek Chan|Pingu",
         figure: {
           driver: "@penguinharness/pet-live2d-coopanion",
           modelId: "coopanion-little-gemini",
@@ -227,7 +228,18 @@ describe("pet agent-chat persona & identity", () => {
         return stream;
       },
       fetchImpl: async (url, init) => {
-        if (url === "/api/sessions/sess_1/messages") return Response.json({ messages });
+        if (
+          url === "/api/sessions/sess_1/messages?tailLimit=1" ||
+          url === "/api/sessions/sess_1/messages?tailLimit=2"
+        ) {
+          const positioned = messages.map((m, ordinal) => ({
+            ...m,
+            tracePosition: { fileIndex: 1, ordinal },
+          }));
+          return Response.json({
+            messages: String(url).endsWith("=1") ? positioned.slice(-1) : positioned,
+          });
+        }
         expect(url).toBe("/api/sessions/sess_1/tasks");
         posts.push(JSON.parse(String(init?.body)).input[0].text);
         messages.push(...turn("new"));
@@ -264,16 +276,17 @@ describe("pet agent-chat persona & identity", () => {
   });
 
   it("surfaces no_default_model session errors with a clear localized message", async () => {
-    const fakeFetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          error: {
-            code: "no_default_model",
-            message: "This Project has no default model.",
-          },
-        }),
-        { status: 400 },
-      ),
+    const fakeFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "no_default_model",
+              message: "This Project has no default model.",
+            },
+          }),
+          { status: 400 },
+        ),
     );
 
     let caught: unknown;

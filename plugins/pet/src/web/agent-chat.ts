@@ -177,9 +177,7 @@ export async function resolvePetAgent(
   _fetchImpl: typeof fetch = fetch,
 ): Promise<PetAgentTarget> {
   const savedAgent =
-    typeof doc.pet?.agentId === "string" && doc.pet.agentId.trim()
-      ? doc.pet.agentId.trim()
-      : null;
+    typeof doc.pet?.agentId === "string" && doc.pet.agentId.trim() ? doc.pet.agentId.trim() : null;
   if (!savedAgent) {
     throw new PetAgentError("No chat agent bound to this pet", { code: "no_agent" });
   }
@@ -242,7 +240,9 @@ export function formatPetChatError(err: unknown, lang: PetLanguage): string {
       : "No default model is configured for this project. Set a default model on the Models page first.";
   }
   if (code === "unauthorized" || status === 401) {
-    return lang === "zh" ? "登录状态已失效，请重新登录。" : "Session expired. Please sign in again.";
+    return lang === "zh"
+      ? "登录状态已失效，请重新登录。"
+      : "Session expired. Please sign in again.";
   }
   const detail = err instanceof Error && err.message ? err.message : "";
   if (detail) {
@@ -303,7 +303,13 @@ function linkAbortAndTimeout(
   };
 }
 
+interface TracePosition {
+  fileIndex: number;
+  ordinal: number;
+}
+
 interface ChatRecord {
+  tracePosition?: TracePosition;
   type?: string;
   origin?: unknown;
   payload?: {
@@ -317,11 +323,22 @@ interface ChatRecord {
   };
 }
 
-function completedReply(records: ChatRecord[], prompt: string): string {
+function completedReply(
+  records: ChatRecord[],
+  prompt: string,
+  after: TracePosition | null,
+): string {
   let inTask = false;
   let matched = false;
   let text = "";
-  for (const { type, payload } of records) {
+  for (const { type, payload, tracePosition } of records) {
+    if (
+      after &&
+      (!tracePosition ||
+        tracePosition.fileIndex < after.fileIndex ||
+        (tracePosition.fileIndex === after.fileIndex && tracePosition.ordinal <= after.ordinal))
+    )
+      continue;
     if (type === "event_msg" && payload?.type === "task_begin") {
       inTask = true;
       matched = false;
@@ -366,7 +383,10 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
 
   const sessionId = canReuse ? savedSession : await createSessionWithTimeout();
 
-  const runTurn = async (sid: string, firstTurn: boolean): Promise<{ text: string; sessionId: string }> => {
+  const runTurn = async (
+    sid: string,
+    firstTurn: boolean,
+  ): Promise<{ text: string; sessionId: string }> => {
     const prompt = buildPetPrompt({
       doc: opts.doc,
       userMessage: opts.userMessage,
@@ -377,8 +397,9 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     const turnController = new AbortController();
     const sessionUrl = `/api/sessions/${encodeURIComponent(sid)}`;
     const stream = createES(`${sessionUrl}/stream`);
-    const history = async (): Promise<ChatRecord[]> => {
-      const response = await fetchImpl(`${sessionUrl}/messages`, {
+    // Read only the most recent turns. A long conversation may exceed the full-history limit.
+    const history = async (tailLimit: number): Promise<ChatRecord[]> => {
+      const response = await fetchImpl(`${sessionUrl}/messages?tailLimit=${tailLimit}`, {
         credentials: "same-origin",
         signal: turnController.signal,
         cache: "no-store",
@@ -405,7 +426,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     let taskEnded = false;
     let settled = false;
 
-    let historyStart: number | undefined = 0;
+    let historyStart: TracePosition | null | undefined = null;
     let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
     let recovering = false;
     let recoveryDelay = 1500;
@@ -444,7 +465,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       recovering = true;
       clearTimeout(recoveryTimer);
       try {
-        const reply = completedReply((await history()).slice(historyStart), prompt);
+        const reply = completedReply(await history(2), prompt, historyStart);
         if (settled) return;
         if (reply) {
           finalText = reply;
@@ -481,9 +502,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     timer = setTimeout(() => {
       turnController.abort();
       finish(
-        taskAccepted && (finalText || partialText)
-          ? undefined
-          : new Error("Timed out waiting for agent reply"),
+        taskAccepted && finalText ? undefined : new Error("Timed out waiting for agent reply"),
       );
     }, timeoutMs);
 
@@ -497,6 +516,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       } catch {
         return;
       }
+      if (data.type === "resync_required" && taskAccepted) void recover();
       if (data.type !== "task_state") return;
       if (!postSent) {
         if (data.state === "idle" && !data.queued) markReady();
@@ -560,14 +580,15 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       // here also preserves 404/410 recovery when EventSource hides the HTTP status.
       if (!firstTurn) {
         try {
-          historyStart = (await history()).length;
+          const last = (await history(1)).at(-1);
+          historyStart = last ? last.tracePosition : null;
         } catch (err) {
           if (err instanceof PetAgentError && err.status !== 413) throw err;
           // Keep streaming when a baseline is unavailable. Never guess from older turns.
           historyStart = undefined;
         }
       }
-      if (settled || opts.signal?.aborted) throw new Error("aborted");
+      if (settled) return { text: await donePromise, sessionId: sid };
       if (stream.readyState === 2) throw new Error("Agent stream closed before ready");
       postSent = true;
       const postRes = await fetchImpl(`${sessionUrl}/tasks`, {
@@ -592,7 +613,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       }
 
       const okBody = (await postRes.json().catch(() => ({}))) as { sessionId?: string };
-      if (settled) throw new Error("aborted");
+      if (settled) return { text: await donePromise, sessionId: sid };
       const activeSid =
         typeof okBody.sessionId === "string" && okBody.sessionId.trim()
           ? okBody.sessionId.trim()

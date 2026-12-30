@@ -376,6 +376,21 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       await page.locator("[data-pet-actor]").nth(1).waitFor({ state: "attached", timeout: 10_000 });
       expect(await page.locator("[data-pet-actor]").count()).toBe(2);
 
+      if (!petTag) {
+        const roster = page.locator("[data-pet-list]");
+        const sidebar = await roster.boundingBox();
+        const detail = await page.locator('[data-pet-tab="overview"]').boundingBox();
+        expect(sidebar!.x + sidebar!.width).toBeLessThan(detail!.x);
+        for (const name of ["Sakana", "Mochi"]) {
+          const row = roster.getByRole("button", { name: new RegExp(name) });
+          await row.click();
+          await page
+            .getByRole("heading", { name: new RegExp(name) })
+            .first()
+            .waitFor({ state: "visible" });
+          expect(await row.getAttribute("aria-pressed")).toBe("true");
+        }
+      }
       await page.getByRole("tab", { name: "Settings" }).click();
       const identity = page.locator("[data-pet-identity-card]");
       await identity.waitFor({ state: "visible", timeout: 15_000 });
