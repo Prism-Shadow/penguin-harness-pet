@@ -86,16 +86,19 @@ describe("mergePetState", () => {
     expect(next).toEqual({ pets: { a: { id: "a", mood: { doing: "idle" } } } });
 
     // Clearing a bubble for a pet that was already deleted (or prototype key) must not recreate a stub.
-    expect(
-      mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } }),
-    ).toEqual({ pets: {} });
+    expect(mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } })).toEqual({
+      pets: {},
+    });
     expect(
       mergePetState({ pets: {} }, { pets: { constructor: { mood: { bubble: null } } } }),
     ).toEqual({ pets: {} });
 
     // Server-side hunger decay only updates existing pets, deduplicates rapid multi-tab ticks,
     // and never resurrects deleted ones.
-    const decayedOnce = mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 });
+    const decayedOnce = mergePetState(
+      { pets: { a: { id: "a", fullness: 50 } } },
+      { decayFullness: 1 },
+    );
     expect(decayedOnce).toMatchObject({ pets: { a: { id: "a", fullness: 49 } } });
     const decayedTwice = mergePetState(decayedOnce, { decayFullness: 1 });
     expect(decayedTwice).toEqual(decayedOnce);

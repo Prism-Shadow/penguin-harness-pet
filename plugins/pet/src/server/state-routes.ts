@@ -102,10 +102,7 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
     const downloadedModels = opts.downloadedModels === true;
 
     if (!chatSession && !petState && !sharedState && !driverConfigs && !downloadedModels) {
-      return c.json(
-        { error: "bad_request", message: "Select at least one cleanup option." },
-        400,
-      );
+      return c.json({ error: "bad_request", message: "Select at least one cleanup option." }, 400);
     }
 
     if (

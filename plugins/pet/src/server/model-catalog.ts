@@ -31,8 +31,7 @@ const execFileAsync = promisify(execFile);
 
 export type PetEngineId = "coopanion" | "cubism";
 export type PetDriverId =
-  | "@penguinharness/pet-live2d-coopanion"
-  | "@penguinharness/pet-live2d-cubism";
+  "@penguinharness/pet-live2d-coopanion" | "@penguinharness/pet-live2d-cubism";
 
 const DRIVER_BY_ENGINE: Record<PetEngineId, PetDriverId> = {
   coopanion: "@penguinharness/pet-live2d-coopanion",
@@ -221,8 +220,7 @@ function readCoopanionFigure(packDir: string): {
     const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
     if (typeof raw.entry !== "string" || typeof raw.export !== "string") return null;
     const relThumb = typeof raw.thumb === "string" ? raw.thumb.trim() : "";
-    const hasLocalThumb =
-      isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
+    const hasLocalThumb = isSafeRelativeThumb(relThumb) && existsSync(path.join(packDir, relThumb));
     return { raw, relThumb, hasLocalThumb };
   } catch {
     return null;
@@ -277,7 +275,10 @@ export function listModelCatalog(modelsRoot: string = defaultModelsRoot()): PetM
     const hasLocalThumb =
       installed &&
       recipe.engineId === "coopanion" &&
-      Boolean(readCoopanionFigure(recipe.pack ? path.join(localDir, recipe.pack) : localDir)?.hasLocalThumb);
+      Boolean(
+        readCoopanionFigure(recipe.pack ? path.join(localDir, recipe.pack) : localDir)
+          ?.hasLocalThumb,
+      );
     return {
       id: recipe.id,
       name: recipe.name,
@@ -310,7 +311,11 @@ function displayText(field: unknown, fallback: string, prefer: "en" | "zh" = "en
   return fallback;
 }
 
-function discoverCharacter(packDir: string, id: string, fallbackName: string): DiscoveredCharacter | null {
+function discoverCharacter(
+  packDir: string,
+  id: string,
+  fallbackName: string,
+): DiscoveredCharacter | null {
   const figure = readCoopanionFigure(packDir);
   if (!figure) return null;
   const nameFallback =
@@ -434,9 +439,14 @@ export async function inspectLocalModelDir(
   characters.sort((a, b) => a.id.localeCompare(b.id));
 
   if (characters.length === 0) {
-    return fail("coopanion", coopDir, "No Coopanion character pack (figure.json) found in this folder.", {
-      characters: [],
-    });
+    return fail(
+      "coopanion",
+      coopDir,
+      "No Coopanion character pack (figure.json) found in this folder.",
+      {
+        characters: [],
+      },
+    );
   }
 
   return {
@@ -454,7 +464,11 @@ export interface DownloadDeps {
   /** Optional recipe override (primarily for tests verifying real archive hashes). */
   recipes?: readonly PetModelRecipe[];
   downloadArchive?: (url: string, destFile: string) => Promise<void>;
-  extractArchive?: (archiveFile: string, format: "tar.gz" | "zip", destDir: string) => Promise<void>;
+  extractArchive?: (
+    archiveFile: string,
+    format: "tar.gz" | "zip",
+    destDir: string,
+  ) => Promise<void>;
 }
 
 function assertAllowedDownloadUrl(rawUrl: string): URL {
@@ -501,7 +515,9 @@ export async function defaultDownloadArchive(url: string, destFile: string): Pro
       cb(null, chunk);
     },
   });
-  const readable = Readable.fromWeb(res.body as unknown as import("node:stream/web").ReadableStream);
+  const readable = Readable.fromWeb(
+    res.body as unknown as import("node:stream/web").ReadableStream,
+  );
   await pipeline(readable, limiter, createWriteStream(destFile));
 }
 
@@ -602,7 +618,9 @@ async function installSourceArchive(
     if (!recipe.sha256) {
       throw new Error(`Recipe ${recipe.id} is missing a pinned SHA-256 checksum.`);
     }
-    const actual = createHash("sha256").update(await readFile(archiveFile)).digest("hex");
+    const actual = createHash("sha256")
+      .update(await readFile(archiveFile))
+      .digest("hex");
     if (actual !== recipe.sha256) {
       throw new Error(
         `Archive checksum mismatch for ${recipe.sourceLabel}: expected ${recipe.sha256}, got ${actual}`,
