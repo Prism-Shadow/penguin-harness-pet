@@ -191,6 +191,7 @@ export async function resolvePetAgent(
 }
 
 interface StreamLike {
+  readonly readyState?: number;
   onmessage: ((ev: MessageEvent<string>) => void) | null;
   onerror: ((ev: Event) => void) | null;
   addEventListener(type: string, listener: (ev: MessageEvent<string>) => void): void;
@@ -302,6 +303,40 @@ function linkAbortAndTimeout(
   };
 }
 
+interface ChatRecord {
+  type?: string;
+  origin?: unknown;
+  payload?: {
+    type?: string;
+    role?: string;
+    event_type?: string;
+    text?: string;
+    status?: string;
+    error_code?: string;
+    error_message?: string;
+  };
+}
+
+function completedReply(records: ChatRecord[], prompt: string): string {
+  let inTask = false;
+  let matched = false;
+  let text = "";
+  for (const { type, payload } of records) {
+    if (type === "event_msg" && payload?.type === "task_begin") {
+      inTask = true;
+      matched = false;
+      text = "";
+    } else if (inTask && type === "model_msg" && payload?.type === "text") {
+      if (payload.role === "user" && payload.text === prompt) matched = true;
+      if (matched && payload.role === "assistant") text = payload.text?.trim() ?? "";
+    } else if (type === "event_msg" && payload?.type === "task_end") {
+      if (matched) return text;
+      inTask = false;
+    }
+  }
+  return "";
+}
+
 /**
  * Sends one turn to the pet's Agent session and streams the reply back in real time.
  * Starts a fresh session whenever the bound Agent or `figureIdentityKey(doc)` changes.
@@ -329,8 +364,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     }
   };
 
-  let sessionId = canReuse ? savedSession : await createSessionWithTimeout();
-  let isFirstTurn = !canReuse;
+  const sessionId = canReuse ? savedSession : await createSessionWithTimeout();
 
   const runTurn = async (sid: string, firstTurn: boolean): Promise<{ text: string; sessionId: string }> => {
     const prompt = buildPetPrompt({
@@ -341,25 +375,40 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     });
 
     const turnController = new AbortController();
-    const stream = createES(`/api/sessions/${encodeURIComponent(sid)}/stream`);
+    const sessionUrl = `/api/sessions/${encodeURIComponent(sid)}`;
+    const stream = createES(`${sessionUrl}/stream`);
+    const history = async (): Promise<ChatRecord[]> => {
+      const response = await fetchImpl(`${sessionUrl}/messages`, {
+        credentials: "same-origin",
+        signal: turnController.signal,
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new PetAgentError(`Could not read session (${response.status})`, {
+          status: response.status,
+        });
+      }
+      const body = (await response.json()) as { messages: ChatRecord[] };
+      return body.messages.filter((rec) => !Array.isArray(rec.origin) || !rec.origin.length);
+    };
     let partialText = "";
     let finalText = "";
     let errorMessage = "";
     let errorCode: string | undefined;
     let postSent = false;
-    let ignoringPriorTask = false;
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
     let sawTurnStart = false;
     let taskAccepted = false;
     let taskEnded = false;
     let settled = false;
 
-    const resetTurnBuffers = () => {
-      partialText = "";
-      finalText = "";
-      errorMessage = "";
-      errorCode = undefined;
-      taskEnded = false;
-    };
+    let historyStart: number | undefined = 0;
+    let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+    let recovering = false;
+    let recoveryDelay = 1500;
 
     let resolveDone!: (value: string) => void;
     let rejectDone!: (err: Error) => void;
@@ -367,8 +416,6 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       resolveDone = resolve;
       rejectDone = reject;
     });
-    // Prevent unhandled rejection if POST fails or throws before `donePromise` is awaited.
-    donePromise.catch(() => undefined);
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const teardown = () => {
@@ -376,23 +423,50 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
         clearTimeout(timer);
         timer = undefined;
       }
+      clearTimeout(recoveryTimer);
+      turnController.abort();
       opts.signal?.removeEventListener("abort", onAbort);
       stream.close();
     };
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
-      teardown();
       if (err) rejectDone(err);
       else resolveDone((finalText || partialText).trim());
     };
+    // An accepted task can finish during a dropped stream. Never resend its input.
+    const recover = async () => {
+      if (settled || recovering || !taskAccepted) return;
+      if (historyStart === undefined) {
+        if (taskEnded) finish();
+        return;
+      }
+      recovering = true;
+      clearTimeout(recoveryTimer);
+      try {
+        const reply = completedReply((await history()).slice(historyStart), prompt);
+        if (settled) return;
+        if (reply) {
+          finalText = reply;
+          finish();
+          return;
+        }
+      } catch {
+        // A history failure after acceptance must never trigger a fresh session and POST.
+      } finally {
+        recovering = false;
+      }
+      if (settled) return;
+      if (taskEnded) finish();
+      else {
+        recoveryDelay = Math.min(recoveryDelay * 2, 10_000);
+        recoveryTimer = setTimeout(recover, recoveryDelay);
+      }
+    };
     const maybeComplete = () => {
       if (!taskAccepted || !taskEnded) return;
-      if (!finalText && !partialText && errorMessage) {
-        finish(new PetAgentError(errorMessage, { code: errorCode }));
-      } else {
-        finish();
-      }
+      if (finalText || errorMessage) finish();
+      else void recover();
     };
     const onAbort = () => {
       turnController.abort();
@@ -407,45 +481,36 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
     timer = setTimeout(() => {
       turnController.abort();
       finish(
-        finalText || partialText ? undefined : new Error("Timed out waiting for agent reply"),
+        taskAccepted && (finalText || partialText)
+          ? undefined
+          : new Error("Timed out waiting for agent reply"),
       );
     }, timeoutMs);
 
-    // Track task_state boundary so an already-running prior task on a reused session is ignored
-    // until it finishes and our newly posted task starts.
+    // A fresh subscription starts with a snapshot. A prior task can still hold the
+    // session after task_end, and running snapshots can repeat without a new task.
     stream.addEventListener("server_event", (ev: MessageEvent<string>) => {
+      if (settled || taskEnded) return;
+      let data: { type?: string; state?: string; queued?: number };
       try {
-        const data = JSON.parse(ev.data) as { type?: string; state?: string };
-        if (data.type !== "task_state") return;
-        if (data.state === "running") {
-          if (!postSent) {
-            ignoringPriorTask = true;
-          } else if (!ignoringPriorTask) {
-            sawTurnStart = true;
-            resetTurnBuffers();
-          }
-        } else if (data.state === "idle") {
-          ignoringPriorTask = false;
-        }
+        data = JSON.parse(ev.data);
       } catch {
-        // ignore malformed server event
+        return;
+      }
+      if (data.type !== "task_state") return;
+      if (!postSent) {
+        if (data.state === "idle" && !data.queued) markReady();
+      } else if (data.state === "running") {
+        sawTurnStart = true;
+      } else if (data.state === "idle" && sawTurnStart) {
+        taskEnded = true;
+        maybeComplete();
       }
     });
 
     stream.onmessage = (ev: MessageEvent<string>) => {
-      let rec: {
-        type?: string;
-        origin?: unknown;
-        payload?: {
-          type?: string;
-          role?: string;
-          event_type?: string;
-          text?: string;
-          status?: string;
-          error_code?: string;
-          error_message?: string;
-        };
-      };
+      if (!postSent || settled || taskEnded) return;
+      let rec: ChatRecord;
       try {
         rec = JSON.parse(ev.data);
       } catch {
@@ -453,31 +518,10 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       }
       if (Array.isArray(rec.origin) && rec.origin.length > 0) return;
 
-      if (rec.type === "event_msg" && rec.payload?.type === "task_start") {
-        if (postSent && !ignoringPriorTask) {
-          sawTurnStart = true;
-          resetTurnBuffers();
-        }
-        return;
+      if (rec.type === "event_msg" && rec.payload?.type === "task_begin") {
+        sawTurnStart = true;
       }
-      if (rec.type === "model_msg" && rec.payload?.role === "user") {
-        if (postSent && !ignoringPriorTask) {
-          sawTurnStart = true;
-          resetTurnBuffers();
-        }
-        return;
-      }
-
-      if (ignoringPriorTask) {
-        if (rec.type === "event_msg" && rec.payload?.type === "task_end") {
-          ignoringPriorTask = false;
-        }
-        return;
-      }
-
-      if (!sawTurnStart && !taskAccepted) {
-        return;
-      }
+      if (!sawTurnStart) return;
 
       if (rec.type === "model_msg" && rec.payload?.role === "assistant") {
         if (rec.payload.type === "partial_text" && typeof rec.payload.text === "string") {
@@ -501,22 +545,32 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
               errorCode = rec.payload.error_code;
             }
           }
-        } else if (rec.payload?.type === "task_end") {
-          taskEnded = true;
-          maybeComplete();
         }
       }
     };
 
     stream.onerror = () => {
-      if (taskAccepted && (finalText || partialText)) {
-        finish();
-      }
+      if (stream.readyState === 2 && !postSent) markReady();
+      if (taskAccepted) void recover();
     };
 
     try {
+      await Promise.race([ready, donePromise]);
+      // A repeated prompt must never match a reply from before this POST. Reading
+      // here also preserves 404/410 recovery when EventSource hides the HTTP status.
+      if (!firstTurn) {
+        try {
+          historyStart = (await history()).length;
+        } catch (err) {
+          if (err instanceof PetAgentError && err.status !== 413) throw err;
+          // Keep streaming when a baseline is unavailable. Never guess from older turns.
+          historyStart = undefined;
+        }
+      }
+      if (settled || opts.signal?.aborted) throw new Error("aborted");
+      if (stream.readyState === 2) throw new Error("Agent stream closed before ready");
       postSent = true;
-      const postRes = await fetchImpl(`/api/sessions/${encodeURIComponent(sid)}/tasks`, {
+      const postRes = await fetchImpl(`${sessionUrl}/tasks`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
@@ -538,6 +592,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
       }
 
       const okBody = (await postRes.json().catch(() => ({}))) as { sessionId?: string };
+      if (settled) throw new Error("aborted");
       const activeSid =
         typeof okBody.sessionId === "string" && okBody.sessionId.trim()
           ? okBody.sessionId.trim()
@@ -546,6 +601,7 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
         opts.onSessionReady?.(activeSid, figureKey);
       }
       taskAccepted = true;
+      recoveryTimer = setTimeout(recover, recoveryDelay);
       maybeComplete();
 
       const reply = await donePromise;
@@ -562,14 +618,12 @@ export async function askPetAgent(opts: AskPetAgentOptions): Promise<AskPetAgent
   };
 
   try {
-    const out = await runTurn(sessionId, isFirstTurn);
+    const out = await runTurn(sessionId, !canReuse);
     return { text: out.text, sessionId: out.sessionId, figureKey };
   } catch (err) {
     const status = (err as { status?: number } | null)?.status;
     if (canReuse && (status === 404 || status === 410)) {
-      sessionId = await createSessionWithTimeout();
-      isFirstTurn = true;
-      const out = await runTurn(sessionId, true);
+      const out = await runTurn(await createSessionWithTimeout(), true);
       return { text: out.text, sessionId: out.sessionId, figureKey };
     }
     throw err;
