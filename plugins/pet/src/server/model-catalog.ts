@@ -17,6 +17,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
 } from "node:fs/promises";
 import os from "node:os";
@@ -718,20 +719,19 @@ export async function clearDownloadedModels(modelsRoot = defaultModelsRoot()): P
   const removed: string[] = [];
   for (const sub of ["coopanion", "cubism"] as const) {
     const target = path.join(modelsRoot, sub);
-    if (existsSync(target)) {
-      await rm(target, { recursive: true, force: true });
+    try {
+      await rm(target, { recursive: true });
       removed.push(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  if (existsSync(modelsRoot)) {
-    try {
-      const remaining = await readdir(modelsRoot);
-      if (remaining.length === 0) {
-        await rm(modelsRoot, { recursive: true, force: true });
-      }
-    } catch {
-      // Ignore if root cannot be inspected/removed.
-    }
+  // Never recursively remove the root: a custom directory can appear at any time.
+  try {
+    await rmdir(modelsRoot);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
   }
   return removed;
 }

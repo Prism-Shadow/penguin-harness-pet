@@ -25,6 +25,23 @@ export interface PetStateRouteDeps {
   clearDownloadedModels?: () => Promise<string[]>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The stage sends the pet id with each delta. Only the creator marks a new pet
+// as onboarded. Reject the entire stale write, including focus and pantry changes.
+function targetsMissingPet(state: unknown, updates: Record<string, unknown>): boolean {
+  const pets = isRecord(state) && isRecord(state.pets) ? state.pets : {};
+  return Object.entries(updates).some(
+    ([id, patch]) =>
+      !Object.hasOwn(pets, id) &&
+      isRecord(patch) &&
+      patch.onboarded !== true &&
+      (patch.id === id || typeof patch.chatSessionId === "string"),
+  );
+}
+
 export function petStateRoutes(deps: PetStateRouteDeps): Hono {
   const app = new Hono();
 
@@ -40,13 +57,16 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         400,
       );
     }
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    if (!isRecord(body)) {
       return c.json(
         { error: "bad_request", message: "The state update must be a JSON object." },
         400,
       );
     }
-    const next = deps.state.merge(body as Record<string, unknown>);
+    if (isRecord(body.pets) && targetsMissingPet(deps.state.read(), body.pets)) {
+      return c.json({ error: "pet_not_found", message: "The pet no longer exists." }, 409);
+    }
+    const next = deps.state.merge(body);
     return c.json({ package: PACKAGE_NAME, state: next });
   });
 
@@ -60,7 +80,7 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         400,
       );
     }
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    if (!isRecord(body)) {
       return c.json(
         { error: "bad_request", message: "Cleanup options must be a JSON object." },
         400,
@@ -88,21 +108,25 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
       );
     }
 
-    let stateDoc: unknown = deps.state.read();
+    if (
+      (driverConfigs && !deps.clearDriverConfigs) ||
+      (downloadedModels && !deps.clearDownloadedModels)
+    ) {
+      return c.json({ error: "cleanup_unavailable", message: "Cleanup is unavailable." }, 500);
+    }
+
+    // Finish fallible external work before removing pets. Read after the await
+    // so concurrent changes to the roster and active pet are respected.
+    const removedModelDirs = downloadedModels ? await deps.clearDownloadedModels!() : [];
+    const clearedDriverConfigs = driverConfigs ? deps.clearDriverConfigs!() : [];
+    let stateDoc = deps.state.read();
     if (sharedState && petState && petId === null) {
       stateDoc = deps.state.reset();
     } else if (sharedState || petState || chatSession) {
-      const cur = (stateDoc && typeof stateDoc === "object" ? stateDoc : {}) as Record<
-        string,
-        unknown
-      >;
-      const existingPets =
-        cur.pets && typeof cur.pets === "object" && !Array.isArray(cur.pets)
-          ? (cur.pets as Record<string, unknown>)
-          : null;
-
+      const cur = isRecord(stateDoc) ? stateDoc : {};
+      const existingPets = isRecord(cur.pets) ? cur.pets : null;
       const patch: Record<string, unknown> = {};
-      const petsPatch: Record<string, unknown> = {};
+      const petsPatch: Record<string, unknown> = Object.create(null);
 
       if (sharedState) {
         patch.shared = null;
@@ -140,11 +164,6 @@ export function petStateRoutes(deps: PetStateRouteDeps): Hono {
         stateDoc = deps.state.merge(patch);
       }
     }
-
-    const clearedDriverConfigs = driverConfigs ? (deps.clearDriverConfigs?.() ?? []) : [];
-    const removedModelDirs = downloadedModels
-      ? await (deps.clearDownloadedModels?.() ?? Promise.resolve([]))
-      : [];
 
     return c.json({
       package: PACKAGE_NAME,

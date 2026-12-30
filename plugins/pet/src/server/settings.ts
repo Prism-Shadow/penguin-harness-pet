@@ -34,14 +34,28 @@ export const PET_DRIVER_CONFIG_KEYS = [
 
 /** Clears any saved Live2D driver folder configuration in the settings store. */
 export function clearPetDriverConfigs(settings: SettingsStore): string[] {
-  const cleared: string[] = [];
+  const changes = new Map<string, string>();
   for (const key of PET_DRIVER_CONFIG_KEYS) {
-    if (settings.get(key) !== null) {
-      settings.set(key, "{}");
-      cleared.push(key);
+    const raw = settings.get(key);
+    if (raw === null) continue;
+    const config: unknown = JSON.parse(raw);
+    if (typeof config !== "object" || config === null || Array.isArray(config)) {
+      throw new Error(`Invalid driver configuration for ${key}.`);
+    }
+    const field = key === PET_DRIVER_CONFIG_KEYS[0] ? "packDir" : "modelDir";
+    // Drivers accept flat values and values nested under their group id.
+    const values = config as Record<string, unknown>;
+    const nested = values[key.slice("plugin-config:".length)];
+    for (const source of [values, nested]) {
+      if (typeof source !== "object" || source === null || Array.isArray(source)) continue;
+      if (!Object.hasOwn(source, field)) continue;
+      delete (source as Record<string, unknown>)[field];
+      changes.set(key, JSON.stringify(values));
     }
   }
-  return cleared;
+  // Validate both documents before touching either one.
+  for (const [key, value] of changes) settings.set(key, value);
+  return [...changes.keys()];
 }
 
 /**
