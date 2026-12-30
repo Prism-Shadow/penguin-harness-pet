@@ -19,6 +19,19 @@ const rosterStyles = `
     align-items: start;
     gap: clamp(16px, 2.4cqi, 28px);
   }
+  [data-pet-detail] { padding-bottom: min(36dvh, 330px); }
+  [data-care-row] { padding-block: 10px; }
+  [data-care-row]+[data-care-row] { border-top: 1px solid var(--ui-line-muted); }
+  @container pet-overview (380px <= width < 636px) {
+    [data-pet-care], [data-pet-habits] { padding: 12px 14px; }
+    [data-care-rows] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+    [data-care-row] { padding: 0; flex-direction: column; text-align: center; }
+    [data-care-row]+[data-care-row] { border-top: 0; border-inline-start: 1px solid var(--ui-line-muted); }
+    [data-care-icon] { display: none; }
+    [data-care-value] { justify-content: center; gap: 4px; }
+    [data-care-info] { min-height: 38px; }
+    [data-pet-habits] [data-pet-size] { gap: 0; }
+  }
   [data-pet-sidebar] {
     position: sticky;
     top: 0;

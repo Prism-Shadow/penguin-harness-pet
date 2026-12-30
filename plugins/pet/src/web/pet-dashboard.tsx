@@ -99,13 +99,18 @@ function DesktopActions({
   const tabCopy = TAB_COPY[state.language];
   const copy = PET_COPY[state.language];
   return (
-    <div className="flex flex-wrap items-center gap-2" data-pet-actions>
+    <div
+      className="flex flex-wrap items-center gap-2"
+      data-pet-actions
+      title={state.visible ? tabCopy.gestures : undefined}
+    >
       <Button
         data-pet-chat
         variant={state.visible ? "primary" : "secondary"}
         size="sm"
         leading={<GlyphIcon d={ICONS.bubbleLines} size={15} />}
         disabled={!state.visible || disabled}
+        title={!state.visible ? tabCopy.hiddenHint : undefined}
         onClick={() => {
           if (state.visible) setUnavailable(!requestPetChat(state.petId));
         }}
@@ -136,11 +141,7 @@ function DesktopActions({
         <Notice tone="danger" variant="inline" role="alert">
           {tabCopy.chatUnavailable}
         </Notice>
-      ) : (
-        <Text variant="caption" style={{ marginInlineEnd: "auto" }}>
-          {state.visible ? tabCopy.gestures : tabCopy.hiddenHint}
-        </Text>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -241,7 +242,7 @@ function PetDashboard({
     const isFirst = pool.pets.length === 0;
     const fallbackPet = pool.pets[0];
     return (
-      <PageFrame contentClassName="space-y-4">
+      <PageFrame width="xl" contentClassName="space-y-4">
         {loadError}
         <div inert={readOnly}>
           <PetCreatorForm
@@ -296,9 +297,22 @@ function PetDashboard({
             onSelect={setSelectedPetId}
             onCreate={() => setCreateOpen(true)}
           />
-          <div className="min-w-0 space-y-4">
+          <div className="min-w-0 space-y-4" data-pet-detail>
             {loadError}
             <PageHeader
+              actions={
+                <DesktopActions
+                  key={`${state.petId}:${state.visible}`}
+                  state={state}
+                  disabled={readOnly}
+                  onVisibleChange={setVisible}
+                  onToggleRest={() =>
+                    void applyPatch(state.petId, {
+                      mood: { doing: state.resting ? "idle" : "sleep" },
+                    })
+                  }
+                />
+              }
               media={<PetAvatar pet={matchedPet} name={state.name} size={46} />}
               title={
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -320,18 +334,10 @@ function PetDashboard({
             />
 
             {activeTab === "overview" && (
-              <div data-pet-tab="overview" className="space-y-4">
-                <DesktopActions
-                  key={`${state.petId}:${state.visible}`}
-                  state={state}
-                  disabled={readOnly}
-                  onVisibleChange={setVisible}
-                  onToggleRest={() =>
-                    void applyPatch(state.petId, {
-                      mood: { doing: state.resting ? "idle" : "sleep" },
-                    })
-                  }
-                />
+              <div
+                data-pet-tab="overview"
+                style={{ containerType: "inline-size", containerName: "pet-overview" }}
+              >
                 <div
                   style={{
                     display: "grid",

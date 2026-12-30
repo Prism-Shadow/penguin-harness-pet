@@ -11,10 +11,8 @@ import {
   MenuSeparator,
   Notice,
   Pill,
-  PrefRow,
   Ring,
   Select,
-  SettingsGroup,
   Text,
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
@@ -56,7 +54,7 @@ const COPY = {
     loadingUsage: "正在加载 Token 用量…",
     visibleLabel: "显示在桌面上",
     followShared: (val: string) => `跟随共享（${val}）`,
-    applyShared: "设为共享默认活动范围和说话频率",
+    applyShared: "设为共享默认值",
     sharedBadge: "共享",
     areaLabel: "活动范围",
     talkLabel: "主动说话",
@@ -116,7 +114,7 @@ const COPY = {
     loadingUsage: "Loading token usage…",
     visibleLabel: "Show on desktop",
     followShared: (val: string) => `Shared (${val})`,
-    applyShared: "Set roam and chatter as defaults",
+    applyShared: "Use as shared defaults",
     sharedBadge: "Shared",
     areaLabel: "Roam area",
     talkLabel: "Chatter",
@@ -168,13 +166,17 @@ function CareRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2" style={{ paddingBlock: 10 }}>
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex shrink-0 items-center justify-center" style={{ width: 26 }}>
+    <div data-care-row className="flex flex-wrap items-center justify-between gap-2">
+      <div data-care-info className="flex min-w-0 items-center gap-3">
+        <span
+          data-care-icon
+          className="flex shrink-0 items-center justify-center"
+          style={{ width: 26 }}
+        >
           {icon}
         </span>
         <div style={{ overflowWrap: "anywhere" }}>
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-care-value className="flex flex-wrap items-center gap-2">
             <Text variant="label">{label}</Text>
             <Text variant="small" style={{ fontVariantNumeric: "tabular-nums" }}>
               {value}
@@ -222,7 +224,7 @@ export function StatusCard({
         title={copy.statusTitle}
         actions={state.petCount > 1 ? <Text variant="caption">{copy.sharedCare}</Text> : undefined}
       />
-      <SettingsGroup>
+      <div data-care-rows>
         <CareRow
           icon={
             <span className={ringInk}>
@@ -293,7 +295,7 @@ export function StatusCard({
             </Button>
           )}
         </CareRow>
-      </SettingsGroup>
+      </div>
     </Card>
   );
 }
@@ -358,7 +360,7 @@ export function UsageGraph({
           style={{
             direction: "ltr",
             display: "grid",
-            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(8px, 1fr))`,
+            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(5px, 1fr))`,
             gap: "3px",
             minWidth: "min-content",
           }}
@@ -480,44 +482,43 @@ export function HabitCard({
           )
         }
       />
-      <SettingsGroup>
-        <PrefRow label={copy.areaLabel}>
-          <div style={{ width: 196, maxWidth: "100%" }}>
-            <Select
-              disabled={disabled}
-              value={state.inheritsArea ? "shared" : state.area}
-              onChange={(e) => onAreaChange(e.target.value as RoamArea | "shared")}
-              aria-label={copy.areaLabel}
-              size="sm"
-            >
-              <option value="shared">{copy.followShared(copy.areas[state.sharedArea])}</option>
-              {AREA_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.areas[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-        <PrefRow label={copy.talkLabel}>
-          <div style={{ width: 196, maxWidth: "100%" }}>
-            <Select
-              disabled={disabled}
-              value={state.inheritsTalk ? "shared" : state.talk}
-              onChange={(e) => onTalkChange(e.target.value as TalkFreq | "shared")}
-              aria-label={copy.talkLabel}
-              size="sm"
-            >
-              <option value="shared">{copy.followShared(copy.talks[state.sharedTalk])}</option>
-              {TALK_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.talks[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-      </SettingsGroup>
+      <div
+        data-pet-preferences
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 152px), 1fr))",
+          gap: 12,
+        }}
+      >
+        <Select
+          disabled={disabled}
+          value={state.inheritsArea ? "shared" : state.area}
+          onChange={(e) => onAreaChange(e.target.value as RoamArea | "shared")}
+          label={copy.areaLabel}
+          size="sm"
+        >
+          <option value="shared">{copy.followShared(copy.areas[state.sharedArea])}</option>
+          {AREA_KEYS.map((value) => (
+            <option key={value} value={value}>
+              {copy.areas[value]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          disabled={disabled}
+          value={state.inheritsTalk ? "shared" : state.talk}
+          onChange={(e) => onTalkChange(e.target.value as TalkFreq | "shared")}
+          label={copy.talkLabel}
+          size="sm"
+        >
+          <option value="shared">{copy.followShared(copy.talks[state.sharedTalk])}</option>
+          {TALK_KEYS.map((value) => (
+            <option key={value} value={value}>
+              {copy.talks[value]}
+            </option>
+          ))}
+        </Select>
+      </div>
       {hasOverride && (
         <div className="mt-1 flex justify-end">
           <Button
