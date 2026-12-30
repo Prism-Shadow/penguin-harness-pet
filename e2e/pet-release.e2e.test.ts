@@ -322,8 +322,7 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       await page
         .locator("[data-pet-onboarding-native]")
         .waitFor({ state: "visible", timeout: 30_000 });
-      if (!petTag) {
-        await page.locator('[data-pet-creator] [aria-label="Appearance"]').click();
+      if (!petTag || (await page.locator("[data-pet-appearances]").count())) {
         await page.getByRole("option", { name: /Sakana/ }).click();
       }
       await page.getByPlaceholder("Pet name").fill("Sakana");
@@ -471,7 +470,9 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       if (!petTag) {
         // Hold the response across both clicks. This 502 never reaches the server.
         await openCleanup(deleteMochi);
-        await dialog.getByText("Delete Mochi2?", { exact: true }).waitFor({ state: "visible" });
+        const title = dialog.locator("[data-pet-cleanup-title]");
+        await title.waitFor({ state: "visible" });
+        expect(await title.textContent()).toBe("Delete Mochi2?");
         expect(cleanupRequests).toHaveLength(0);
         let release!: () => void;
         const pending = new Promise<void>((resolve) => {
@@ -525,7 +526,19 @@ describe("pet e2e against latest published PenguinHarness release", () => {
 
       await openCleanup(/Reset current pet|Delete pet \(Sakana\)/);
       expect(cleanupRequests).toHaveLength(1);
-      await confirmCleanup();
+      if (petTag) {
+        await confirmCleanup();
+      } else {
+        // The server commits the last deletion, but its response is lost at a gateway.
+        await page.route(cleanupUrl, async (route) => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          await route.fulfill({ status: 502, body: "Bad Gateway" });
+        });
+        await confirm.click();
+        await page.getByText("Deleted Sakana", { exact: true }).waitFor({ state: "visible" });
+        await page.unroute(cleanupUrl);
+      }
       const onboarding = page.locator("[data-pet-onboarding-native]");
       await onboarding.waitFor({ state: "visible", timeout: 15_000 });
       await actors.first().waitFor({ state: "detached", timeout: 10_000 });

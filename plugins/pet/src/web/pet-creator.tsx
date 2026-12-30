@@ -1,7 +1,8 @@
 /** Shared first-run and new-pet form. Roaming and chatter inherit the shared defaults. */
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Notice, PageHeader, Select, Text } from "@prismshadow/penguin-ui";
+import { Button, Input, Notice, Select, Text } from "@prismshadow/penguin-ui";
 import {
+  agentLabel,
   listProjectAgents,
   notifyPetStateUpdated,
   patchPetDoc,
@@ -183,7 +184,9 @@ export function PetCreatorForm({
       data-pet-onboarding-native={mode === "onboarding" ? "" : undefined}
     >
       <div className="space-y-1">
-        <PageHeader title={mode === "onboarding" ? copy.onboardingTitle : copy.newPetTitle} />
+        <h1 className="text-xl font-semibold">
+          {mode === "onboarding" ? copy.onboardingTitle : copy.newPetTitle}
+        </h1>
         <Text variant="small" className="text-fg-muted">
           {copy.hint}
         </Text>
@@ -233,10 +236,7 @@ export function PetCreatorForm({
                   ) : (
                     agents.map((a) => (
                       <option key={a.agentId} value={a.agentId}>
-                        {a.name !== a.agentId &&
-                        agents.some((other) => other !== a && other.name === a.name)
-                          ? `${a.name} (${a.agentId})`
-                          : a.name || a.agentId}
+                        {agentLabel(a, agents)}
                       </option>
                     ))
                   )}

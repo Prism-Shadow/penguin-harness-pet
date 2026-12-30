@@ -258,3 +258,14 @@ export async function ensureDriverAndDir(
     }
   }
 }
+
+/** Only disambiguate duplicate display names with an internal id. */
+export function agentLabel(agent: AgentOption, options: AgentOption[]) {
+  const label = agent.name || agent.agentId;
+  return label !== agent.agentId &&
+    options.some(
+      (other) => other.agentId !== agent.agentId && (other.name || other.agentId) === label,
+    )
+    ? `${label} (${agent.agentId})`
+    : label;
+}

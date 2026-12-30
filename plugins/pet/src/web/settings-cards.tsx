@@ -28,6 +28,7 @@ import { cleanPetData } from "./cleanup.js";
 import { describeActiveCharacter } from "./agent-chat.js";
 import {
   MODELS_API,
+  agentLabel,
   listProjectAgents,
   notifyPetStateUpdated,
   resolveDefaultProjectId,
@@ -58,7 +59,7 @@ const COPY = {
     removed: (name: string) => `已删除「${name}」`,
     deleteNow: "删除宠物",
     deleteTitle: (name: string) => `删除「${name}」？`,
-    deleteHint: "删除后无法恢复。其他宠物、共享口粮和对话历史都会保留。",
+    deleteHint: "删除后无法恢复。共享口粮、对话历史和其他宠物都会保留。",
     optChatLabel: "清除对话绑定",
     optChatHint: "保留 Agent 历史会话",
     optStateLabel: (name: string) => `删除宠物（${name}）`,
@@ -99,7 +100,7 @@ const COPY = {
     removed: (name: string) => `Deleted ${name}`,
     deleteNow: "Delete pet",
     deleteTitle: (name: string) => `Delete ${name}?`,
-    deleteHint: "This cannot be undone. Other pets, shared supplies and chat history will stay.",
+    deleteHint: "This cannot be undone. Other pets, shared supplies and chat history are kept.",
     optChatLabel: "Clear chat link",
     optChatHint: "Keeps Agent chat history",
     optStateLabel: (name: string) => `Delete pet (${name})`,
@@ -240,13 +241,19 @@ export function PetIdentityCard({
                 {!currentAgent && <option value={activeAgentId}>{badgeText}</option>}
                 {agents.map((a) => (
                   <option key={a.agentId} value={a.agentId}>
-                    {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                    {agentLabel(a, agents)}
                   </option>
                 ))}
               </Select>
             </div>
           </PrefRow>
-          <ToggleRow label={copy.visibleLabel} checked={state.visible} onChange={onVisibleChange} />
+          {state.figure?.driver !== "none" && (
+            <ToggleRow
+              label={copy.visibleLabel}
+              checked={state.visible}
+              onChange={onVisibleChange}
+            />
+          )}
         </SettingsGroup>
       </RuledSection>
     </div>
@@ -505,7 +512,7 @@ export function DangerZoneCard({
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-muted px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3 border-t border-line-muted px-4 py-3">
             <Text variant="caption">{copy.selectedSummary(selectedItems.length)}</Text>
             <Button
               variant="danger"
@@ -538,17 +545,18 @@ export function DangerZoneCard({
         onConfirm={() => void runCleanup()}
       >
         <div className="space-y-3">
+          <Text variant="label" as="p" style={{ overflowWrap: "anywhere" }} data-pet-cleanup-title>
+            {deletingPet ? copy.deleteTitle(state.name) : copy.confirmTitle}
+          </Text>
           {unconfirmed && (
             <Notice tone="danger" role="alert">
               {copy.uncertain}
             </Notice>
           )}
           {deletingPet ? (
-            <>
-              <Text variant="small" as="p" className="text-fg-muted">
-                {copy.deleteHint}
-              </Text>
-            </>
+            <Text variant="small" as="p" className="text-fg-muted">
+              {copy.deleteHint}
+            </Text>
           ) : (
             <>
               <Text variant="small" as="p" className="text-fg-muted">

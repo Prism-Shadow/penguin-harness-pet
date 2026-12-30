@@ -150,7 +150,7 @@ export function PetAvatar({
       }
       style={portrait ? undefined : { width: size, height: size }}
     >
-      {portrait && (
+      {portrait && (figure?.driver === "builtin" || (url && url !== broken)) && (
         <svg viewBox="0 0 100 82" preserveAspectRatio="none">
           <circle cx="78" cy="19" r="9" fill="#fff1ba" />
           <path d="M0 64V45L16 26L45 58L82 36L100 51V82H0Z" fill="#4fa4bb" opacity=".5" />
@@ -171,7 +171,21 @@ export function PetAvatar({
           style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "bottom" }}
         />
       ) : (
-        <Text variant="label">{Array.from(name)[0]}</Text>
+        <span
+          style={{
+            fontSize: portrait ? "1.5rem" : ".875rem",
+            fontWeight: 600,
+            background: "var(--ui-tone-info-bg)",
+            color: "var(--ui-tone-info-fg)",
+            display: "grid",
+            placeItems: "center",
+            width: portrait ? "56%" : "100%",
+            aspectRatio: "1",
+            borderRadius: "50%",
+          }}
+        >
+          {Array.from(name)[0]}
+        </span>
       )}
     </span>
   );
