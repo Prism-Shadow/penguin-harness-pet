@@ -21,6 +21,7 @@ import {
   Select,
   Text,
 } from "@prismshadow/penguin-ui";
+import { AppearanceGrid } from "./appearance-grid.js";
 import { FolderPickerModal } from "./folder-picker.js";
 import {
   CONTRIBUTIONS_API,
@@ -87,6 +88,12 @@ const COPY = {
     noneNote: "桌面上将不显示宠物。你可以随时在设置中选择形象。",
     ready: "已就绪",
     notInstalled: "未下载",
+    installed: "已安装",
+    needsDownload: "需下载",
+    custom: "自定义",
+    localFolder: "本地目录",
+    noFigure: "无形象",
+    hidden: "桌面隐藏",
     downloading: "下载中…",
     download: "下载",
     downloadAndUse: "下载并应用",
@@ -133,6 +140,12 @@ const COPY = {
       "Your pet will be hidden on the desktop. Choose an appearance in Settings at any time.",
     ready: "Ready",
     notInstalled: "Not downloaded",
+    installed: "Installed",
+    needsDownload: "Needs download",
+    custom: "Custom",
+    localFolder: "Local folder",
+    noFigure: "No figure",
+    hidden: "Hidden on desktop",
     downloading: "Downloading…",
     download: "Download",
     downloadAndUse: "Download & apply",
@@ -190,6 +203,12 @@ function driverRunning(engine: Engine, modules: ReadonlySet<string> | null) {
   return modules?.has(ENGINE_META[engine].serverModule) ?? false;
 }
 
+function localThumbnail(model?: CatalogModel) {
+  return model?.installed && model.hasLocalThumb
+    ? `${MODELS_API}/preview?model=${encodeURIComponent(model.id)}`
+    : "";
+}
+
 function activeChoice(figure?: PanelFigureState) {
   if (figure?.driver === "none") return "none";
   if (figure?.driver === PENGUIN.driver) return PENGUIN.modelId;
@@ -242,6 +261,7 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
   const [working, setWorking] = useState<"checking" | "downloading" | "driverLoading" | null>(null);
   const [applying, setApplying] = useState(false);
   const [brokenImage, setBrokenImage] = useState("");
+  const [previewRevision, setPreviewRevision] = useState(0);
   const catalogSeq = useRef(0);
   const busy = disabled || applying || working !== null;
 
@@ -535,10 +555,8 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
     }
   };
 
-  let previewUrl = "";
-  if (model?.installed && model.hasLocalThumb) {
-    previewUrl = `${MODELS_API}/preview?model=${encodeURIComponent(model.id)}`;
-  } else if (custom && customValid && customDir && character?.hasLocalThumb) {
+  let previewUrl = localThumbnail(model);
+  if (custom && customValid && customDir && character?.hasLocalThumb) {
     const query = new URLSearchParams({ dir: customDir, pack: customPack });
     previewUrl = `${MODELS_API}/preview?${query}`;
   }
@@ -563,42 +581,44 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
   const card = (
     <Card padding="md" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
       <div style={{ ...row, gap: 16, alignItems: "stretch" }}>
-        <div
-          data-preview-box
-          style={{
-            flex: "1 1 8rem",
-            display: "grid",
-            placeItems: "center",
-            minHeight: isSettings ? 128 : 152,
-            minWidth: 0,
-            padding: 12,
-            textAlign: "center",
-            borderRadius: 12,
-            border: "1px solid var(--ui-line-muted)",
-            backgroundColor: "var(--ui-surface-muted)",
-            overflow: "hidden",
-          }}
-        >
-          {builtin ? (
-            <PenguinPreview size={isSettings ? 100 : 120} />
-          ) : previewUrl && brokenImage !== previewUrl ? (
-            <img
-              key={previewUrl}
-              src={previewUrl}
-              alt={defaultName}
-              onError={() => setBrokenImage(previewUrl)}
-              style={{
-                maxWidth: "100%",
-                maxHeight: isSettings ? 108 : 132,
-                objectFit: "contain",
-                alignSelf: "end",
-                marginBottom: -12,
-              }}
-            />
-          ) : (
-            <Text variant="caption">{previewPlaceholder}</Text>
-          )}
-        </div>
+        {isSettings && (
+          <div
+            data-preview-box
+            style={{
+              flex: "1 1 8rem",
+              display: "grid",
+              placeItems: "center",
+              minHeight: 128,
+              minWidth: 0,
+              padding: 12,
+              textAlign: "center",
+              borderRadius: 12,
+              border: "1px solid var(--ui-line-muted)",
+              backgroundColor: "var(--ui-surface-muted)",
+              overflow: "hidden",
+            }}
+          >
+            {builtin ? (
+              <PenguinPreview size={100} />
+            ) : previewUrl && brokenImage !== previewUrl ? (
+              <img
+                key={previewUrl}
+                src={previewUrl}
+                alt={defaultName}
+                onError={() => setBrokenImage(previewUrl)}
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: 108,
+                  objectFit: "contain",
+                  alignSelf: "end",
+                  marginBottom: -12,
+                }}
+              />
+            ) : (
+              <Text variant="caption">{previewPlaceholder}</Text>
+            )}
+          </div>
+        )}
 
         <div
           style={{
@@ -625,6 +645,7 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
                 onClick={() => {
                   setError("");
                   setBrokenImage("");
+                  setPreviewRevision((revision) => revision + 1);
                   void loadCatalog();
                 }}
               >
@@ -632,51 +653,85 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
               </Button>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", gap: 6 }}>
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon-sm"
-              aria-label={copy.prev}
-              title={copy.prev}
-              disabled={busy}
-              onClick={() => stepChoice(-1)}
+          {isSettings ? (
+            <div
+              style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", gap: 6 }}
             >
-              <GlyphIcon d={ICONS.chevronLeft} size={14} />
-            </Button>
-            <Select
-              size="sm"
-              value={selected}
-              onChange={(e) => choose(e.target.value)}
-              aria-label={isSettings ? copy.modelSection : copy.appearanceSection}
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={copy.prev}
+                title={copy.prev}
+                disabled={busy}
+                onClick={() => stepChoice(-1)}
+              >
+                <GlyphIcon d={ICONS.chevronLeft} size={14} />
+              </Button>
+              <Select
+                size="sm"
+                value={selected}
+                onChange={(e) => choose(e.target.value)}
+                aria-label={copy.modelSection}
+                disabled={busy}
+              >
+                <option value={PENGUIN.modelId}>{`${penguin} · ${copy.builtin}`}</option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {`${labelOf(m)} [${m.engine}]${m.installed ? "" : " · " + copy.notInstalled}`}
+                  </option>
+                ))}
+                {missing && (
+                  <option disabled value={selected}>
+                    {activeDisplayName || selected}
+                  </option>
+                )}
+                <option value="custom">{copy.customOption}</option>
+                <option value="none">{copy.noneOption}</option>
+              </Select>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={copy.next}
+                title={copy.next}
+                disabled={busy}
+                onClick={() => stepChoice(1)}
+              >
+                <GlyphIcon d={ICONS.chevronRight} size={14} />
+              </Button>
+            </div>
+          ) : (
+            <AppearanceGrid
+              key={previewRevision}
+              label={copy.appearanceSection}
+              selected={selected}
               disabled={busy}
-            >
-              <option value={PENGUIN.modelId}>{`${penguin} · ${copy.builtin}`}</option>
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {`${labelOf(m)} [${m.engine}]${m.installed ? "" : " · " + copy.notInstalled}`}
-                </option>
-              ))}
-              {missing && (
-                <option disabled value={selected}>
-                  {activeDisplayName || selected}
-                </option>
-              )}
-              <option value="custom">{copy.customOption}</option>
-              <option value="none">{copy.noneOption}</option>
-            </Select>
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon-sm"
-              aria-label={copy.next}
-              title={copy.next}
-              disabled={busy}
-              onClick={() => stepChoice(1)}
-            >
-              <GlyphIcon d={ICONS.chevronRight} size={14} />
-            </Button>
-          </div>
+              onChoose={choose}
+              items={[
+                { id: PENGUIN.modelId, name: penguin, status: copy.builtin },
+                ...models.map((item) => ({
+                  id: item.id,
+                  name: labelOf(item),
+                  engine: item.engine,
+                  thumbnail: localThumbnail(item),
+                  needsDownload: !item.installed,
+                  status: item.installed
+                    ? copy.installed
+                    : selected === item.id && working === "downloading"
+                      ? copy.downloading
+                      : copy.needsDownload,
+                })),
+                {
+                  id: "custom",
+                  name: copy.custom,
+                  status: custom && customValid ? defaultName : copy.localFolder,
+                  thumbnail: custom ? previewUrl : "",
+                },
+                { id: "none", name: copy.noFigure, status: copy.hidden },
+              ]}
+            />
+          )}
 
           {(builtin || hidden) && (
             <Text variant="small">{builtin ? copy.builtinNote : copy.noneNote}</Text>
@@ -684,7 +739,9 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
           {model && (
             <>
               <div style={row}>
-                {needsDownload ? (
+                {!isSettings ? (
+                  <Text variant="label">{summary}</Text>
+                ) : needsDownload ? (
                   <Pill>{copy.notInstalled}</Pill>
                 ) : hasDriver && !current && !catalogError && !error ? (
                   <Pill tone="success">{copy.ready}</Pill>
