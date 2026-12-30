@@ -189,7 +189,10 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       await window.locator("[data-pet-danger-zone]").waitFor({ state: "visible", timeout: 15_000 });
       await window.getByRole("checkbox", { name: "Delete pet (Mochi2)" }).click();
       await window.locator("[data-pet-danger-clean]").click();
-      await window.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
+      await window
+        .getByRole("dialog")
+        .getByRole("button", { name: /^(Clean|Delete pet)$/ })
+        .click();
       await window.locator("[data-pet-roster]").waitFor({ state: "hidden", timeout: 15_000 });
       await window
         .locator("[data-pet-actor]")
@@ -201,9 +204,14 @@ describe.skipIf(!available)("pet headful electron e2e", () => {
       expect(await window.locator("[data-pet-actor]").count()).toBe(1);
 
       // Delete final pet -> returns cleanly to onboarding empty state with 0 stage actors.
-      await window.getByRole("checkbox", { name: "Reset current pet" }).click();
+      await window
+        .getByRole("checkbox", { name: /Reset current pet|Delete pet \(Sakana\)/ })
+        .click();
       await window.locator("[data-pet-danger-clean]").click();
-      await window.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
+      await window
+        .getByRole("dialog")
+        .getByRole("button", { name: /^(Clean|Delete pet)$/ })
+        .click();
       await window
         .locator("[data-pet-onboarding-native]")
         .waitFor({ state: "visible", timeout: 15_000 });

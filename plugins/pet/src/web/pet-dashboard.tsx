@@ -9,8 +9,6 @@ import {
   ICONS,
   Notice,
   PageFrame,
-  PageHeader,
-  Pill,
   Tabs,
   Text,
   toastError,
@@ -53,12 +51,15 @@ const TAB_COPY = {
     usage: "用量",
     settings: "设置",
     manage: "共享与数据",
-    hiddenMark: "已隐藏",
+    hiddenMark: "已从桌面隐藏",
+    shown: "桌面显示中",
+    choose: "选择形象",
+    noFigure: "尚未选择形象",
+    show: "显示宠物",
     chat: "对话",
     chatUnavailable: "暂时无法对话。请在应用内打开宠物工作台后重试。",
     hide: "隐藏宠物",
     gestures: "拖动宠物移位，右键打开菜单。",
-    hiddenHint: "显示宠物后即可在桌面上与它对话。",
     loading: "正在加载宠物…",
     loadError: "无法加载宠物，请重试。",
     stale: "无法刷新宠物信息。请先重新加载，再进行修改。",
@@ -70,12 +71,15 @@ const TAB_COPY = {
     usage: "Usage",
     settings: "Settings",
     manage: "Shared & Data",
-    hiddenMark: "Hidden",
+    hiddenMark: "Hidden from desktop",
+    shown: "On desktop",
+    choose: "Choose appearance",
+    noFigure: "No appearance",
+    show: "Show pet",
     chat: "Chat",
     chatUnavailable: "Chat is unavailable. Try again in the app with your pet on the desktop.",
     hide: "Hide pet",
     gestures: "Drag to move. Right-click for more.",
-    hiddenHint: "Show your pet on the desktop to chat.",
     loading: "Loading pets…",
     loadError: "Couldn’t load pets. Try again.",
     stale: "Couldn’t refresh pet data. Reload before making changes.",
@@ -89,15 +93,33 @@ function DesktopActions({
   disabled,
   onVisibleChange,
   onToggleRest,
+  needsFigure,
+  onChoose,
 }: {
   state: PanelState;
   disabled: boolean;
   onVisibleChange(visible: boolean): void;
   onToggleRest(): void;
+  needsFigure: boolean;
+  onChoose(): void;
 }) {
   const [unavailable, setUnavailable] = useState(false);
   const tabCopy = TAB_COPY[state.language];
   const copy = PET_COPY[state.language];
+  if (needsFigure || !state.visible)
+    return (
+      <div data-pet-actions>
+        <Button
+          variant="primary"
+          disabled={disabled}
+          data-pet-visibility={needsFigure ? undefined : ""}
+          leading={<GlyphIcon d={needsFigure ? ICONS.plus : ICONS.eye} size={17} />}
+          onClick={() => (needsFigure ? onChoose() : onVisibleChange(true))}
+        >
+          {needsFigure ? tabCopy.choose : tabCopy.show}
+        </Button>
+      </div>
+    );
   return (
     <div
       className="flex flex-wrap items-center gap-2"
@@ -106,26 +128,25 @@ function DesktopActions({
     >
       <Button
         data-pet-chat
-        variant={state.visible ? "primary" : "secondary"}
+        variant="primary"
         size="sm"
         leading={<GlyphIcon d={ICONS.bubbleLines} size={15} />}
-        disabled={!state.visible || disabled}
-        title={!state.visible ? tabCopy.hiddenHint : undefined}
+        disabled={disabled}
         onClick={() => {
-          if (state.visible) setUnavailable(!requestPetChat(state.petId));
+          setUnavailable(!requestPetChat(state.petId));
         }}
       >
         {tabCopy.chat}
       </Button>
       <Button
         data-pet-visibility
-        variant={state.visible ? "secondary" : "primary"}
+        variant="secondary"
         size="sm"
-        leading={<GlyphIcon d={state.visible ? ICONS.eyeOff : ICONS.eye} size={15} />}
+        leading={<GlyphIcon d={ICONS.eyeOff} size={15} />}
         disabled={disabled}
-        onClick={() => onVisibleChange(!state.visible)}
+        onClick={() => onVisibleChange(false)}
       >
-        {state.visible ? tabCopy.hide : copy.visibleLabel}
+        {tabCopy.hide}
       </Button>
       <Button
         data-pet-rest
@@ -240,9 +261,11 @@ function PetDashboard({
 
   if (pool.pets.length === 0 || createOpen) {
     const isFirst = pool.pets.length === 0;
-    const fallbackPet = pool.pets[0];
+    const fallbackPet =
+      pool.pets.find((p) => p.id === (selectedPetId ?? initialPetId ?? pool.activePetId)) ??
+      pool.pets[0];
     return (
-      <PageFrame width="xl" contentClassName="space-y-4">
+      <PageFrame key="creator" width="xl" contentClassName="space-y-4">
         {loadError}
         <div inert={readOnly}>
           <PetCreatorForm
@@ -282,6 +305,7 @@ function PetDashboard({
     menuAt: null,
     language,
   });
+  const needsFigure = matchedPet.figure?.driver === "none";
   const moodText = copy.moods[state.doing] ?? state.doing;
   const setVisible = (visible: boolean) => void applyPatch(state.petId, { pet: { visible } });
 
@@ -295,33 +319,39 @@ function PetDashboard({
             selected={state.petId}
             disabled={readOnly}
             onSelect={setSelectedPetId}
+            onVisibility={(id, visible) => void applyPatch(id, { pet: { visible } })}
             onCreate={() => setCreateOpen(true)}
           />
           <div className="min-w-0 space-y-4" data-pet-detail>
             {loadError}
-            <PageHeader
-              actions={
-                <DesktopActions
-                  key={`${state.petId}:${state.visible}`}
-                  state={state}
-                  disabled={readOnly}
-                  onVisibleChange={setVisible}
-                  onToggleRest={() =>
-                    void applyPatch(state.petId, {
-                      mood: { doing: state.resting ? "idle" : "sleep" },
-                    })
-                  }
-                />
-              }
-              media={<PetAvatar pet={matchedPet} name={state.name} size={46} />}
-              title={
-                <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span style={{ overflowWrap: "anywhere" }}>{state.name}</span>
-                  {!state.visible && <Pill>{tabCopy.hiddenMark}</Pill>}
-                  <Pill tone={state.resting ? "neutral" : "info"}>{moodText}</Pill>
-                </span>
-              }
-            />
+            <header data-pet-profile>
+              <div data-pet-identity>
+                <PetAvatar pet={matchedPet} name={state.name} size={84} portrait />
+                <div style={{ minWidth: 0 }}>
+                  <h1 title={state.name}>{state.name}</h1>
+                  <div data-pet-presence={state.visible && !needsFigure ? "shown" : "hidden"}>
+                    {needsFigure
+                      ? tabCopy.noFigure
+                      : state.visible
+                        ? tabCopy.shown + " · " + moodText
+                        : tabCopy.hiddenMark}
+                  </div>
+                </div>
+              </div>
+              <DesktopActions
+                key={state.petId + ":" + state.visible}
+                state={state}
+                disabled={readOnly}
+                needsFigure={needsFigure}
+                onChoose={() => setActiveTab("settings")}
+                onVisibleChange={setVisible}
+                onToggleRest={() =>
+                  void applyPatch(state.petId, {
+                    mood: { doing: state.resting ? "idle" : "sleep" },
+                  })
+                }
+              />
+            </header>
             <Tabs<WorkbenchTabKey>
               items={[
                 { key: "overview", label: tabCopy.overview },
@@ -438,7 +468,13 @@ function PetDashboard({
                       language,
                     );
                     await applyPatch(matchedPet.id, {
-                      pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
+                      pet: {
+                        figure,
+                        ...(needsFigure && figure.driver !== "none" ? { visible: true } : {}),
+                        name: nextName,
+                        chatSessionId: null,
+                        chatFigureKey: null,
+                      },
                       makeActive: true,
                     });
                   }}
@@ -453,13 +489,18 @@ function PetDashboard({
                   onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
                 />
                 <DangerZoneCard
+                  key={state.petId}
                   state={state}
                   open={true}
-                  onCleaned={(nextState) => {
-                    const nextDoc = nextState as StoredPetDoc;
+                  onCleaned={(nextDoc) => {
                     acceptSnapshot(nextDoc);
                     const nextPool = normalizeMultiPet(nextDoc);
-                    setSelectedPetId(nextPool.activePetId);
+                    setSelectedPetId(
+                      nextPool.pets.some((p) => p.id === state.petId)
+                        ? state.petId
+                        : nextPool.activePetId,
+                    );
+                    if (!nextPool.pets.some((p) => p.id === state.petId)) setActiveTab("overview");
                   }}
                 />
               </div>

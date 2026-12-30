@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### `@penguinharness/pet`
+- Show the selected pet and its desktop visibility up front, with per-pet visibility controls in the sidebar.
+- Create pets from a keyboard-accessible gallery with local previews and clear download requirements.
+- Confirm deletion by name, reconcile interrupted responses without resubmitting, and reject late stage writes for deleted pets.
 - Keep a conversation on the same session, wait for the reply stream before sending, and recover missed replies without resending messages.
 - Switch pets from a list on the left and create a pet from the top of the list, with a compact selector for narrow workbenches.
 - Give the built-in penguin alternating steps, weight shifts, flipper and scarf motion, and reactions to speech and touch.

@@ -265,30 +265,21 @@ const Picker = forwardRef<ModelPickerHandle, ModelPickerProps>(function Picker(
   const catalogSeq = useRef(0);
   const busy = disabled || applying || working !== null;
 
-  const loadCatalog = useCallback(
-    async ({ modelsOnly = false } = {}) => {
-      const seq = ++catalogSeq.current;
-      setRefreshing(true);
-      const [list, running] = await Promise.all([
-        readModels().catch(() => null),
-        modelsOnly ? null : readModules().catch(() => null),
-      ]);
-      if (seq !== catalogSeq.current) return;
-      setRefreshing(false);
-      setCatalogError(!list);
-      if (list) setModels(list);
-      if (modelsOnly) return;
-      setModules(running);
-      if (!isSettings) {
-        const ready = list?.find(
-          (m) => m.installed && m.localDir && driverRunning(m.engineId, running),
-        );
-        // Only the first response may supply a default. User choices always take precedence.
-        setSelection((prev) => prev ?? ready?.id ?? PENGUIN.modelId);
-      }
-    },
-    [isSettings],
-  );
+  const loadCatalog = useCallback(async ({ modelsOnly = false } = {}) => {
+    const seq = ++catalogSeq.current;
+    setRefreshing(true);
+    const [list, running] = await Promise.all([
+      readModels().catch(() => null),
+      modelsOnly ? null : readModules().catch(() => null),
+    ]);
+    if (seq !== catalogSeq.current) return;
+    setRefreshing(false);
+    setCatalogError(!list);
+    if (list) setModels(list);
+    if (modelsOnly) return;
+    setModules(running);
+    // Keep the initial built-in preview stable while installed models arrive.
+  }, []);
 
   useEffect(() => {
     void loadCatalog();

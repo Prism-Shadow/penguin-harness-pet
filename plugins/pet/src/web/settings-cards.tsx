@@ -3,7 +3,7 @@
  * built with `@prismshadow/penguin-ui` (`RuledSection`, `SettingsGroup`, `PrefRow`, `ToggleRow`,
  * `Card`, `Pill`, `GlyphIcon`, `Checkbox`, `ConfirmModal`, `ImpactList`).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -20,13 +20,14 @@ import {
   SettingsGroup,
   Text,
   ToggleRow,
-  toastError,
+  Notice,
   toastSuccess,
 } from "@prismshadow/penguin-ui";
+import type { StoredPetDoc } from "./multi-pet.js";
+import { cleanPetData } from "./cleanup.js";
 import { describeActiveCharacter } from "./agent-chat.js";
 import {
   MODELS_API,
-  STATE_API,
   listProjectAgents,
   notifyPetStateUpdated,
   resolveDefaultProjectId,
@@ -52,11 +53,15 @@ const COPY = {
     sharedBadge: "多宠共享",
     areaLabel: "默认活动范围",
     talkLabel: "默认主动说话",
-    dangerTitle: "危险区域",
+    dangerTitle: "管理宠物数据",
+    uncertain: "未能确认清理结果，请刷新后核对。",
+    removed: (name: string) => `已删除「${name}」`,
+    deleteNow: "删除宠物",
+    deleteTitle: (name: string) => `删除「${name}」？`,
+    deleteHint: "删除后无法恢复。其他宠物、共享口粮和对话历史都会保留。",
     optChatLabel: "清除对话绑定",
     optChatHint: "保留 Agent 历史会话",
-    optStateLabel: (multi: boolean, name: string) =>
-      multi ? `删除宠物（${name}）` : "重置当前宠物",
+    optStateLabel: (name: string) => `删除宠物（${name}）`,
     optStateHint: (multi: boolean) =>
       multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
     optSharedLabel: "重置共享数据",
@@ -89,11 +94,15 @@ const COPY = {
     sharedBadge: "Shared",
     areaLabel: "Default roam area",
     talkLabel: "Default chatter",
-    dangerTitle: "Danger Zone",
+    dangerTitle: "Manage pet data",
+    uncertain: "Couldn’t confirm the cleanup. Refresh and check what changed before trying again.",
+    removed: (name: string) => `Deleted ${name}`,
+    deleteNow: "Delete pet",
+    deleteTitle: (name: string) => `Delete ${name}?`,
+    deleteHint: "This cannot be undone. Other pets, shared supplies and chat history will stay.",
     optChatLabel: "Clear chat link",
     optChatHint: "Keeps Agent chat history",
-    optStateLabel: (multi: boolean, name: string) =>
-      multi ? `Delete pet (${name})` : "Reset current pet",
+    optStateLabel: (name: string) => `Delete pet (${name})`,
     optStateHint: (multi: boolean) =>
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset shared data",
@@ -341,7 +350,7 @@ export function DangerZoneCard({
 }: {
   state: PanelState;
   open: boolean;
-  onCleaned(nextState: Record<string, unknown>): void;
+  onCleaned(nextState: StoredPetDoc): void;
 }) {
   const copy = COPY[state.language] ?? COPY.zh;
   const multi = state.petCount > 1;
@@ -350,6 +359,8 @@ export function DangerZoneCard({
   const [downloadedCount, setDownloadedCount] = useState<number>(0);
   const [modelsRoot, setModelsRoot] = useState<string>("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
 
   const loadModelsInfo = useCallback(async () => {
@@ -393,7 +404,7 @@ export function DangerZoneCard({
     { key: "chatSession", label: copy.optChatLabel, hint: copy.optChatHint },
     {
       key: "petState",
-      label: copy.optStateLabel(multi, state.name),
+      label: copy.optStateLabel(state.name),
       hint: copy.optStateHint(multi),
     },
     ...(multi
@@ -418,49 +429,43 @@ export function DangerZoneCard({
     setSelection(updated);
   };
 
+  const deletingPet = selection.petState && selectedItems.length === 1;
   const runCleanup = async () => {
-    if (selectedItems.length === 0 || busy) return;
+    if (!confirmOpen || !selectedItems.length || submitting.current) return;
+    submitting.current = true;
+    setUnconfirmed(false);
     setBusy(true);
     try {
-      const body: Record<string, unknown> = {
-        ...(multi ? { petId: state.petId } : {}),
-        chatSession: selection.chatSession,
-        petState: selection.petState,
-        sharedState: selection.sharedState,
-        driverConfigs: selection.driverConfigs,
-        downloadedModels: selection.downloadedModels,
-      };
-      const res = await fetch(`${STATE_API}/cleanup`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+      // Always target the confirmed pet even if another window just added a second one.
+      const next = await cleanPetData({
+        ...selection,
+        petId: state.petId,
+        sharedState: multi && selection.sharedState,
       });
-      const payload = (await res.json().catch(() => ({}))) as {
-        state?: Record<string, unknown>;
-        message?: string;
-      };
-      if (!res.ok) {
-        throw new Error(payload.message || `Cleanup failed (${res.status})`);
+      if (!next) {
+        setUnconfirmed(true);
+        notifyPetStateUpdated();
+        return;
       }
-      const count = selectedItems.length;
       setConfirmOpen(false);
       setSelection(EMPTY_CLEANUP_SELECTION);
-      onCleaned(payload.state && typeof payload.state === "object" ? payload.state : {});
-      notifyPetStateUpdated();
-      void loadModelsInfo();
-      toastSuccess(copy.cleanedToast(count));
-    } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      onCleaned(next);
+      notifyPetStateUpdated({
+        catalogChanged: selection.downloadedModels || selection.driverConfigs,
+      });
+      toastSuccess(
+        deletingPet ? copy.removed(state.name) : copy.cleanedToast(selectedItems.length),
+      );
     } finally {
       setBusy(false);
+      submitting.current = false;
     }
   };
 
   return (
     <div data-pet-danger-zone>
       <RuledSection
-        title={<span className="text-tone-danger-fg">{copy.dangerTitle}</span>}
+        title={copy.dangerTitle}
         actions={
           <Button variant="link" size="sm" disabled={busy} onClick={toggleAll}>
             {allSelected ? copy.clearSelection : copy.selectAll}
@@ -509,9 +514,12 @@ export function DangerZoneCard({
               disabled={selectedItems.length === 0 || busy}
               loading={busy}
               data-pet-danger-clean
-              onClick={() => setConfirmOpen(true)}
+              onClick={() => {
+                setUnconfirmed(false);
+                setConfirmOpen(true);
+              }}
             >
-              {copy.cleanBtn(selectedItems.length)}
+              {deletingPet ? copy.deleteNow : copy.cleanBtn(selectedItems.length)}
             </Button>
           </div>
         </Card>
@@ -520,8 +528,8 @@ export function DangerZoneCard({
       <ConfirmModal
         open={confirmOpen}
         tone="danger"
-        title={copy.confirmTitle}
-        confirmLabel={copy.confirmBtn}
+        title={deletingPet ? copy.deleteTitle(state.name) : copy.confirmTitle}
+        confirmLabel={deletingPet ? copy.deleteNow : copy.confirmBtn}
         cancelLabel={copy.cancelBtn}
         busy={busy}
         onClose={() => {
@@ -530,19 +538,34 @@ export function DangerZoneCard({
         onConfirm={() => void runCleanup()}
       >
         <div className="space-y-3">
-          <Text variant="small" as="p" className="text-fg-muted">
-            {copy.confirmIntro}
-          </Text>
-          <ImpactList
-            items={selectedItems.map((item) => ({
-              key: item.key,
-              name: item.label,
-              where: item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
-            }))}
-            limit={10}
-            more={copy.confirmMore}
-            pending=""
-          />
+          {unconfirmed && (
+            <Notice tone="danger" role="alert">
+              {copy.uncertain}
+            </Notice>
+          )}
+          {deletingPet ? (
+            <>
+              <Text variant="small" as="p" className="text-fg-muted">
+                {copy.deleteHint}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text variant="small" as="p" className="text-fg-muted">
+                {copy.confirmIntro}
+              </Text>
+              <ImpactList
+                items={selectedItems.map((item) => ({
+                  key: item.key,
+                  name: item.label,
+                  where: item.key === "downloadedModels" && modelsRoot ? modelsRoot : item.hint,
+                }))}
+                limit={10}
+                more={copy.confirmMore}
+                pending=""
+              />
+            </>
+          )}
         </div>
       </ConfirmModal>
     </div>

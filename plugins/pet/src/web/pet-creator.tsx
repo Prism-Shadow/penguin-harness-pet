@@ -21,9 +21,9 @@ import type { PetLanguage } from "./types.js";
 
 const COPY = {
   zh: {
-    onboardingTitle: "设置你的宠物",
+    onboardingTitle: "创建第一只宠物",
     newPetTitle: "新建宠物",
-    back: "返回",
+
     nameLabel: "宠物名称",
     namePlaceholder: "输入宠物名称",
     agentLabel: "对话 Agent",
@@ -37,12 +37,12 @@ const COPY = {
     cancel: "取消",
     errEnterName: "请输入宠物名称",
     saveError: "未能确认宠物已保存。请刷新页面查看，再决定是否重试。",
-    hint: "以后可以在设置中更改名称、形象和对话 Agent。",
+    hint: "选一个形象，给它取个名字。之后随时可以在设置里更换。",
   },
   en: {
-    onboardingTitle: "Set up your pet",
+    onboardingTitle: "Create your first pet",
     newPetTitle: "New pet",
-    back: "Back",
+
     nameLabel: "Pet name",
     namePlaceholder: "Pet name",
     agentLabel: "Chat Agent",
@@ -56,7 +56,7 @@ const COPY = {
     cancel: "Cancel",
     errEnterName: "Enter a pet name",
     saveError: "Couldn’t confirm the save. Refresh to check for your pet before trying again.",
-    hint: "You can change the name, appearance and chat Agent in Settings.",
+    hint: "Pick a look and give your pet a name. You can change both later.",
   },
 } as const;
 
@@ -114,10 +114,12 @@ export function PetCreatorForm({
   }, [defaultProjectId, defaultAgentId, retry]);
 
   const busy = submitting || pickerBusy;
-  const canSubmit = !busy && selection?.canResolve && !!name.trim();
+  const inFlight = useRef(false);
+  const canSubmit = !agentsLoading && !busy && selection?.canResolve && !!name.trim();
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || inFlight.current) return;
+    inFlight.current = true;
     const trimmedName = name.trim();
     setSubmitting(true);
     setSaveFailed(false);
@@ -143,7 +145,7 @@ export function PetCreatorForm({
           name: trimmedName,
           figureNames: { [resolved.figureKey]: trimmedName },
           fullness: 80,
-          visible: true,
+          visible: resolved.figure.driver !== "none",
           onboarded: true,
           slotX,
           figure: resolved.figure,
@@ -169,6 +171,7 @@ export function PetCreatorForm({
       notifyPetStateUpdated();
       onCreated(newPetId, nextDoc);
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -179,10 +182,12 @@ export function PetCreatorForm({
       data-pet-creator
       data-pet-onboarding-native={mode === "onboarding" ? "" : undefined}
     >
-      <PageHeader
-        title={mode === "onboarding" ? copy.onboardingTitle : copy.newPetTitle}
-        back={onCancel && !busy ? { label: copy.back, onClick: onCancel } : undefined}
-      />
+      <div className="space-y-1">
+        <PageHeader title={mode === "onboarding" ? copy.onboardingTitle : copy.newPetTitle} />
+        <Text variant="small" className="text-fg-muted">
+          {copy.hint}
+        </Text>
+      </div>
 
       <ModelPicker
         ref={pickerRef}
@@ -205,7 +210,7 @@ export function PetCreatorForm({
             <Input
               label={copy.nameLabel}
               required
-              size="sm"
+              onFocus={(e) => e.currentTarget.select()}
               maxLength={40}
               value={name}
               placeholder={copy.namePlaceholder}
@@ -217,7 +222,6 @@ export function PetCreatorForm({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Select
                   label={copy.agentLabel}
-                  size="sm"
                   value={agentId}
                   disabled={agentsLoading || agents.length === 0 || submitting}
                   onChange={(e) => setAgentId(e.target.value)}
@@ -229,7 +233,10 @@ export function PetCreatorForm({
                   ) : (
                     agents.map((a) => (
                       <option key={a.agentId} value={a.agentId}>
-                        {a.name !== a.agentId ? `${a.name} (${a.agentId})` : a.agentId}
+                        {a.name !== a.agentId &&
+                        agents.some((other) => other !== a && other.name === a.name)
+                          ? `${a.name} (${a.agentId})`
+                          : a.name || a.agentId}
                       </option>
                     ))
                   )}
@@ -251,13 +258,7 @@ export function PetCreatorForm({
 
           {saveFailed && <Notice tone="danger">{copy.saveError}</Notice>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={!canSubmit}
-              loading={submitting}
-            >
+            <Button type="submit" variant="primary" disabled={!canSubmit} loading={submitting}>
               {submitting
                 ? copy.creating
                 : selection?.needsDownload
@@ -267,13 +268,10 @@ export function PetCreatorForm({
                     : copy.submitNew}
             </Button>
             {onCancel && (
-              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+              <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
                 {copy.cancel}
               </Button>
             )}
-            <Text variant="caption" style={{ flex: "1 1 14rem" }}>
-              {copy.hint}
-            </Text>
           </div>
         </form>
       </ModelPicker>

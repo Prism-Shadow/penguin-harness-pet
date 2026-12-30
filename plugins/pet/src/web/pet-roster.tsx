@@ -7,8 +7,24 @@ import { PenguinPreview } from "./penguin-preview.js";
 import type { PetLanguage } from "./types.js";
 
 const labels = {
-  en: { title: "My pets", add: "New pet", hidden: "Hidden", choose: "Switch pet" },
-  zh: { title: "我的宠物", add: "新建宠物", hidden: "已隐藏", choose: "切换宠物" },
+  en: {
+    title: "My pets",
+    add: "New pet",
+    hidden: "Hidden",
+    choose: "Switch pet",
+    show: "Show",
+    hide: "Hide",
+    noFigure: "No appearance",
+  },
+  zh: {
+    title: "我的宠物",
+    add: "新建宠物",
+    hidden: "已隐藏",
+    choose: "切换宠物",
+    show: "显示",
+    hide: "隐藏",
+    noFigure: "无形象",
+  },
 };
 
 const rosterStyles = `
@@ -52,21 +68,44 @@ const rosterStyles = `
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  [data-pet-switch] {
+  [data-pet-profile], [data-pet-identity], [data-pet-presence], [data-pet-row], [data-pet-switch], [data-pet-eye] {
     display: flex;
-    gap: 10px;
     align-items: center;
-    padding: 9px 8px;
-    text-align: start;
-    border-radius: 12px;
-    cursor: pointer;
+    min-width: 0;
   }
-  [data-pet-switch]:hover { background: var(--ui-surface-muted); }
-  [data-pet-switch][aria-pressed=true] {
-    background: color-mix(in srgb, currentColor 7%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 9%, transparent);
+  [data-pet-profile] { flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+  [data-pet-identity] { gap: clamp(10px, 1.6cqi, 18px); flex: 1 1 12rem; }
+  [data-pet-identity] h1 { font-size: clamp(1.25rem, 2.6cqi, 1.65rem); font-weight: 600; line-height: 1.25; margin: 0; overflow-wrap:anywhere; }
+  [data-pet-presence] { font-size: .8125rem; color: var(--ui-fg-muted); margin-top: 5px; gap: 7px; }
+  [data-pet-presence]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  [data-pet-presence=shown]::before { background: #22ae87; }
+  [data-pet-scene] {
+    width: clamp(68px, 9cqi, 92px);
+    aspect-ratio: 1.22;
+    position: relative;
+    isolation: isolate;
+    border-radius: 18px;
+    background: linear-gradient(160deg,color-mix(in srgb, #4ab7cc 36%,var(--ui-surface)),color-mix(in srgb, #88e3c1 15%,var(--ui-surface)));
   }
-  [data-pet-switch]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+  [data-pet-scene] > * { max-height: 100%; max-width:100%; }
+  [data-pet-scene] > svg:first-child { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+  [data-pet-row] { border-radius: 12px; padding-inline-end: 4px; }
+  [data-pet-switch] { flex: 1; gap: 9px; padding: 9px 4px 9px 8px; text-align: start; border-radius: 12px; cursor: pointer; }
+  [data-pet-row]:hover { background: var(--ui-surface-muted); }
+  [data-pet-row]:has([aria-pressed=true]) {
+    background: color-mix(in srgb, #18a69a 10%, var(--ui-surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #18a69a 30%, transparent);
+  }
+  [data-pet-eye] { justify-content:center; color: var(--ui-fg-muted); border-radius: 8px; width: 28px; height:32px; cursor: pointer; }
+  [data-pet-eye]:enabled:hover { color:var(--ui-fg); background:var(--ui-surface); }
+  [data-pet-eye]:disabled { opacity: .6; cursor: default; }
+  [data-pet-switch]:focus-visible, [data-pet-eye]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+  @container pet-page (max-width: 870px) {
+    [data-pet-switch] { gap: 5px; padding-inline: 5px 0; }
+    [data-pet-eye] { width: 24px; }
+    [data-pet-actions] { gap: 4px; }
+    [data-pet-identity] { flex-basis: 11rem; }
+  }
   [data-pet-compact] { display: none; }
   @container pet-page (max-width: 580px) {
     [data-pet-columns] { grid-template-columns: minmax(0,1fr); }
@@ -84,7 +123,17 @@ const rosterStyles = `
   }
 `;
 
-export function PetAvatar({ pet, name, size }: { pet: PetRecord; name: string; size: number }) {
+export function PetAvatar({
+  pet,
+  name,
+  size,
+  portrait = false,
+}: {
+  portrait?: boolean;
+  pet: PetRecord;
+  name: string;
+  size: number;
+}) {
   const [broken, setBroken] = useState("");
   const figure = pet.figure;
   const url =
@@ -94,9 +143,23 @@ export function PetAvatar({ pet, name, size }: { pet: PetRecord; name: string; s
   return (
     <span
       aria-hidden="true"
-      className="flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-muted"
-      style={{ width: size, height: size }}
+      data-pet-scene={portrait ? "" : undefined}
+      className={
+        "flex shrink-0 items-center justify-center overflow-hidden " +
+        (portrait ? "" : "rounded-lg border border-line bg-surface-muted")
+      }
+      style={portrait ? undefined : { width: size, height: size }}
     >
+      {portrait && (
+        <svg viewBox="0 0 100 82" preserveAspectRatio="none">
+          <circle cx="78" cy="19" r="9" fill="#fff1ba" />
+          <path d="M0 64V45L16 26L45 58L82 36L100 51V82H0Z" fill="#4fa4bb" opacity=".5" />
+          <path d="M5 39L16 26L29 40L20 36L16 40L12 36Z" fill="#fff" opacity=".85" />
+          <path d="M0 56 Q22 48 49 62 T100 49 V82H0Z" fill="#e9ffff" opacity=".7" />
+          <path d="M0 65 Q33 74 62 61 T100 64 V82H0Z" fill="#fff" opacity=".8" />
+          <ellipse cx="50" cy="73" rx="27" ry="4" fill="#32718c" opacity=".18" />
+        </svg>
+      )}
       {figure?.driver === "builtin" ? (
         <PenguinPreview size={size - 4} />
       ) : url && url !== broken ? (
@@ -121,6 +184,7 @@ export function PetRoster({
   disabled,
   onCreate,
   onSelect,
+  onVisibility,
 }: {
   pets: PetRecord[];
   language: PetLanguage;
@@ -128,13 +192,19 @@ export function PetRoster({
   disabled: boolean;
   onCreate(): void;
   onSelect(id: string): void;
+  onVisibility(id: string, visible: boolean): void;
 }) {
   const copy = labels[language];
   const moods = PET_COPY[language].moods;
   const rows = pets.map((pet) => ({
     pet,
     name: displayNameForPet(pet, language),
-    status: pet.visible === false ? copy.hidden : (moods[pet.mood?.doing ?? "idle"] ?? moods.idle),
+    status:
+      pet.figure?.driver === "none"
+        ? copy.noFigure
+        : pet.visible === false
+          ? copy.hidden
+          : (moods[pet.mood?.doing ?? "idle"] ?? moods.idle),
   }));
   return (
     <nav
@@ -173,20 +243,33 @@ export function PetRoster({
       </Button>
       <div data-pet-list>
         {rows.map(({ pet, name, status }) => (
-          <button
-            type="button"
-            data-pet-switch
-            key={pet.id}
-            aria-pressed={selected === pet.id}
-            title={[name, pet.agentId].filter(Boolean).join(" · ")}
-            onClick={() => onSelect(pet.id)}
-          >
-            <PetAvatar pet={pet} name={name} size={36} />
-            <span className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-sm font-medium">{name}</span>
-              <Text variant="caption">{status}</Text>
-            </span>
-          </button>
+          <div data-pet-row key={pet.id}>
+            <button
+              type="button"
+              data-pet-switch
+              aria-pressed={selected === pet.id}
+              title={[name, pet.agentId].filter(Boolean).join(" · ")}
+              onClick={() => onSelect(pet.id)}
+            >
+              <PetAvatar pet={pet} name={name} size={32} />
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="truncate text-sm font-medium">{name}</span>
+                <Text variant="caption">{status}</Text>
+              </span>
+            </button>
+            {pet.figure?.driver !== "none" && (
+              <button
+                type="button"
+                data-pet-eye
+                disabled={disabled}
+                title={(pet.visible === false ? copy.show : copy.hide) + " " + name}
+                aria-label={(pet.visible === false ? copy.show : copy.hide) + " " + name}
+                onClick={() => onVisibility(pet.id, pet.visible === false)}
+              >
+                <GlyphIcon d={pet.visible === false ? ICONS.eyeOff : ICONS.eye} size={16} />
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </nav>
