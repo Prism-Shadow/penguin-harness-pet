@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button, Card, GlyphIcon, ICONS } from "@prismshadow/penguin-ui";
 import { FULLNESS_PER_FEED } from "./multi-pet.js";
 import { checkinReward } from "./growth.js";
@@ -9,6 +9,7 @@ const labels = {
   zh: {
     level: (n: number) => `等级 ${n}`,
     growth: "成长值",
+    levelUp: (n: number) => `已升至 ${n} 级！`,
     unit: "点",
     rules: "成长明细",
     collapse: "收起",
@@ -32,6 +33,7 @@ const labels = {
   en: {
     level: (n: number) => `Level ${n}`,
     growth: "Growth",
+    levelUp: (n: number) => `Reached level ${n}!`,
     unit: "XP",
     rules: "XP details",
     collapse: "Less",
@@ -133,6 +135,12 @@ export function StatusCard({
   const [expanded, setExpanded] = useState(false);
   const text = labels[state.language];
   const { growth, streak, checkedInToday, food, coins, fullness } = state;
+  const [previousLevel, setPreviousLevel] = useState(growth.level);
+  useEffect(() => {
+    if (growth.level === previousLevel) return;
+    const timer = window.setTimeout(() => setPreviousLevel(growth.level), 3500);
+    return () => window.clearTimeout(timer);
+  }, [growth.level, previousLevel]);
   const pretty = (n: number) => n.toLocaleString(state.language);
   const claimed = checkedInToday ? ((streak - 1) % 7) + 1 : streak % 7;
   const reward = checkinReward(checkedInToday ? streak : streak + 1);
@@ -166,7 +174,13 @@ export function StatusCard({
           </div>
           <div data-line data-muted>
             <span>{text.total(pretty(growth.total))}</span>
-            <span>{text.next(100 - growth.progress)}</span>
+            <span role="status">
+              {growth.level > previousLevel ? (
+                <strong className="text-tone-success-fg">{text.levelUp(growth.level)}</strong>
+              ) : (
+                text.next(100 - growth.progress)
+              )}
+            </span>
           </div>
         </section>
         <section data-stat="streak" aria-label={copy.checkinTitle}>

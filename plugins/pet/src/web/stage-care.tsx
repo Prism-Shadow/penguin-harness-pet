@@ -13,7 +13,7 @@ const labels = {
     growth: "Level progress",
     breakdown: (g: PanelState["growth"]) =>
       `${g.total} XP total · ${g.tokenXp} from tokens · ${g.checkinXp} from check-ins`,
-    reward: (xp: number) => `Check in +1 portion · +${xp} XP`,
+    reward: (xp: number) => `Check in +${xp} XP · +1 meal`,
     feed: (amount: number) => `Feed +${amount}`,
   },
   zh: {
@@ -114,6 +114,7 @@ export function StageCare({
           {checkedInToday ? copy.checkedInBtn : text.reward(checkinReward(streak + 1))}
         </Button>
         <Button
+          className="grow"
           data-pet-quick-feed
           type="button"
           size="sm"

@@ -12,7 +12,6 @@ import {
   Tabs,
   Text,
   toastError,
-  toastSuccess,
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
 import {
@@ -43,7 +42,6 @@ import {
   SharedHabitsCard,
 } from "./settings-cards.js";
 import type { PanelState, PetLanguage } from "./types.js";
-import { petGrowth } from "./growth.js";
 import { localDay } from "./usage.js";
 
 type PendingAction = CareAction | "visibility" | "rest" | "settings";
@@ -52,7 +50,6 @@ type WorkbenchTabKey = "overview" | "usage" | "settings" | "manage";
 const TAB_COPY = {
   zh: {
     overview: "概览",
-    levelUp: (n: number) => `宠物升至 ${n} 级！`,
     usage: "用量",
     settings: "设置",
     manage: "共享与数据",
@@ -73,7 +70,6 @@ const TAB_COPY = {
   },
   en: {
     overview: "Overview",
-    levelUp: (n: number) => `Your pets reached level ${n}!`,
     usage: "Usage",
     settings: "Settings",
     manage: "Shared & Data",
@@ -253,11 +249,6 @@ function PetDashboard({
         // A lost response doesn't tell us whether the write reached the server.
         await refresh();
       } else {
-        if (action === "checkin" && next.shared?.checkin?.last === changes.shared?.checkInDay) {
-          const level = petGrowth(next.shared?.mined ?? 0, next.shared?.checkin?.xp ?? 0).level;
-          if (level > petGrowth(doc?.shared?.mined ?? 0, doc?.shared?.checkin?.xp ?? 0).level)
-            toastSuccess(tabCopy.levelUp(level));
-        }
         acceptSnapshot(next);
         lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
       }
