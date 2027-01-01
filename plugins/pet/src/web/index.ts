@@ -17,14 +17,8 @@ export type {
 } from "./contract.js";
 import { PetWebModule } from "./module.js";
 export { PetWebModule };
-export {
-  HabitCard,
-  PET_COPY,
-  PetMenu,
-  StatusCard,
-  UsageCard,
-  UsageGraph,
-} from "./panel.js";
+export { HabitCard, PET_COPY, PetMenu, UsageCard, UsageGraph } from "./panel.js";
+export { StatusCard } from "./growth-card.js";
 export { FolderPickerModal } from "./folder-picker.js";
 export { ModelPicker } from "./model-picker.js";
 export { PetCreatorForm } from "./pet-creator.js";

@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### `@penguinharness/pet`
+- Earn shared levels from cumulative token usage and daily check-ins. Keep earned XP through missed days and receive a bonus every seventh consecutive check-in.
+- See growth, food and fullness on the dashboard or click a desktop pet to check in, feed it and chat from one anchored panel.
+- Settle check-ins and feeding against the latest shared inventory. Show pending actions, refresh daily rewards at local midnight and keep usage history on demand.
 - Show the selected pet and its desktop visibility up front, with per-pet visibility controls in the sidebar.
 - Create pets from a keyboard-accessible gallery with local previews and clear download requirements.
 - Confirm deletion by name, reconcile interrupted responses without resubmitting, and reject late stage writes for deleted pets.

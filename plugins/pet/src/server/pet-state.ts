@@ -91,10 +91,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function mergePetEntry(
-  stored: unknown,
-  patch: Record<string, unknown>,
-): Record<string, unknown> {
+function mergePetEntry(stored: unknown, patch: Record<string, unknown>): Record<string, unknown> {
   const entry = { ...(isObject(stored) ? (stored as Record<string, unknown>) : {}) };
   for (const [k, v] of Object.entries(patch)) {
     if (k === "fullness") {
@@ -202,7 +199,11 @@ export function mergePetState(
         let coins = typeof mergedShared.coins === "number" ? mergedShared.coins : 0;
         let food = typeof mergedShared.food === "number" ? mergedShared.food : 0;
 
-        if (typeof mineTokens === "number" && Number.isFinite(mineTokens) && mineTokens > prevMined) {
+        if (
+          typeof mineTokens === "number" &&
+          Number.isFinite(mineTokens) &&
+          mineTokens > prevMined
+        ) {
           const deltaCoins = (mineTokens - prevMined) / 1_000_000;
           coins = amountOf(coins + deltaCoins, false) ?? coins;
           mergedShared.mined = mineTokens;
@@ -255,9 +256,7 @@ export function mergePetState(
       continue;
     }
     if (facet === "pets" && isObject(value)) {
-      const existingPets = isObject(out.pets)
-        ? { ...(out.pets as Record<string, unknown>) }
-        : {};
+      const existingPets = isObject(out.pets) ? { ...(out.pets as Record<string, unknown>) } : {};
       for (const [petId, petPatch] of Object.entries(value as Record<string, unknown>)) {
         if (petPatch === null) {
           delete existingPets[petId];

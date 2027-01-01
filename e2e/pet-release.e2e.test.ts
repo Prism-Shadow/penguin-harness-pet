@@ -361,7 +361,14 @@ describe("pet e2e against latest published PenguinHarness release", () => {
           return box.bottom <= hit.top && box.left <= center && center <= box.right;
         });
         expect(anchored).toBe(true);
-        await page.keyboard.press("Escape");
+        const quick = composer.locator("[data-pet-quick-care]");
+        await quick.locator("[data-pet-quick-checkin]").click();
+        await quick.getByText("Checked in", { exact: true }).waitFor();
+        await page.locator("[data-pet-checkin]").filter({ hasText: "Checked in" }).waitFor();
+        await quick.locator("[data-pet-quick-feed]").click();
+        await quick.getByText("100%", { exact: true }).waitFor();
+        expect(await composer.locator("input").inputValue()).toBe("Unsent draft");
+        await composer.locator("input").press("Escape");
         await composer.waitFor({ state: "detached" });
       }
 
@@ -418,6 +425,10 @@ describe("pet e2e against latest published PenguinHarness release", () => {
           .sort(),
       ).toEqual(["Mochi2", "Sakana"]);
       expect(stateAfterReload.state.shared?.food).toBe(2);
+      if (!petTag) {
+        expect(stateAfterReload.state.shared).toMatchObject({ checkin: { streak: 1, xp: 10 } });
+        expect(await page.locator("[data-pet-checkin]").isDisabled()).toBe(true);
+      }
 
       // 4. Observe every cleanup POST, including duplicates that outlive the first response.
       const stateUrl = `${base}/api/plugins/@penguinharness/pet/state`;

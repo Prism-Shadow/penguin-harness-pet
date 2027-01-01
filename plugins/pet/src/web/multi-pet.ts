@@ -5,6 +5,7 @@
  */
 import { describeActiveCharacter, figureNameKey, type PetChatDoc } from "./agent-chat.js";
 import type { PanelFigureState, PanelState, PetLanguage, RoamArea, TalkFreq } from "./types.js";
+import { checkinStatus, petGrowth } from "./growth.js";
 import { localDay } from "./usage.js";
 
 export const STARTER_FOOD = 3;
@@ -20,24 +21,6 @@ export function detectLanguage(): PetLanguage {
     return "en";
   }
   return "zh";
-}
-
-function streakForDoc(
-  checkin: { last?: string; streak?: number } | undefined,
-  today: string,
-): { checkedInToday: boolean; streak: number } {
-  const last = typeof checkin?.last === "string" ? checkin.last : "";
-  const rawStreak =
-    typeof checkin?.streak === "number" && checkin.streak > 0 ? Math.floor(checkin.streak) : 0;
-  if (last === today) {
-    return { checkedInToday: true, streak: Math.max(1, rawStreak) };
-  }
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (last === localDay(yesterday)) {
-    return { checkedInToday: false, streak: rawStreak };
-  }
-  return { checkedInToday: false, streak: 0 };
 }
 
 export function displayNameForPet(pet: PetRecord, language: PetLanguage): string {
@@ -61,7 +44,7 @@ export function panelStateForPet(
   },
 ): PanelState {
   const today = localDay(new Date());
-  const { checkedInToday, streak } = streakForDoc(shared.checkin, today);
+  const { checkedInToday, streak } = checkinStatus(shared.checkin, today);
   const habits = resolveEffectiveHabits(pet, shared);
   const doing =
     typeof pet.mood?.doing === "string" ? pet.mood.doing : ui.resting ? "sleep" : "idle";
@@ -86,6 +69,7 @@ export function panelStateForPet(
     ...(typeof pet.projectId === "string" && pet.projectId ? { projectId: pet.projectId } : {}),
     ...(typeof pet.agentId === "string" && pet.agentId ? { agentId: pet.agentId } : {}),
     ...(pet.figure ? { figure: pet.figure } : {}),
+    growth: petGrowth(shared.mined, shared.checkin?.xp ?? 0),
     checkedInToday,
     streak,
     menuAt: ui.menuAt,
@@ -97,7 +81,7 @@ export interface SharedPetDoc {
   coins?: number;
   mined?: number;
   gift?: boolean;
-  checkin?: { last?: string; streak?: number };
+  checkin?: { last?: string; streak?: number; xp?: number };
   area?: string;
   talk?: string;
 }
@@ -138,7 +122,7 @@ export interface NormalizedShared {
   coins: number;
   mined: number;
   gift: boolean;
-  checkin?: { last?: string; streak?: number };
+  checkin?: { last?: string; streak?: number; xp?: number };
   area: RoamArea;
   talk: TalkFreq;
 }

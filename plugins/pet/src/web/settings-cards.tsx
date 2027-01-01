@@ -66,7 +66,8 @@ const COPY = {
     optStateHint: (multi: boolean) =>
       multi ? "保留共享库存与其他宠物" : "清空饱食度、昵称、习惯与形象",
     optSharedLabel: "重置共享数据",
-    optSharedHint: "口粮、代币、挖矿/签到与默认习惯等共享数据（保留宠物）",
+    optSharedHint:
+      "清空共享口粮、代币、签到成长值和连续天数，重置默认习惯。Token 成长值会随用量重新计算。",
     optDriverLabel: "清空驱动目录配置",
     optDriverHint: "Coopanion / Cubism 目录",
     optModelsLabel: "删除已下载的模型",
@@ -107,7 +108,8 @@ const COPY = {
     optStateHint: (multi: boolean) =>
       multi ? "Keeps shared pantry and other pets" : "Fullness, nicknames, habits, and figure",
     optSharedLabel: "Reset shared data",
-    optSharedHint: "Shared food, coins, mining/check-ins, and default habits (keeps pets)",
+    optSharedHint:
+      "Resets supplies, coins, check-in XP, streak and habits. Token XP returns when usage syncs.",
     optDriverLabel: "Clear driver paths",
     optDriverHint: "Coopanion / Cubism folders",
     optModelsLabel: "Delete downloaded models",

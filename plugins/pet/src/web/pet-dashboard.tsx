@@ -21,7 +21,6 @@ import {
   subscribePetStateUpdated,
 } from "./model-client.js";
 import {
-  FULLNESS_PER_FEED,
   buildMultiPetPatch,
   detectLanguage,
   normalizeMultiPet,
@@ -29,7 +28,9 @@ import {
   petRecordAsChatDoc,
   type StoredPetDoc,
 } from "./multi-pet.js";
-import { HabitCard, PET_COPY, StatusCard, UsageCard } from "./panel.js";
+import { StatusCard, type CareAction } from "./growth-card.js";
+import { usePetDay } from "./use-pet-day.js";
+import { HabitCard, PET_COPY, UsageCard } from "./panel.js";
 import { PetAvatar, PetRoster } from "./pet-roster.js";
 import { requestPetChat } from "./pet-actions.js";
 import { PetCreatorForm } from "./pet-creator.js";
@@ -43,6 +44,7 @@ import {
 import type { PanelState, PetLanguage } from "./types.js";
 import { localDay } from "./usage.js";
 
+type PendingAction = CareAction | "visibility" | "rest" | "settings";
 type WorkbenchTabKey = "overview" | "usage" | "settings" | "manage";
 
 const TAB_COPY = {
@@ -91,6 +93,7 @@ const TAB_COPY = {
 function DesktopActions({
   state,
   disabled,
+  pending,
   onVisibleChange,
   onToggleRest,
   needsFigure,
@@ -98,6 +101,7 @@ function DesktopActions({
 }: {
   state: PanelState;
   disabled: boolean;
+  pending?: PendingAction;
   onVisibleChange(visible: boolean): void;
   onToggleRest(): void;
   needsFigure: boolean;
@@ -112,6 +116,7 @@ function DesktopActions({
         <Button
           variant="primary"
           disabled={disabled}
+          loading={pending === "visibility"}
           data-pet-visibility={needsFigure ? undefined : ""}
           leading={<GlyphIcon d={needsFigure ? ICONS.plus : ICONS.eye} size={17} />}
           onClick={() => (needsFigure ? onChoose() : onVisibleChange(true))}
@@ -139,17 +144,8 @@ function DesktopActions({
         {tabCopy.chat}
       </Button>
       <Button
-        data-pet-visibility
-        variant="secondary"
-        size="sm"
-        leading={<GlyphIcon d={ICONS.eyeOff} size={15} />}
-        disabled={disabled}
-        onClick={() => onVisibleChange(false)}
-      >
-        {tabCopy.hide}
-      </Button>
-      <Button
         data-pet-rest
+        loading={pending === "rest"}
         variant="secondary"
         size="sm"
         leading={<GlyphIcon d={state.resting ? ICONS.sun : ICONS.moon} size={15} />}
@@ -157,6 +153,17 @@ function DesktopActions({
         onClick={onToggleRest}
       >
         {state.resting ? copy.menuWake : copy.menuRest}
+      </Button>
+      <Button
+        data-pet-visibility
+        loading={pending === "visibility"}
+        variant="ghost"
+        size="sm"
+        leading={<GlyphIcon d={ICONS.eyeOff} size={15} />}
+        disabled={disabled}
+        onClick={() => onVisibleChange(false)}
+      >
+        {tabCopy.hide}
       </Button>
       {unavailable ? (
         <Notice tone="danger" variant="inline" role="alert">
@@ -180,7 +187,9 @@ function PetDashboard({
 }) {
   const [doc, setDoc] = useState<StoredPetDoc | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<{ id: string; action: PendingAction }>();
+  const writing = useRef(false);
+  usePetDay();
   const docEpochRef = useRef(0);
   const lastWriteId = useRef<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
@@ -222,20 +231,29 @@ function PetDashboard({
     setLoadFailed(false);
   }
 
-  async function applyPatch(petId: string, changes: Parameters<typeof buildMultiPetPatch>[1]) {
-    if (saving || loadFailed) return;
-    setSaving(true);
-    docEpochRef.current += 1;
-    const next = await patchPetDoc(buildMultiPetPatch(petId, changes));
-    if (next === null) {
-      toastError(tabCopy.saveError);
-      // A lost response doesn't tell us whether the write reached the server.
-      await refresh();
-    } else {
-      acceptSnapshot(next);
-      lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
+  async function applyPatch(
+    petId: string,
+    changes: Parameters<typeof buildMultiPetPatch>[1],
+    action: PendingAction = "settings",
+  ) {
+    if (writing.current || loadFailed) return;
+    writing.current = true;
+    setPending({ id: petId, action });
+    try {
+      docEpochRef.current += 1;
+      const next = await patchPetDoc(buildMultiPetPatch(petId, changes));
+      if (next === null) {
+        toastError(tabCopy.saveError);
+        // A lost response doesn't tell us whether the write reached the server.
+        await refresh();
+      } else {
+        acceptSnapshot(next);
+        lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
+      }
+    } finally {
+      writing.current = false;
+      setPending(undefined);
     }
-    setSaving(false);
   }
 
   const loadError = loadFailed && (
@@ -246,18 +264,33 @@ function PetDashboard({
 
   if (doc === null) {
     return (
-      <PageFrame>
+      <PageFrame width="xl">
         {loadError || (
-          <Text variant="small" role="status">
-            {tabCopy.loading}
-          </Text>
+          <div role="status" data-pet-loading aria-busy="true">
+            <div className="flex items-center gap-3">
+              <div
+                aria-hidden="true"
+                className="rounded-lg bg-surface-muted"
+                style={{ width: 72, height: 60 }}
+              />
+              <Text variant="small">{tabCopy.loading}</Text>
+            </div>
+            {[36, 178, 128].map((height) => (
+              <div
+                key={height}
+                aria-hidden="true"
+                className="rounded-lg bg-surface-muted"
+                style={{ height, marginTop: 14 }}
+              />
+            ))}
+          </div>
         )}
       </PageFrame>
     );
   }
 
   const pool = normalizeMultiPet(doc);
-  const readOnly = saving || loadFailed;
+  const readOnly = !!pending || loadFailed;
 
   if (pool.pets.length === 0 || createOpen) {
     const isFirst = pool.pets.length === 0;
@@ -307,7 +340,9 @@ function PetDashboard({
   });
   const needsFigure = matchedPet.figure?.driver === "none";
   const moodText = copy.moods[state.doing] ?? state.doing;
-  const setVisible = (visible: boolean) => void applyPatch(state.petId, { pet: { visible } });
+  const currentAction = pending?.id === state.petId ? pending.action : undefined;
+  const setVisible = (visible: boolean) =>
+    void applyPatch(state.petId, { pet: { visible } }, "visibility");
 
   return (
     <PageFrame width="xl">
@@ -319,7 +354,8 @@ function PetDashboard({
             selected={state.petId}
             disabled={readOnly}
             onSelect={setSelectedPetId}
-            onVisibility={(id, visible) => void applyPatch(id, { pet: { visible } })}
+            visibilityPending={pending?.action === "visibility" ? pending.id : undefined}
+            onVisibility={(id, visible) => void applyPatch(id, { pet: { visible } }, "visibility")}
             onCreate={() => setCreateOpen(true)}
           />
           <div className="min-w-0 space-y-4" data-pet-detail>
@@ -342,13 +378,18 @@ function PetDashboard({
                 key={state.petId + ":" + state.visible}
                 state={state}
                 disabled={readOnly}
+                pending={currentAction}
                 needsFigure={needsFigure}
                 onChoose={() => setActiveTab("settings")}
                 onVisibleChange={setVisible}
                 onToggleRest={() =>
-                  void applyPatch(state.petId, {
-                    mood: { doing: state.resting ? "idle" : "sleep" },
-                  })
+                  void applyPatch(
+                    state.petId,
+                    {
+                      mood: { doing: state.resting ? "idle" : "sleep" },
+                    },
+                    "rest",
+                  )
                 }
               />
             </header>
@@ -368,41 +409,31 @@ function PetDashboard({
                 data-pet-tab="overview"
                 style={{ containerType: "inline-size", containerName: "pet-overview" }}
               >
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))",
-                    gap: 16,
-                  }}
-                >
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 12 }}>
                   <StatusCard
                     disabled={readOnly}
+                    pending={
+                      currentAction === "feed" ||
+                      currentAction === "checkin" ||
+                      currentAction === "buy"
+                        ? currentAction
+                        : undefined
+                    }
                     state={state}
                     copy={copy}
-                    onFeed={() => {
-                      if (state.food < 1 || state.fullness >= 100) return;
-                      void applyPatch(matchedPet.id, {
-                        pet: { fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED) },
-                        mood: { doing: "eat" },
-                        shared: { food: state.food - 1 },
-                      });
-                    }}
-                    onCheckIn={() => {
-                      if (state.checkedInToday) return;
-                      const today = localDay(new Date());
-                      void applyPatch(matchedPet.id, {
-                        shared: {
-                          food: state.food + 1,
-                          checkin: { last: today, streak: state.streak + 1 },
-                        },
-                      });
-                    }}
-                    onBuyFood={() => {
-                      if (state.coins < 1) return;
-                      void applyPatch(matchedPet.id, {
-                        shared: { buyFood: 1 },
-                      });
-                    }}
+                    onFeed={() =>
+                      void applyPatch(state.petId, { shared: { feedPetId: state.petId } }, "feed")
+                    }
+                    onCheckIn={() =>
+                      void applyPatch(
+                        state.petId,
+                        { shared: { checkInDay: localDay(new Date()) } },
+                        "checkin",
+                      )
+                    }
+                    onBuyFood={() =>
+                      void applyPatch(state.petId, { shared: { buyFood: 1 } }, "buy")
+                    }
                   />
                   <HabitCard
                     state={state}

@@ -36,18 +36,6 @@ const rosterStyles = `
     gap: clamp(16px, 2.4cqi, 28px);
   }
   [data-pet-detail] { padding-bottom: min(36dvh, 330px); }
-  [data-care-row] { padding-block: 10px; }
-  [data-care-row]+[data-care-row] { border-top: 1px solid var(--ui-line-muted); }
-  @container pet-overview (380px <= width < 636px) {
-    [data-pet-care], [data-pet-habits] { padding: 12px 14px; }
-    [data-care-rows] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
-    [data-care-row] { padding: 0; flex-direction: column; text-align: center; }
-    [data-care-row]+[data-care-row] { border-top: 0; border-inline-start: 1px solid var(--ui-line-muted); }
-    [data-care-icon] { display: none; }
-    [data-care-value] { justify-content: center; gap: 4px; }
-    [data-care-info] { min-height: 38px; }
-    [data-pet-habits] [data-pet-size] { gap: 0; }
-  }
   [data-pet-sidebar] {
     position: sticky;
     top: 0;
@@ -98,6 +86,10 @@ const rosterStyles = `
   }
   [data-pet-eye] { justify-content:center; color: var(--ui-fg-muted); border-radius: 8px; width: 28px; height:32px; cursor: pointer; }
   [data-pet-eye]:enabled:hover { color:var(--ui-fg); background:var(--ui-surface); }
+  @media (prefers-reduced-motion:no-preference) {
+    @keyframes pet-visibility-pending { to {transform:rotate(1turn)} }
+    [data-pet-eye][aria-busy=true] svg {animation:pet-visibility-pending 1s linear infinite;}
+  }
   [data-pet-eye]:disabled { opacity: .6; cursor: default; }
   [data-pet-switch]:focus-visible, [data-pet-eye]:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   @container pet-page (max-width: 870px) {
@@ -198,6 +190,7 @@ export function PetRoster({
   disabled,
   onCreate,
   onSelect,
+  visibilityPending,
   onVisibility,
 }: {
   pets: PetRecord[];
@@ -206,6 +199,7 @@ export function PetRoster({
   disabled: boolean;
   onCreate(): void;
   onSelect(id: string): void;
+  visibilityPending?: string;
   onVisibility(id: string, visible: boolean): void;
 }) {
   const copy = labels[language];
@@ -275,12 +269,22 @@ export function PetRoster({
               <button
                 type="button"
                 data-pet-eye
+                aria-busy={visibilityPending === pet.id}
                 disabled={disabled}
                 title={(pet.visible === false ? copy.show : copy.hide) + " " + name}
                 aria-label={(pet.visible === false ? copy.show : copy.hide) + " " + name}
                 onClick={() => onVisibility(pet.id, pet.visible === false)}
               >
-                <GlyphIcon d={pet.visible === false ? ICONS.eyeOff : ICONS.eye} size={16} />
+                <GlyphIcon
+                  d={
+                    visibilityPending === pet.id
+                      ? ICONS.refresh
+                      : pet.visible === false
+                        ? ICONS.eyeOff
+                        : ICONS.eye
+                  }
+                  size={16}
+                />
               </button>
             )}
           </div>

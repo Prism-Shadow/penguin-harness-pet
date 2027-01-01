@@ -383,10 +383,7 @@ export function HabitCard({
       }}
     >
       <style>{habitStyles}</style>
-      <div
-        className="flex flex-wrap items-center justify-between gap-1"
-        style={{ minHeight: 24 }}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-1" style={{ minHeight: 24 }}>
         <h2 style={{ fontSize: "1rem", fontWeight: 500, margin: 0 }}>{copy.habitTitle}</h2>
         {canShare ? (
           <Button

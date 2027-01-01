@@ -145,7 +145,10 @@ export function fetchPetDoc(): Promise<StoredPetDoc | null> {
 
 async function readPetDoc(): Promise<StoredPetDoc | null> {
   try {
-    const res = await fetch(STATE_API, { credentials: "same-origin" });
+    const res = await fetch(STATE_API, {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(15000),
+    });
     if (!res.ok) return null;
     const body = (await res.json()) as { state?: StoredPetDoc };
     return body.state ?? {};
@@ -158,6 +161,7 @@ export async function patchPetDoc(update: Record<string, unknown>): Promise<Stor
   try {
     const res = await fetch(STATE_API, {
       method: "PATCH",
+      signal: AbortSignal.timeout(15000),
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(update),

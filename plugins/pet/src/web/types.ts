@@ -3,6 +3,8 @@
  * components (`panel.tsx`).
  */
 
+import type { Growth } from "./growth.js";
+
 export type RoamArea = "page" | "lower" | "dock" | "spot";
 export type TalkFreq = "off" | "rare" | "normal" | "chatty";
 export type PetLanguage = "zh" | "en";
@@ -41,6 +43,7 @@ export interface PanelState {
   figure?: PanelFigureState;
   /** Whether today's sign-in reward has already been taken. */
   checkedInToday: boolean;
+  growth: Growth;
   /** Consecutive days signed in (including today once taken, or the streak that continues today). */
   streak: number;
   /** Screen position for the right-click context menu; `null` = closed. */
