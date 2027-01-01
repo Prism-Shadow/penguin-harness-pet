@@ -43,12 +43,15 @@ import { PenguinPreview } from "./penguin-preview.js";
 import { penguinFigure } from "./penguin-figure.js";
 import { onPetChat, requestPetChat } from "./pet-actions.js";
 import { usePetSize } from "./pet-size-control.js";
+import { StageCare, type CareAction, type PendingCare } from "./stage-care.js";
 import { chatBubble, emptyChat, stageChat } from "./stage-chat.js";
 import { StageClock } from "./stage-clock.js";
 import { scaleFigure } from "./stage-geometry.js";
 import { createSurfacePainter } from "./stage-surfaces.js";
-import { PetMenu } from "./panel.js";
-import type { PetLanguage, PetMenuCallbacks } from "./types.js";
+import { PET_COPY, PetMenu } from "./panel.js";
+import type { PanelState, PetLanguage, PetMenuCallbacks } from "./types.js";
+import { localDay } from "./usage.js";
+import { usePetDay } from "./use-pet-day.js";
 import { usePetDrag } from "./use-pet-drag.js";
 
 const HUNGER_STEP = 1;
@@ -160,6 +163,8 @@ function PetActor({
   drivers,
   remoteBubble,
   onClearRemoteBubble,
+  pendingCare,
+  onCare,
   onPatch,
 }: {
   clock: StageClock;
@@ -171,6 +176,8 @@ function PetActor({
   drivers?: PetFigureDrivers;
   remoteBubble: string | null;
   onClearRemoteBubble(): void;
+  pendingCare: PendingCare;
+  onCare(state: PanelState, action: CareAction): Promise<string | null>;
   onPatch(
     petId: string,
     changes: {
@@ -196,8 +203,6 @@ function PetActor({
 
   const petRef = useRef<PetRecord>(pet);
   petRef.current = pet;
-  const sharedRef = useRef<NormalizedShared>(shared);
-  sharedRef.current = shared;
 
   const [resting, setResting] = useState(pet.mood?.doing === "sleep");
   useEffect(() => {
@@ -240,7 +245,7 @@ function PetActor({
   const { handlers: dragHandlers, isActive: hasPointer } = usePetDrag({
     figureRef,
     onDrop: (slotX) => void onPatch(pet.id, { pet: { slotX } }),
-    onDoubleClick: () => handleFeed(),
+    onDoubleClick: () => void handleCare("feed"),
   });
 
   const say = useCallback((text: string) => {
@@ -262,7 +267,7 @@ function PetActor({
   }, [remoteBubble, say, onClearRemoteBubble, replyText, figureReady]);
 
   const sendToAgent = useCallback(
-    async (userMessage: string, fromComposer = false) => {
+    async (userMessage: string) => {
       if (chatAbortRef.current || unmountedRef.current) return;
       const lang = detectLanguage();
       const pet = petRef.current;
@@ -271,7 +276,7 @@ function PetActor({
       chatAbortRef.current = ac;
       const current = () => !ac.signal.aborted && chatAbortRef.current === ac;
       setLanguage(lang);
-      dispatchChat({ type: "start", fromComposer });
+      dispatchChat({ type: "start", fromComposer: true });
       setSpeech(null);
       try {
         const result = await askPetAgent({
@@ -358,28 +363,11 @@ function PetActor({
         if (cancelled || unmountedRef.current) return;
         if (kind === "touch") {
           if (hasPointer()) return;
-          if (resolved.driverId === "builtin") {
-            requestPetChat(pet.id);
-            return;
-          }
           const touchKind =
-            detail && typeof detail === "object" && "kind" in detail
-              ? (detail as { kind?: unknown }).kind
-              : undefined;
-          if (touchKind !== undefined && touchKind !== "poke" && touchKind !== "pet") {
-            return;
-          }
-          figureRef.current?.cue?.("bounce");
-          const lang = detectLanguage();
-          void sendToAgent(
-            lang === "zh"
-              ? touchKind === "pet"
-                ? "（用户温柔地摸了摸你，请用当前角色身份简短回应一句）"
-                : "（用户轻轻戳了你一下，请用当前角色身份自然地打个招呼或回应一句）"
-              : touchKind === "pet"
-                ? "(The user gently petted you. React briefly in character.)"
-                : "(The user gently poked you. Greet or react briefly in character.)",
-          );
+            detail && typeof detail === "object" && "kind" in detail ? detail.kind : undefined;
+          if (touchKind !== undefined && touchKind !== "poke" && touchKind !== "pet") return;
+          if (resolved.driverId !== "builtin") figureRef.current?.cue?.("bounce");
+          requestPetChat(pet.id);
         }
       },
       talk(text: string) {
@@ -441,7 +429,7 @@ function PetActor({
         // ignore disposal error
       }
     };
-  }, [initialLoaded, driverConfigKey, drivers, say, sendToAgent, clock, surfaces, hasPointer]);
+  }, [initialLoaded, driverConfigKey, drivers, say, clock, surfaces, hasPointer]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -487,32 +475,6 @@ function PetActor({
     return () => clearInterval(id);
   }, [figureReady, effectiveHabits.area, resting, chatOpen, menuAt, hasPointer]);
 
-  const handleFeed = useCallback(() => {
-    const food = sharedRef.current.food;
-    const fullness = typeof petRef.current.fullness === "number" ? petRef.current.fullness : 80;
-    const lang = detectLanguage();
-    if (fullness >= 100) {
-      say(lang === "zh" ? "吃饱了" : "Already full");
-      return;
-    }
-    if (food < 1) {
-      say(lang === "zh" ? "口粮不足" : "Out of food");
-      return;
-    }
-    const nextFullness = Math.min(100, fullness + FULLNESS_PER_FEED);
-    figureRef.current?.cue?.("cheer");
-    figureRef.current?.do?.("excited");
-    say(
-      lang === "zh" ? `饱食度 +${nextFullness - fullness}` : `+${nextFullness - fullness} fullness`,
-    );
-    void onPatch(petRef.current.id, {
-      pet: { fullness: nextFullness },
-      mood: { doing: "eat" },
-      shared: { food: food - 1 },
-      makeActive: true,
-    });
-  }, [onPatch, say]);
-
   const handleChat = useCallback(() => {
     setLanguage(detectLanguage());
     setChatOpen(true);
@@ -546,8 +508,30 @@ function PetActor({
     language,
   });
 
+  async function handleCare(action: CareAction) {
+    if (pendingCare) return;
+    const copy = PET_COPY[language];
+    if (action === "feed") {
+      if (panelState.fullness >= 100) return say(copy.feedFull);
+      if (panelState.food < 1) return say(copy.feedEmpty);
+    } else if (panelState.checkedInToday) {
+      return;
+    }
+
+    // Disabling the pressed button would otherwise strand keyboard focus outside the form.
+    const form = chatBoxRef.current;
+    if (form?.contains(document.activeElement)) {
+      form.querySelector("input")?.focus({ preventScroll: true });
+    }
+    const message = await onCare(panelState, action);
+    if (!message || unmountedRef.current) return;
+    figureRef.current?.cue?.("cheer");
+    if (action === "feed") figureRef.current?.do?.("excited");
+    say(message);
+  }
+
   const menuCallbacks: PetMenuCallbacks = {
-    onFeed: handleFeed,
+    onFeed: () => void handleCare("feed"),
     onChat: () => requestPetChat(pet.id),
     onToggleRest: handleToggleRest,
     onOpenWorkbench: () => void openWorkbenchForPet(petRef.current),
@@ -618,7 +602,6 @@ function PetActor({
             position: "absolute",
             left: 0,
             top: 0,
-            maxHeight: "min(32dvh, 240px)",
             overflowY: "auto",
             overflowWrap: "anywhere",
             pointerEvents: chatOpen ? "auto" : "none",
@@ -685,7 +668,6 @@ function PetActor({
             left: 0,
             top: 0,
             width: "320px",
-            maxHeight: "min(45dvh, 200px)",
             overflowY: "auto",
             userSelect: "text",
             pointerEvents: "auto",
@@ -698,7 +680,7 @@ function PetActor({
             const text = chatDraft.trim();
             if (!text || chatBusy || chatAbortRef.current) return;
             e.currentTarget.querySelector("input")?.focus({ preventScroll: true });
-            void sendToAgent(text, true);
+            void sendToAgent(text);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
@@ -710,7 +692,13 @@ function PetActor({
             }
           }}
         >
-          <div className="flex items-center gap-1.5">
+          <StageCare
+            state={panelState}
+            pending={pendingCare}
+            onFeed={() => void handleCare("feed")}
+            onCheckIn={() => void handleCare("checkin")}
+          />
+          <div className="flex shrink-0 items-center gap-1.5">
             <div className="min-w-0 flex-1">
               <Input
                 autoFocus
@@ -746,7 +734,7 @@ function PetActor({
             <p
               role="alert"
               data-pet-chat-error
-              style={{ overflowWrap: "anywhere" }}
+              style={{ overflowWrap: "anywhere", maxHeight: 54, overflowY: "auto" }}
               className="px-1 text-xs text-tone-danger-fg"
             >
               {chatError}
@@ -773,6 +761,7 @@ export function PetStageLayer({ drivers }: { drivers?: PetFigureDrivers }) {
 }
 
 function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
+  usePetDay();
   const [clock] = useState(() => new StageClock());
   const [doc, setDoc] = useState<StoredPetDoc>({});
   const docRef = useRef<StoredPetDoc>(doc);
@@ -813,6 +802,51 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     },
     [],
   );
+
+  // The pantry is shared. Switching pets or using a second gesture must not bypass the lock.
+  const careInFlight = useRef(false);
+  const [pendingCare, setPendingCare] = useState<PendingCare>(null);
+
+  async function applyCare(state: PanelState, action: CareAction) {
+    if (careInFlight.current) return null;
+    careInFlight.current = true;
+    const { petId, language } = state;
+    setPendingCare({ action, petId });
+    try {
+      const day = localDay(new Date());
+      const shared = action === "feed" ? { feedPetId: petId } : { checkInDay: day };
+      const next = await applyPetPatch(petId, { shared });
+      if (!next) {
+        // A lost response may still have consumed food. Read back instead of replaying the PATCH.
+        notifyPetStateUpdated({ catalogChanged: false });
+        toastError(
+          language === "zh"
+            ? "未能确认操作结果，正在刷新宠物状态。"
+            : "Couldn’t confirm the update. Refreshing pet status…",
+        );
+        return null;
+      }
+      if (action === "feed") {
+        const fullness = next.pets?.[petId]?.fullness;
+        if (typeof fullness === "number" && fullness > state.fullness) {
+          const gain = Math.min(FULLNESS_PER_FEED, fullness - state.fullness);
+          return language === "zh" ? `饱食度 +${gain}` : `+${gain} fullness`;
+        }
+        toastError(
+          language === "zh"
+            ? "喂食未生效，请检查口粮和饱食度。"
+            : "Couldn’t feed. Check food and fullness.",
+        );
+      } else {
+        if (next.shared?.checkin?.last === day) return PET_COPY[language].checkedInBtn;
+        toastError(language === "zh" ? "签到未成功，请重试。" : "Couldn’t check in. Try again.");
+      }
+      return null;
+    } finally {
+      careInFlight.current = false;
+      setPendingCare(null);
+    }
+  }
 
   // Initial load + non-overlapping periodic state poll (decoupled from token mining).
   useEffect(() => {
@@ -998,6 +1032,8 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
               return next;
             })
           }
+          pendingCare={pendingCare}
+          onCare={applyCare}
           onPatch={applyPetPatch}
         />
       ))}

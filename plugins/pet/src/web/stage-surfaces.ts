@@ -13,8 +13,14 @@ function place(el: HTMLElement, x: number, y: number) {
 // Only read on first paint and when the overlay or viewport actually changes size.
 export function createSurfacePainter() {
   const sizes = new Map<HTMLElement, { width: number; height: number }>();
-  function size(el: HTMLElement | null) {
+  function size(el: HTMLElement | null, maxWidth: string, heightLimit: number) {
     if (!el) return null;
+    const maxHeight = px(Math.max(1, Math.floor(heightLimit)));
+    if (el.style.maxWidth !== maxWidth || el.style.maxHeight !== maxHeight) {
+      el.style.maxWidth = maxWidth;
+      el.style.maxHeight = maxHeight;
+      sizes.delete(el);
+    }
     let value = sizes.get(el);
     if (!value) {
       value = { width: el.offsetWidth, height: el.offsetHeight };
@@ -38,11 +44,14 @@ export function createSurfacePainter() {
         height: vv?.height ?? window.innerHeight,
       };
       const maxWidth = px(Math.max(1, view.width - 20));
-      for (const el of [chat, reply]) {
-        if (el && el.style.maxWidth !== maxWidth) el.style.maxWidth = maxWidth;
-      }
-
-      const { input, bubble } = placeSurfaces(layout, view, size(chat), size(reply));
+      // Reserve both viewport margins and a gap on each side of the composer.
+      // Its height is independent of the reply, even as the keyboard or stream changes.
+      const room = view.height - 40;
+      const chatSize = size(chat, maxWidth, Math.min(240, Math.max(56, room * 0.65)));
+      // At least half the remaining space is available on one side of the composer.
+      const replyLimit = chatSize ? (room - chatSize.height) / 2 : view.height * 0.32;
+      const replySize = size(reply, maxWidth, Math.min(240, replyLimit));
+      const { input, bubble } = placeSurfaces(layout, view, chatSize, replySize);
       if (input && chat) place(chat, input.x, input.y);
       if (bubble && reply) place(reply, bubble.x, bubble.y);
     }
