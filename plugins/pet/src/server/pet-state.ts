@@ -4,6 +4,8 @@
  * JSON document per package in the server's shared settings store
  * (key `plugin-state:@penguinharness/pet`); this module owns its shape and its merge.
  */
+import { TOKENS_PER_XP, checkinReward, checkinStatus, isCheckinDay } from "../web/growth.js";
+
 /**
  * Shared configuration and pantry state inherited across all raised pets on this server.
  */
@@ -17,7 +19,7 @@ export interface SharedPetConfig {
   /** Whether the one-off starter bowl was granted. */
   gift?: boolean;
   /** Shared daily check-in record. */
-  checkin?: { last?: string; streak?: number };
+  checkin?: { last?: string; streak?: number; xp?: number };
   /** Default roam area inherited by pets without a per-pet override. */
   area?: string;
   /** Default chatter frequency inherited by pets without a per-pet override. */
@@ -85,14 +87,11 @@ function amountOf(value: unknown, whole: boolean): number | undefined {
   return Math.min(AMOUNT_CAP, Math.max(0, n));
 }
 
-function isObject(value: unknown): boolean {
+function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function mergePetEntry(
-  stored: unknown,
-  patch: Record<string, unknown>,
-): Record<string, unknown> {
+function mergePetEntry(stored: unknown, patch: Record<string, unknown>): Record<string, unknown> {
   const entry = { ...(isObject(stored) ? (stored as Record<string, unknown>) : {}) };
   for (const [k, v] of Object.entries(patch)) {
     if (k === "fullness") {
@@ -124,6 +123,42 @@ function mergePetEntry(
   return entry;
 }
 
+function checkIn(state: Record<string, unknown>, day: unknown): void {
+  if (!isCheckinDay(day)) return;
+  const shared = isObject(state.shared) ? state.shared : {};
+  const previous = isObject(shared.checkin) ? shared.checkin : {};
+  // A delayed request from an earlier day must never roll the reward date back.
+  if (isCheckinDay(previous.last) && previous.last >= day) return;
+
+  const streak = checkinStatus(previous, day).streak + 1;
+  const xp =
+    typeof previous.xp === "number" && Number.isFinite(previous.xp)
+      ? Math.max(0, Math.floor(previous.xp))
+      : 0;
+  const food = amountOf(shared.food, true) ?? 0;
+  state.shared = {
+    ...shared,
+    food: amountOf(food + 1, true),
+    checkin: { ...previous, last: day, streak, xp: xp + checkinReward(streak) },
+  };
+}
+
+function feedPet(state: Record<string, unknown>, id: unknown): void {
+  const { shared, pets } = state;
+  if (typeof id !== "string" || !id.trim() || !isObject(shared) || !isObject(pets)) return;
+  const pet = Object.hasOwn(pets, id) ? pets[id] : undefined;
+  if (!isObject(pet)) return;
+  const food = amountOf(shared.food, true) ?? 0;
+  const fullness = fullnessOf(pet.fullness) ?? DEFAULT_FULLNESS;
+  if (food < 1 || fullness >= 100) return;
+
+  state.shared = { ...shared, food: food - 1 };
+  state.pets = {
+    ...pets,
+    [id]: mergePetEntry(pet, { fullness: fullness + 20, mood: { doing: "eat" } }),
+  };
+}
+
 /**
  * Merges one pet-state update over the stored document: a shallow merge per facet (`shared`,
  * `pets[id]`, and unknown top-level facets), with fullness clamped to 0–100 and food/coins
@@ -142,7 +177,14 @@ export function mergePetState(
       continue;
     }
     if (facet === "shared" && isObject(value)) {
-      const patchObj = value as Record<string, unknown>;
+      const { checkInDay, feedPetId, ...patchObj } = value;
+      // Commands own their balances. Ignore stale snapshots sent alongside them,
+      // but keep supporting direct writes when no command is present.
+      if (checkInDay !== undefined || feedPetId !== undefined) {
+        delete patchObj.food;
+        if (checkInDay !== undefined) delete patchObj.checkin;
+        if (Object.keys(patchObj).length === 0) continue;
+      }
       if (
         (typeof patchObj.mineTokens === "number" && Number.isFinite(patchObj.mineTokens)) ||
         (typeof patchObj.buyFood === "number" &&
@@ -157,8 +199,15 @@ export function mergePetState(
         let coins = typeof mergedShared.coins === "number" ? mergedShared.coins : 0;
         let food = typeof mergedShared.food === "number" ? mergedShared.food : 0;
 
-        if (typeof mineTokens === "number" && Number.isFinite(mineTokens) && mineTokens > prevMined) {
-          const deltaCoins = (mineTokens - prevMined) / 1_000_000;
+        if (
+          typeof mineTokens === "number" &&
+          Number.isFinite(mineTokens) &&
+          mineTokens > prevMined
+        ) {
+          // Each whole token XP also earns one hundredth of a coin. Rounding the
+          // difference instead would lose small sessions at every synchronization.
+          const deltaCoins =
+            (Math.floor(mineTokens / TOKENS_PER_XP) - Math.floor(prevMined / TOKENS_PER_XP)) / 100;
           coins = amountOf(coins + deltaCoins, false) ?? coins;
           mergedShared.mined = mineTokens;
           mergedShared.coins = coins;
@@ -210,9 +259,7 @@ export function mergePetState(
       continue;
     }
     if (facet === "pets" && isObject(value)) {
-      const existingPets = isObject(out.pets)
-        ? { ...(out.pets as Record<string, unknown>) }
-        : {};
+      const existingPets = isObject(out.pets) ? { ...(out.pets as Record<string, unknown>) } : {};
       for (const [petId, petPatch] of Object.entries(value as Record<string, unknown>)) {
         if (petPatch === null) {
           delete existingPets[petId];
@@ -239,6 +286,12 @@ export function mergePetState(
       continue;
     }
     out[facet] = value;
+  }
+  // Resolve care against the final roster and wallet regardless of JSON key order.
+  // This also lets a newly rewarded portion fund a feed in the same request.
+  if (isObject(update.shared)) {
+    checkIn(out, update.shared.checkInDay);
+    feedPet(out, update.shared.feedPetId);
   }
   return out;
 }

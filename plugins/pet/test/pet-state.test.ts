@@ -86,16 +86,19 @@ describe("mergePetState", () => {
     expect(next).toEqual({ pets: { a: { id: "a", mood: { doing: "idle" } } } });
 
     // Clearing a bubble for a pet that was already deleted (or prototype key) must not recreate a stub.
-    expect(
-      mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } }),
-    ).toEqual({ pets: {} });
+    expect(mergePetState({ pets: {} }, { pets: { deleted: { mood: { bubble: null } } } })).toEqual({
+      pets: {},
+    });
     expect(
       mergePetState({ pets: {} }, { pets: { constructor: { mood: { bubble: null } } } }),
     ).toEqual({ pets: {} });
 
     // Server-side hunger decay only updates existing pets, deduplicates rapid multi-tab ticks,
     // and never resurrects deleted ones.
-    const decayedOnce = mergePetState({ pets: { a: { id: "a", fullness: 50 } } }, { decayFullness: 1 });
+    const decayedOnce = mergePetState(
+      { pets: { a: { id: "a", fullness: 50 } } },
+      { decayFullness: 1 },
+    );
     expect(decayedOnce).toMatchObject({ pets: { a: { id: "a", fullness: 49 } } });
     const decayedTwice = mergePetState(decayedOnce, { decayFullness: 1 });
     expect(decayedTwice).toEqual(decayedOnce);
@@ -218,6 +221,107 @@ describe("the pet's state routes", () => {
     }
   });
 
+  const endpoint = "/api/plugins/@penguinharness/pet/state";
+  function write(app: Hono, method: "PATCH" | "POST", body: unknown) {
+    return app.request(method === "POST" ? endpoint + "/cleanup" : endpoint, {
+      method,
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("rejects late stage writes after removal without changing focus or spending food", async () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    const app = appWith(state);
+    const shared = { food: 3 };
+    const b = { id: "b", chatSessionId: "keep" };
+    state.merge({ shared, pets: { a: { id: "a", chatSessionId: "gone" }, b }, activePetId: "a" });
+    const cleanup = { petId: "a", petState: true };
+    const remaining = { shared, pets: { b }, activePetId: "b" };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await write(app, "POST", cleanup);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ state: remaining });
+      expect(state.read()).toEqual(remaining);
+    }
+    for (const delta of [
+      { chatSessionId: "late", chatFigureKey: "whale" },
+      { slotX: 0.4 },
+      { fullness: 90, mood: { doing: "eat" } },
+    ]) {
+      const res = await write(app, "PATCH", {
+        pets: { a: { id: "a", ...delta } },
+        activePetId: "a",
+        shared: { food: 2 },
+      });
+      expect(res.status).toBe(409);
+      expect(state.read()).toEqual(remaining);
+    }
+    const created = await write(app, "PATCH", {
+      pets: { c: { id: "c", name: "Mochi", onboarded: true } },
+      activePetId: "c",
+    });
+    expect(created.status).toBe(200);
+    expect(state.read()).toMatchObject({ pets: { c: { name: "Mochi" }, b }, activePetId: "c" });
+  });
+
+  it("unlinks a missing session locally and preserves other bindings", async () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    const app = appWith(state);
+    const b = { chatSessionId: "keep", chatFigureKey: "whale" };
+    state.merge({ pets: { a: { name: "Mochi", chatFigureKey: "old" }, b } });
+    const res = await write(app, "POST", { petId: "a", chatSession: true });
+    expect(res.status).toBe(200);
+    expect(state.read()).toEqual({ pets: { a: { name: "Mochi" }, b } });
+  });
+
+  it("keeps pet state on model cleanup errors and propagates the failure", async () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    const before = state.merge({ pets: { a: { id: "a" } }, activePetId: "a" });
+    const app = new Hono();
+    app.onError((error, c) => c.json({ message: error.message }, 500));
+    app.route(
+      endpoint,
+      petStateRoutes({
+        state,
+        clearDownloadedModels: async () => {
+          throw new Error("Cannot remove model");
+        },
+      }),
+    );
+    const res = await write(app, "POST", { petId: "a", petState: true, downloadedModels: true });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ message: "Cannot remove model" });
+    expect(state.read()).toEqual(before);
+  });
+
+  it("does not report success when a selected cleanup handler is absent", async () => {
+    const state = petStateChannel(fakeSettings(new Map()), "@penguinharness/pet");
+    const before = state.merge({ pets: { a: { id: "a" } } });
+    const app = appWith(state);
+    for (const option of ["driverConfigs", "downloadedModels"]) {
+      const res = await write(app, "POST", { petState: true, [option]: true });
+      expect(res.status).toBe(500);
+      expect(state.read()).toEqual(before);
+    }
+  });
+
+  it("clears only driver directory fields and leaves invalid settings intact", () => {
+    const key = "plugin-config:pet-live2d-coopanion";
+    const store = new Map([[key, JSON.stringify({ packDir: "/pack", other: true })]]);
+    const group = "pet-live2d-cubism";
+    const cubism = "plugin-config:" + group;
+    store.set(cubism, JSON.stringify({ [group]: { modelDir: "/model", other: 42 } }));
+    const settings = fakeSettings(store);
+    expect(clearPetDriverConfigs(settings)).toEqual([key, cubism]);
+    expect(JSON.parse(store.get(cubism)!)).toEqual({ [group]: { other: 42 } });
+    expect(JSON.parse(store.get(key)!)).toEqual({ other: true });
+    expect(clearPetDriverConfigs(settings)).toEqual([]);
+    store.set(key, "{broken");
+    expect(() => clearPetDriverConfigs(settings)).toThrow();
+    expect(store.get(key)).toBe("{broken");
+  });
+
   it("selectively cleans chat session, companion state, driver configs, and downloaded models", async () => {
     const store = new Map<string, string>([
       ["plugin-config:pet-live2d-coopanion", JSON.stringify({ packDir: "/tmp/whale" })],
@@ -231,7 +335,7 @@ describe("the pet's state routes", () => {
       pets: {
         p1: {
           id: "p1",
-          name: "大肥鱼",
+          name: "Whale",
           fullness: 95,
           chatSessionId: "sess-1",
           chatFigureKey: "coopanion-whale",
@@ -273,7 +377,7 @@ describe("the pet's state routes", () => {
         state: {
           shared: { coins: 4 },
           activePetId: "p1",
-          pets: { p1: { id: "p1", name: "大肥鱼", fullness: 95 } },
+          pets: { p1: { id: "p1", name: "Whale", fullness: 95 } },
         },
       });
       expect(store.get("plugin-config:pet-live2d-coopanion")).toContain("/tmp/whale");

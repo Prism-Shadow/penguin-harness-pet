@@ -58,67 +58,97 @@ export const ENGINE_META = {
 
 const PET_STATE_CHANNEL = "penguin:pet-state";
 
-export function notifyPetStateUpdated(): void {
-  if (typeof window === "undefined") return;
+interface PetStateUpdate {
+  id?: string;
+  catalogChanged?: boolean;
+}
+
+let pendingDoc: Promise<StoredPetDoc | null> | undefined;
+const subscribers = new Set<(update: PetStateUpdate) => void>();
+const recentUpdates = new Set<string>();
+let channel: BroadcastChannel | null = null;
+
+export function notifyPetStateUpdated({ catalogChanged = true } = {}): string {
+  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  const message = { type: "pet:state-updated", id, catalogChanged };
+  if (typeof window === "undefined") return id;
   try {
     if (typeof BroadcastChannel !== "undefined") {
       const ch = new BroadcastChannel(PET_STATE_CHANNEL);
-      ch.postMessage({ type: "pet:state-updated" });
+      ch.postMessage(message);
       ch.close();
     }
   } catch {
     // ignore BroadcastChannel restrictions
   }
   try {
-    window.postMessage({ type: "pet:state-updated" }, window.location.origin);
+    window.postMessage(message, window.location.origin);
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "pet:state-updated" }, window.location.origin);
+      window.parent.postMessage(message, window.location.origin);
     }
   } catch {
     // ignore cross-origin framing
   }
+  return id;
 }
 
-/** Subscribes to same-origin `pet:state-updated` events across parent, iframes, and tabs. */
-export function subscribePetStateUpdated(onUpdate: () => void): () => void {
-  if (typeof window === "undefined") return () => undefined;
-  const onMessage = (ev: MessageEvent) => {
-    if (ev.origin !== window.location.origin) return;
-    if (
-      ev.data &&
-      typeof ev.data === "object" &&
-      (ev.data as { type?: unknown }).type === "pet:state-updated"
-    ) {
-      onUpdate();
-    }
-  };
-  window.addEventListener("message", onMessage);
-  let ch: BroadcastChannel | null = null;
-  try {
-    if (typeof BroadcastChannel !== "undefined") {
-      ch = new BroadcastChannel(PET_STATE_CHANNEL);
-      ch.onmessage = (ev) => {
-        if (
-          ev.data &&
-          typeof ev.data === "object" &&
-          (ev.data as { type?: unknown }).type === "pet:state-updated"
-        ) {
-          onUpdate();
-        }
-      };
-    }
-  } catch {
-    ch = null;
+function receiveUpdate({ data }: MessageEvent) {
+  if (data?.type !== "pet:state-updated") return;
+  // Both transports may deliver the same write, even after another write has arrived.
+  if (typeof data.id === "string") {
+    if (recentUpdates.has(data.id)) return;
+    recentUpdates.add(data.id);
+    if (recentUpdates.size > 64) recentUpdates.delete(recentUpdates.values().next().value!);
   }
+  pendingDoc = undefined;
+  for (const subscriber of subscribers) subscriber(data);
+}
+
+function receiveWindowMessage(event: MessageEvent) {
+  if (event.origin === window.location.origin) receiveUpdate(event);
+}
+
+/** Subscribes to same-origin updates across parent, iframes and tabs. */
+export function subscribePetStateUpdated(onUpdate: (update: PetStateUpdate) => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  if (!subscribers.size) {
+    window.addEventListener("message", receiveWindowMessage);
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel(PET_STATE_CHANNEL);
+        channel.onmessage = receiveUpdate;
+      }
+    } catch {
+      channel = null;
+    }
+  }
+  subscribers.add(onUpdate);
   return () => {
-    window.removeEventListener("message", onMessage);
-    ch?.close();
+    subscribers.delete(onUpdate);
+    if (subscribers.size) return;
+    window.removeEventListener("message", receiveWindowMessage);
+    channel?.close();
+    channel = null;
+    recentUpdates.clear();
   };
 }
 
-export async function fetchPetDoc(): Promise<StoredPetDoc | null> {
+/** Share a read across the stage and dashboard only until a write or notification. */
+export function fetchPetDoc(): Promise<StoredPetDoc | null> {
+  if (pendingDoc) return pendingDoc;
+  const request = readPetDoc().finally(() => {
+    if (pendingDoc === request) pendingDoc = undefined;
+  });
+  pendingDoc = request;
+  return request;
+}
+
+async function readPetDoc(): Promise<StoredPetDoc | null> {
   try {
-    const res = await fetch(STATE_API, { credentials: "same-origin" });
+    const res = await fetch(STATE_API, {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(15000),
+    });
     if (!res.ok) return null;
     const body = (await res.json()) as { state?: StoredPetDoc };
     return body.state ?? {};
@@ -131,6 +161,7 @@ export async function patchPetDoc(update: Record<string, unknown>): Promise<Stor
   try {
     const res = await fetch(STATE_API, {
       method: "PATCH",
+      signal: AbortSignal.timeout(15000),
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(update),
@@ -140,6 +171,8 @@ export async function patchPetDoc(update: Record<string, unknown>): Promise<Stor
     return body.state ?? null;
   } catch {
     return null;
+  } finally {
+    pendingDoc = undefined;
   }
 }
 
@@ -228,4 +261,15 @@ export async function ensureDriverAndDir(
       throw new Error(`Could not save model folder (${cfgRes.status})`);
     }
   }
+}
+
+/** Only disambiguate duplicate display names with an internal id. */
+export function agentLabel(agent: AgentOption, options: AgentOption[]) {
+  const label = agent.name || agent.agentId;
+  return label !== agent.agentId &&
+    options.some(
+      (other) => other.agentId !== agent.agentId && (other.name || other.agentId) === label,
+    )
+    ? `${label} (${agent.agentId})`
+    : label;
 }

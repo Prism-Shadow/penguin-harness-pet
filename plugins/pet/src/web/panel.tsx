@@ -1,59 +1,60 @@
-/**
- * Pet overview sections, habits section, and desktop right-click context menu,
- * built directly with `@prismshadow/penguin-ui` primitives (`RuledSection`, `SettingsGroup`,
- * `SettingRow`, `PrefRow`, `StatTile`, `ProgressBar`, `Pill`, `Text`, `Menu`).
- */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+/** Desktop preferences, token usage and the stage context menu. */
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Card,
-  CardHeader,
+  GlyphIcon,
   ICONS,
   Menu,
   MenuItem,
   MenuSeparator,
+  Notice,
   Pill,
-  PrefRow,
-  Ring,
-  RuledSection,
   Select,
-  SettingsGroup,
-  StatTile,
   Text,
   menuPanelClass,
 } from "@prismshadow/penguin-ui";
+import { PetSizeControl } from "./pet-size-control.js";
 import type { PanelState, PetLanguage, PetMenuCallbacks, RoamArea, TalkFreq } from "./types.js";
-import { dayWindow, formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
+import { formatTokens, heatLevel, readDailyUsage, type DayUsage } from "./usage.js";
 
 /* ---------- copy ---------- */
 
 const COPY = {
   zh: {
-    statusTitle: "状态",
+    statusTitle: "日常照料",
+    sharedCare: "口粮和代币由所有宠物共享",
     fullnessLabel: "饱食度",
     pantryLabel: "口粮",
     pantryUnit: "份",
+    portion: "份",
     coinsLabel: "代币",
     coinsHint: "1M Token = 1 币",
     feedBtn: "喂食 +20",
     feedEmpty: "口粮不足",
     feedFull: "已饱",
-    kibbleDesc: "+20 饱食度 / 份",
-    buyBtn: "买 2 份 (1 币)",
+    kibbleDesc: "每次消耗 1 份口粮",
+    buyBtn: "1 币买 2 份",
     buyShort: "不足 1 币",
     checkinTitle: "每日签到",
     checkinBtn: "签到 +1",
     checkedInBtn: "今日已签",
-    streakUnit: (n: number) => `连续 ${n} 天`,
+    streakUnit: (n: number) => (n === 0 ? "每日签到" : `连续 ${n} 天`),
     usageTitle: "Token 用量",
-    usageSub: (weeks: number) => `近 ${weeks} 周 · 1M = 1 币`,
+    usageSub: (weeks: number) => `近 ${weeks} 周`,
     usageTotal: (tokens: string) => `共 ${tokens}`,
+    usageScope: "所有项目",
+    usageWeekdays: ["周一", "周三", "周五", "周日"],
     usageLess: "少",
     usageMore: "多",
-    habitTitle: "习惯",
-    visibleLabel: "桌面显示",
+    habitTitle: "移动与互动",
+    editDefaults: "共享默认值",
+    usageError: "无法加载 Token 用量。",
+    retry: "重试",
+    loadingUsage: "正在加载 Token 用量…",
+    visibleLabel: "显示在桌面上",
     followShared: (val: string) => `跟随共享（${val}）`,
-    applyShared: "设为共享默认",
+    applyShared: "设为共享默认值",
     sharedBadge: "共享",
     areaLabel: "活动范围",
     talkLabel: "主动说话",
@@ -77,37 +78,46 @@ const COPY = {
       eat: "进食",
     } as Record<string, string>,
     menuFeed: (food: number) => `喂食（${food}）`,
+    menuLevel: (level: number) => `等级 ${level}`,
     menuChat: "对话…",
     menuRest: "休息",
     menuWake: "唤醒",
     menuWorkbench: "打开工作台…",
   },
   en: {
-    statusTitle: "Status",
+    statusTitle: "Daily care",
+    sharedCare: "Food and coins are shared",
     fullnessLabel: "Fullness",
     pantryLabel: "Food",
     pantryUnit: "portions",
+    portion: "portion",
     coinsLabel: "Coins",
-    coinsHint: "1M Tokens = 1 coin",
+    coinsHint: "1M tokens = 1 coin",
     feedBtn: "Feed +20",
     feedEmpty: "No food",
     feedFull: "Full",
-    kibbleDesc: "+20 fullness each",
+    kibbleDesc: "Uses 1 portion",
     buyBtn: "Buy 2 (1 coin)",
     buyShort: "Need 1 coin",
     checkinTitle: "Check-in",
     checkinBtn: "Check in +1",
     checkedInBtn: "Checked in",
-    streakUnit: (n: number) => `${n}d streak`,
-    usageTitle: "Token Usage",
-    usageSub: (weeks: number) => `Last ${weeks}w · 1M = 1 coin`,
+    streakUnit: (n: number) => (n === 0 ? "Daily check-in" : `${n}-day streak`),
+    usageTitle: "Token usage",
+    usageSub: (weeks: number) => `Last ${weeks} weeks`,
     usageTotal: (tokens: string) => `${tokens} total`,
+    usageScope: "All projects",
+    usageWeekdays: ["Mon", "Wed", "Fri", "Sun"],
     usageLess: "Less",
     usageMore: "More",
-    habitTitle: "Habits",
+    habitTitle: "Movement & chat",
+    editDefaults: "Shared defaults",
+    usageError: "Couldn’t load token usage.",
+    retry: "Retry",
+    loadingUsage: "Loading token usage…",
     visibleLabel: "Show on desktop",
     followShared: (val: string) => `Shared (${val})`,
-    applyShared: "Set as shared default",
+    applyShared: "Use as shared defaults",
     sharedBadge: "Shared",
     areaLabel: "Roam area",
     talkLabel: "Chatter",
@@ -131,6 +141,7 @@ const COPY = {
       eat: "Eating",
     } as Record<string, string>,
     menuFeed: (food: number) => `Feed (${food})`,
+    menuLevel: (level: number) => `Level ${level}`,
     menuChat: "Chat…",
     menuRest: "Rest",
     menuWake: "Wake",
@@ -143,119 +154,10 @@ type Copy = (typeof COPY)[PetLanguage];
 const AREA_KEYS: readonly RoamArea[] = ["page", "lower", "dock", "spot"];
 const TALK_KEYS: readonly TalkFreq[] = ["off", "rare", "normal", "chatty"];
 
-/* ---------- overview sections ---------- */
-
-export function StatusCard({
-  state,
-  copy,
-  onFeed,
-  onCheckIn,
-  onBuyFood,
-}: {
-  state: PanelState;
-  copy: Copy;
-  onFeed(): void;
-  onCheckIn?(): void;
-  onBuyFood?(): void;
-}) {
-  const fullnessTone =
-    state.fullness <= 20 ? "danger" : state.fullness <= 45 ? "attention" : undefined;
-  const ringInk =
-    fullnessTone === "danger"
-      ? "text-tone-danger-fg"
-      : fullnessTone === "attention"
-        ? "text-tone-attention-fg"
-        : "text-accent";
-  const canFeed = state.food >= 1 && state.fullness < 100;
-  const canBuy = state.coins >= 1;
-
-  return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-        gap: "12px",
-      }}
-    >
-      <StatTile
-        icon={ICONS.gauge}
-        label={copy.fullnessLabel}
-        tone={fullnessTone}
-        value={
-          <span className="inline-flex items-center gap-2">
-            <span className={`shrink-0 ${ringInk}`}>
-              <Ring
-                segments={[{ value: state.fullness }]}
-                max={100}
-                size={22}
-                width={3}
-                trackOpacity={0.2}
-                label={`${copy.fullnessLabel} ${state.fullness} / 100`}
-              />
-            </span>
-            <span className="inline-flex items-baseline gap-1">
-              <span>{state.fullness}</span>
-              <span className="text-xs font-normal text-fg-muted">/ 100</span>
-            </span>
-          </span>
-        }
-        detail={copy.kibbleDesc}
-      >
-        <Button
-          variant={canFeed ? "primary" : "secondary"}
-          size="xs"
-          disabled={!canFeed}
-          onClick={onFeed}
-        >
-          {state.fullness >= 100
-            ? copy.feedFull
-            : state.food < 1
-              ? copy.feedEmpty
-              : copy.feedBtn}
-        </Button>
-      </StatTile>
-
-      <StatTile
-        icon={ICONS.sparkles}
-        label={copy.pantryLabel}
-        value={`${state.food} ${copy.pantryUnit}`}
-        detail={
-          <span className="inline-flex items-center gap-1.5">
-            <span>{state.streak > 0 ? copy.streakUnit(state.streak) : copy.checkinTitle}</span>
-            {state.petCount > 1 && <Pill>{copy.sharedBadge}</Pill>}
-          </span>
-        }
-      >
-        {onCheckIn && (
-          <Button
-            variant={state.checkedInToday ? "secondary" : "primary"}
-            size="xs"
-            disabled={state.checkedInToday}
-            onClick={onCheckIn}
-          >
-            {state.checkedInToday ? copy.checkedInBtn : copy.checkinBtn}
-          </Button>
-        )}
-      </StatTile>
-
-      <StatTile
-        icon={ICONS.coin}
-        label={copy.coinsLabel}
-        value={state.coins.toFixed(2)}
-        detail={copy.coinsHint}
-      >
-        {onBuyFood && (
-          <Button variant="secondary" size="xs" disabled={!canBuy} onClick={onBuyFood}>
-            {canBuy ? copy.buyBtn : copy.buyShort}
-          </Button>
-        )}
-      </StatTile>
-    </div>
-  );
-}
+/* ---------- usage ---------- */
 
 const HEAT_CELL_BG: Readonly<Record<0 | 1 | 2 | 3 | 4, string>> = {
-  0: "color-mix(in srgb, var(--ui-fg, #111827) 8%, transparent)",
+  0: "color-mix(in srgb, var(--ui-fg, #111827) 12%, transparent)",
   1: "color-mix(in srgb, var(--ui-accent, #111827) 25%, transparent)",
   2: "color-mix(in srgb, var(--ui-accent, #111827) 50%, transparent)",
   3: "color-mix(in srgb, var(--ui-accent, #111827) 75%, transparent)",
@@ -269,91 +171,118 @@ export function UsageGraph({
   copy,
   weeksCount = USAGE_WEEKS,
 }: {
-  days: readonly DayUsage[];
+  days: readonly DayUsage[] | null;
   copy: Copy;
   weeksCount?: number;
 }) {
-  const busiest = days.reduce((max, d) => (d.tokens > max ? d.tokens : max), 0);
-  const total = days.reduce((sum, d) => sum + d.tokens, 0);
-  const weeks: DayUsage[][] = [];
-  for (let i = 0; i < days.length; i += 7) {
-    weeks.push(days.slice(i, i + 7));
-  }
+  const busiest = days?.reduce((max, day) => Math.max(max, day.tokens), 0) ?? 0;
+  const total = days?.reduce((sum, day) => sum + day.tokens, 0) ?? 0;
+  const columns = days ? Math.ceil(days.length / 7) : weeksCount;
+  const rowStyle = {
+    display: "grid",
+    gridTemplateRows: "repeat(7, clamp(8px, 1.65cqi, 13px))",
+    rowGap: 3,
+  };
+
   return (
-    <Card padding="md" className="space-y-3">
-      <CardHeader
-        title={copy.usageTitle}
-        description={copy.usageSub(weeksCount)}
-        actions={<Pill>{copy.usageTotal(formatTokens(total))}</Pill>}
-      />
-      <div className="overflow-x-auto pb-0.5">
+    <Card
+      as="section"
+      padding="md"
+      style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 style={{ fontSize: "1rem", fontWeight: 500, margin: 0 }}>{copy.usageTitle}</h2>
+          <Text variant="caption">
+            {copy.usageScope} · {copy.usageSub(weeksCount)}
+          </Text>
+        </div>
+        <span role="status">
+          {days ? (
+            <Pill>{copy.usageTotal(formatTokens(total))}</Pill>
+          ) : (
+            <Text variant="caption">{copy.loadingUsage}</Text>
+          )}
+        </span>
+      </div>
+      <div
+        style={{
+          containerType: "inline-size",
+          display: "grid",
+          gridTemplateColumns: "auto minmax(0, 1fr)",
+          gap: 10,
+        }}
+      >
         <div
-          data-pet-usage-heatmap
+          aria-hidden="true"
           style={{
-            display: "grid",
-            gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(10px, 1fr))`,
-            gap: "3px",
-            width: "100%",
+            ...rowStyle,
+            alignItems: "center",
+            textAlign: "end",
+            fontSize: ".6875rem",
+            color: "var(--ui-fg-muted)",
           }}
         >
-          {weeks.map((week, wi) => (
-            <div
-              key={week[0]?.day ?? wi}
-              style={{
-                display: "grid",
-                gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-                gap: "3px",
-              }}
-            >
-              {Array.from({ length: 7 }, (_, di) => {
-                const entry = week[di];
-                if (!entry) {
+          {copy.usageWeekdays.map((label, index) => (
+            <span key={label} style={{ gridRow: 2 * index + 1 }}>
+              {label}
+            </span>
+          ))}
+        </div>
+        {/* Keep the newest week visible on narrow screens and reserve the chart while loading. */}
+        <div style={{ overflowX: "auto", direction: "rtl" }} aria-busy={!days}>
+          <div
+            data-pet-usage-heatmap={days ? "" : undefined}
+            aria-hidden={!days}
+            style={{
+              direction: "ltr",
+              display: "grid",
+              gridTemplateColumns: `repeat(${Math.max(1, columns)}, minmax(5px, 1fr))`,
+              columnGap: "clamp(2px, .4cqi, 3px)",
+              minWidth: "min-content",
+              opacity: days ? 1 : 0.5,
+            }}
+          >
+            {Array.from({ length: columns }, (_, week) => (
+              <div key={week} style={rowStyle}>
+                {Array.from({ length: 7 }, (_, row) => {
+                  const entry = days?.[week * 7 + row];
+                  if (days && !entry) return null;
                   return (
                     <span
-                      key={di}
+                      key={row}
+                      title={entry ? `${entry.day}: ${formatTokens(entry.tokens)}` : undefined}
                       style={{
-                        display: "block",
-                        width: "100%",
-                        aspectRatio: "1 / 1",
-                        borderRadius: "2px",
+                        borderRadius: 2,
+                        backgroundColor: HEAT_CELL_BG[entry ? heatLevel(entry.tokens, busiest) : 0],
                       }}
                     />
                   );
-                }
-                const level = heatLevel(entry.tokens, busiest);
-                return (
-                  <span
-                    key={entry.day}
-                    title={`${entry.day}: ${formatTokens(entry.tokens)}`}
-                    style={{
-                      display: "block",
-                      width: "100%",
-                      aspectRatio: "1 / 1",
-                      borderRadius: "2px",
-                      backgroundColor: HEAT_CELL_BG[level],
-                    }}
-                  />
-                );
-              })}
-            </div>
-          ))}
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
-      <div className="flex items-center justify-end gap-1.5">
-        <Text variant="caption">{copy.usageLess}</Text>
-        {([0, 1, 2, 3, 4] as const).map((level) => (
-          <span
-            key={level}
-            style={{
-              display: "inline-block",
-              width: "10px",
-              height: "10px",
-              borderRadius: "2px",
-              backgroundColor: HEAT_CELL_BG[level],
-            }}
-          />
-        ))}
-        <Text variant="caption">{copy.usageMore}</Text>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Text variant="caption" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {days?.length ? `${days[0]!.day} – ${days[days.length - 1]!.day}` : null}
+        </Text>
+        <div className="flex items-center gap-1.5">
+          <Text variant="caption">{copy.usageLess}</Text>
+          {([0, 1, 2, 3, 4] as const).map((level) => (
+            <span
+              key={level}
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 2,
+                backgroundColor: HEAT_CELL_BG[level],
+              }}
+            />
+          ))}
+          <Text variant="caption">{copy.usageMore}</Text>
+        </div>
       </div>
     </Card>
   );
@@ -368,100 +297,151 @@ export function UsageCard({
   copy: Copy;
   weeks?: number;
 }) {
-  const [days, setDays] = useState<DayUsage[]>(() => dayWindow(weeks));
+  const [days, setDays] = useState<DayUsage[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setDays(dayWindow(weeks));
-    readDailyUsage(weeks).then(
+    setFailed(false);
+    setDays(null);
+    void readDailyUsage(weeks).then(
       (loaded) => {
         if (!cancelled) setDays(loaded);
       },
-      () => {},
+      () => {
+        if (!cancelled) setFailed(true);
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [open, weeks]);
+  }, [open, weeks, attempt]);
+  if (!open) return null;
+  if (failed) {
+    return (
+      <Notice tone="danger" retry={{ label: copy.retry, onClick: () => setAttempt((n) => n + 1) }}>
+        {copy.usageError}
+      </Notice>
+    );
+  }
   return <UsageGraph days={days} copy={copy} weeksCount={weeks} />;
 }
+
+/* ---------- desktop preferences ---------- */
+
+const habitStyles = `
+  [data-pet-preferences] {
+    display: grid;
+    grid-template-columns: 1fr .9fr 1.1fr;
+    align-items: end;
+    gap: 8px 16px;
+  }
+  [data-pet-preferences] > * { min-width: 0; }
+  @container pet-habits (width < 600px) {
+    [data-pet-preferences] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+    [data-pet-preferences] > [data-pet-size] { grid-column: 1 / -1; }
+  }
+  @container pet-habits (width < 380px) {
+    [data-pet-preferences] { grid-template-columns: minmax(0, 1fr); }
+  }
+`;
 
 export function HabitCard({
   state,
   copy,
+  disabled,
+  children,
+  onEditDefaults,
   onAreaChange,
   onTalkChange,
   onSharedHabitChange,
 }: {
   state: PanelState;
   copy: Copy;
+  disabled?: boolean;
+  children?: ReactNode;
+  onEditDefaults?(): void;
   onAreaChange(area: RoamArea | "shared"): void;
   onTalkChange(talk: TalkFreq | "shared"): void;
   onSharedHabitChange(patch: { area?: RoamArea; talk?: TalkFreq }): void;
 }) {
-  const hasOverride = !state.inheritsArea || !state.inheritsTalk;
+  const canShare = state.area !== state.sharedArea || state.talk !== state.sharedTalk;
   return (
-    <RuledSection
-      title={copy.habitTitle}
-      actions={
-        hasOverride ? (
+    <Card
+      as="section"
+      padding="md"
+      data-pet-habits
+      style={{
+        container: "pet-habits / inline-size",
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
+        gridColumn: "1 / -1",
+        gap: 8,
+        padding: "12px 16px",
+        minWidth: 0,
+      }}
+    >
+      <style>{habitStyles}</style>
+      <div className="flex flex-wrap items-center justify-between gap-1" style={{ minHeight: 24 }}>
+        <h2 style={{ fontSize: "1rem", fontWeight: 500, margin: 0 }}>{copy.habitTitle}</h2>
+        {canShare ? (
           <Button
-            variant="link"
-            size="sm"
+            type="button"
+            variant="secondary"
+            size="xs"
+            disabled={disabled}
             onClick={() => onSharedHabitChange({ area: state.area, talk: state.talk })}
           >
             {copy.applyShared}
           </Button>
-        ) : undefined
-      }
-    >
-      <SettingsGroup>
-        <PrefRow label={copy.areaLabel}>
-          <div className="w-48">
-            <Select
-              value={state.inheritsArea ? "shared" : state.area}
-              onChange={(e) => onAreaChange(e.target.value as RoamArea | "shared")}
-              aria-label={copy.areaLabel}
-              size="sm"
-            >
-              <option value="shared">{copy.followShared(copy.areas[state.sharedArea])}</option>
-              {AREA_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.areas[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-        <PrefRow label={copy.talkLabel}>
-          <div className="w-48">
-            <Select
-              value={state.inheritsTalk ? "shared" : state.talk}
-              onChange={(e) => onTalkChange(e.target.value as TalkFreq | "shared")}
-              aria-label={copy.talkLabel}
-              size="sm"
-            >
-              <option value="shared">{copy.followShared(copy.talks[state.sharedTalk])}</option>
-              {TALK_KEYS.map((value) => (
-                <option key={value} value={value}>
-                  {copy.talks[value]}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </PrefRow>
-      </SettingsGroup>
-    </RuledSection>
+        ) : (
+          onEditDefaults && (
+            <Button type="button" variant="link" size="xs" onClick={onEditDefaults}>
+              {copy.editDefaults}
+              <GlyphIcon d={ICONS.chevronRight} size={13} />
+            </Button>
+          )
+        )}
+      </div>
+      <div data-pet-preferences>
+        <Select
+          disabled={disabled}
+          value={state.inheritsArea ? "shared" : state.area}
+          onChange={(e) => onAreaChange(e.target.value as RoamArea | "shared")}
+          label={copy.areaLabel}
+          size="sm"
+        >
+          <option value="shared">{copy.followShared(copy.areas[state.sharedArea])}</option>
+          {AREA_KEYS.map((value) => (
+            <option key={value} value={value}>
+              {copy.areas[value]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          disabled={disabled}
+          value={state.inheritsTalk ? "shared" : state.talk}
+          onChange={(e) => onTalkChange(e.target.value as TalkFreq | "shared")}
+          label={copy.talkLabel}
+          size="sm"
+        >
+          <option value="shared">{copy.followShared(copy.talks[state.sharedTalk])}</option>
+          {TALK_KEYS.map((value) => (
+            <option key={value} value={value}>
+              {copy.talks[value]}
+            </option>
+          ))}
+        </Select>
+        {children ?? <PetSizeControl petId={state.petId} language={state.language} />}
+      </div>
+    </Card>
   );
 }
 
-export function PetMenu({
-  state,
-  callbacks,
-}: {
-  state: PanelState;
-  callbacks: PetMenuCallbacks;
-}) {
+/* ---------- stage context menu ---------- */
+
+export function PetMenu({ state, callbacks }: { state: PanelState; callbacks: PetMenuCallbacks }) {
   const at = state.menuAt;
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -471,13 +451,29 @@ export function PetMenu({
       setPos(null);
       return;
     }
-    const el = menuRef.current;
-    const w = el?.offsetWidth ?? 180;
-    const h = el?.offsetHeight ?? 160;
-    const pad = 8;
-    const left = Math.max(pad, Math.min(window.innerWidth - w - pad, at.x));
-    const top = Math.max(pad, Math.min(window.innerHeight - h - pad, at.y));
-    setPos({ left, top });
+    const update = () => {
+      const el = menuRef.current;
+      if (!el) return;
+      // Leave space to see the pet grow without moving the slider under the pointer.
+      const room = window.innerWidth - el.offsetWidth - 8;
+      const leftSide = at.x - 144 - el.offsetWidth;
+      const rightSide = at.x + 144;
+      const beside = leftSide >= 8 || rightSide <= room;
+      const x =
+        leftSide >= 8 ? leftSide : rightSide <= room ? rightSide : at.x - el.offsetWidth / 2;
+      const left = Math.max(8, Math.min(room, x));
+      const top = Math.max(
+        8,
+        Math.min(
+          window.innerHeight - el.offsetHeight - 8,
+          beside ? at.y : at.y - el.offsetHeight - 8,
+        ),
+      );
+      setPos({ left, top });
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, [at]);
 
   useEffect(() => {
@@ -505,20 +501,59 @@ export function PetMenu({
     <div
       ref={menuRef}
       data-pet-menu
-      className="pointer-events-auto fixed z-50"
+      className={`${menuPanelClass} pointer-events-auto fixed z-50`}
       style={{
         position: "fixed",
         pointerEvents: "auto",
         zIndex: 50,
-        left: `${(pos ?? { left: at.x }).left}px`,
-        top: `${(pos ?? { top: at.y }).top}px`,
+        width: "min(232px, calc(100vw - 16px))",
+        maxHeight: "calc(100dvh - 16px)",
+        overflowY: "auto",
+        overscrollBehavior: "contain",
+        left: pos?.left ?? at.x,
+        top: pos?.top ?? at.y,
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <Menu density="sm" className={`${menuPanelClass} w-44`}>
+      <div className="mb-1 border-b border-line-muted px-2 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-sm font-medium" title={state.name}>
+            {state.name}
+          </span>
+          <Pill>{copy.menuLevel(state.growth.level)}</Pill>
+        </div>
+        <div className="mt-1 flex items-center gap-2">
+          <Text variant="caption">{copy.fullnessLabel}</Text>
+          <span
+            aria-hidden="true"
+            style={{
+              flex: 1,
+              height: 4,
+              borderRadius: 4,
+              backgroundColor: "var(--ui-line)",
+              overflow: "hidden",
+            }}
+          >
+            <span
+              style={{
+                display: "block",
+                width: `${state.fullness}%`,
+                height: "100%",
+                borderRadius: 4,
+                backgroundColor:
+                  state.fullness <= 20 ? "var(--ui-tone-danger-fg)" : "var(--ui-accent)",
+              }}
+            />
+          </span>
+          <Text variant="caption" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {state.fullness}%
+          </Text>
+        </div>
+      </div>
+      <Menu density="sm">
         <MenuItem
           label={copy.menuFeed(state.food)}
-          disabled={state.food < 1}
+          disabled={state.food < 1 || state.fullness >= 100}
           onSelect={() => {
             callbacks.onCloseMenu();
             callbacks.onFeed();
@@ -547,6 +582,9 @@ export function PetMenu({
           }}
         />
       </Menu>
+      <div className="mt-1 border-t border-line-muted px-2 py-2">
+        <PetSizeControl petId={state.petId} language={state.language} />
+      </div>
     </div>
   );
 }

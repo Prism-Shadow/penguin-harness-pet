@@ -9,6 +9,8 @@
  * not at all.
  */
 
+import { ModelView, type Drawables, type Placement } from "./model-view.js";
+
 /* ---------- the vendor seam ---------- */
 
 const VENDOR_PATH = "/api/plugins/@penguinharness/pet-live2d-cubism/vendor/";
@@ -82,16 +84,9 @@ interface CubismModel {
   getParameterIndex(id: ParamId): number;
   getParameterMaximumValue(index: number): number;
   getParameterMinimumValue(index: number): number;
-  setParameterValueById(id: ParamId, value: number): void;
+  setParameterValueByIndex(index: number, value: number): void;
   release(): void;
-  /** The native core model, for the drawable bounds the adapter measures once. */
-  getModel(): {
-    drawables: {
-      count: number;
-      vertexPositions: ArrayLike<Float32Array>;
-      vertexCounts: ArrayLike<number>;
-    };
-  };
+  getModel(): { drawables: Drawables };
 }
 
 interface CubismMoc {
@@ -105,6 +100,7 @@ interface CubismRenderer {
   loadShaders(shaderPath?: string | null): void;
   setIsPremultipliedAlpha(enable: boolean): void;
   bindTexture(modelTextureNo: number, texture: WebGLTexture): void;
+  setRenderState(fbo: WebGLFramebuffer | null, viewport: number[]): void;
   setMvpMatrix(matrix: CubismMatrix44): void;
   drawModel(shaderPath?: string | null): void;
   release(): void;
@@ -122,7 +118,7 @@ interface CubismPhysics {
 
 interface CubismPose {
   updateParameters(model: CubismModel, deltaTimeSeconds: number): void;
-  release(): void;
+  release?(): void;
 }
 
 interface CubismExpressionMotionManager {
@@ -136,6 +132,7 @@ interface Framework {
   CubismFramework: {
     startUp(option?: { logFunction?: (message: string) => void; loggingLevel?: number }): boolean;
     initialize(): void;
+    getIdManager(): { getId(id: string): ParamId };
     isStarted(): boolean;
     isInitialized(): boolean;
   };
@@ -238,17 +235,13 @@ export class PetModel {
   #pose: CubismPose | null = null;
   #expressions = new CubismExpressionMotionManagerHolder();
   #matrix: CubismMatrix44 | null = null;
-  /** Semantic name → handle, index and range, for parameters the model actually has. */
-  #bindings = new Map<string, { id: ParamId; min: number; max: number }>();
+  // The SDK resolves IDs by scanning the model's parameter list. Bind once per model.
+  #bindings: Array<{ motionKey: keyof MotionValues; index: number; min: number; max: number }> = [];
   /** Textures this adapter created, dropped on dispose. */
   #textures: WebGLTexture[] = [];
-  #width = 1;
-  #height = 1;
-  /** The drawable content's rest-pose bounds, in native units (measured once). */
-  #contentWidth = 0;
-  #contentHeight = 0;
-  #contentRight = 0;
-  #contentBottom = 0;
+  #width = 0;
+  #height = 0;
+  #view: ModelView | null = null;
   #lastAt: number | null = null;
   #poseWord: PoseWord | null = null;
   #facing: 1 | -1 = 1;
@@ -293,12 +286,15 @@ export class PetModel {
       if (model === null) throw new Error("the pack's Moc produced no model");
       this.#model = model;
 
+      const ids = framework.CubismFramework.getIdManager();
       for (const [name, id] of Object.entries(params)) {
-        const handle = await this.#paramId(id);
-        const index = model.getParameterIndex(handle);
+        const motionKey = ALIAS_TO_MOTION_KEY[name];
+        if (motionKey === undefined) continue;
+        const index = model.getParameterIndex(ids.getId(id));
         if (index < 0) continue;
-        this.#bindings.set(name, {
-          id: handle,
+        this.#bindings.push({
+          motionKey,
+          index,
           min: model.getParameterMinimumValue(index),
           max: model.getParameterMaximumValue(index),
         });
@@ -320,9 +316,8 @@ export class PetModel {
       ]);
       this.#physics = physics;
       this.#pose = pose;
-      this.#measureContent(model);
+      this.#view = new ModelView(model.getModel().drawables);
       this.#matrix = new framework.CubismMatrix44();
-      this.#resize(gl.drawingBufferWidth, gl.drawingBufferHeight);
     } catch (err) {
       this.dispose();
       throw err;
@@ -349,9 +344,8 @@ export class PetModel {
     this.#physics?.evaluate(model, dt);
 
     const sleep = this.#poseWord === "sleep";
-    for (const [name, binding] of this.#bindings.entries()) {
-      const motionKey = ALIAS_TO_MOTION_KEY[name];
-      if (motionKey === undefined) continue;
+    for (const binding of this.#bindings) {
+      const { motionKey } = binding;
       let raw: number;
       if (motionKey === "eyeOpen") raw = sleep ? 0 : values.eyeOpen;
       else if (motionKey === "mouth") raw = sleep ? 0 : values.mouth;
@@ -367,47 +361,39 @@ export class PetModel {
       } else {
         paramVal = binding.min + clamp01(raw) * span;
       }
-      model.setParameterValueById(binding.id, paramVal);
+      model.setParameterValueByIndex(binding.index, paramVal);
     }
 
     model.update();
   }
 
+  fitCanvas(
+    canvas: HTMLCanvasElement,
+    stage: { W: number; H: number },
+    dpr: number,
+    at: Placement,
+  ): Placement {
+    if (!this.#model || !this.#view) return at;
+    return this.#view.fit(canvas, stage, dpr, at, this.#model.getModel().drawables);
+  }
+
   /** Draws the model standing on `at.groundY`, centred on `at.x`, mirrored when facing left. */
-  draw(
-    gl: WebGLRenderingContext | WebGL2RenderingContext | null,
-    at: { x: number; groundY: number; scale: number; cropRatio?: number },
-  ): void {
+  draw(gl: WebGLRenderingContext | WebGL2RenderingContext | null, at: Placement): void {
     const context = gl ?? this.#gl;
-    const model = this.#model;
     const renderer = this.#renderer;
     const matrix = this.#matrix;
-    if (
-      this.#disposed ||
-      context === null ||
-      model === null ||
-      renderer === null ||
-      matrix === null
-    )
-      return;
+    if (this.#disposed || !this.#view || !renderer || !matrix) return;
 
     const W = context.drawingBufferWidth;
     const H = context.drawingBufferHeight;
-    context.viewport(0, 0, W, H);
+    if (!W || !H) return;
+    if (context === this.#gl && (this.#width !== W || this.#height !== H)) this.resize(W, H);
+    else context.viewport(0, 0, W, H);
     context.clearColor(0, 0, 0, 0);
     context.enable(context.BLEND);
     context.clear(context.COLOR_BUFFER_BIT);
 
-    const crop = Math.min(1, Math.max(0.25, at.cropRatio ?? 1));
-    const visibleHeight = Math.max(1e-3, this.#contentHeight * crop);
-    const cutBottom = this.#contentBottom + this.#contentHeight * (1 - crop);
-    const k = at.scale / visibleHeight;
-    const cx = this.#contentRight - this.#contentWidth / 2;
-    const sx = (this.#facing * 2 * k) / W;
-    const sy = (2 * k) / H;
-    const tx = (2 * at.x - W) / W - (sx * cx) / this.#facing;
-    const ty = (H - 2 * at.groundY) / H - cutBottom * sy;
-    matrix.setMatrix(new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1]));
+    matrix.setMatrix(this.#view.matrix(W, H, at, this.#facing));
     renderer.setMvpMatrix(matrix);
     renderer.drawModel();
   }
@@ -422,7 +408,9 @@ export class PetModel {
   }
 
   resize(width: number, height: number): void {
-    this.#resize(width, height);
+    this.#width = Math.max(1, Math.round(width));
+    this.#height = Math.max(1, Math.round(height));
+    this.#renderer?.setRenderState(null, [0, 0, this.#width, this.#height]);
   }
 
   dispose(): void {
@@ -433,7 +421,7 @@ export class PetModel {
     this.#textures = [];
     this.#expressions.release();
     this.#physics?.release();
-    this.#pose?.release();
+    this.#pose?.release?.();
     this.#renderer?.release();
     if (this.#moc !== null && this.#model !== null) this.#moc.deleteModel(this.#model);
     if (this.#moc !== null) this.#framework?.CubismMoc.delete?.(this.#moc);
@@ -442,53 +430,11 @@ export class PetModel {
     this.#setting = null;
     this.#framework = null;
     this.#matrix = null;
-    this.#bindings.clear();
+    this.#bindings.length = 0;
+    this.#view = null;
   }
 
   /* ---------- internals ---------- */
-
-  #measureContent(model: CubismModel): void {
-    const drawables = model.getModel().drawables;
-    let minX = Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
-    for (let i = 0; i < drawables.count; i++) {
-      const vertices = drawables.vertexPositions[i]!;
-      const count = drawables.vertexCounts[i]! * 2;
-      for (let v = 0; v < count; v += 2) {
-        const x = vertices[v]!;
-        const y = vertices[v + 1]!;
-        if (x < minX) minX = x;
-        if (x > this.#contentRight) this.#contentRight = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-    if (minX === Infinity) return;
-    this.#contentWidth = Math.max(1e-3, this.#contentRight - minX);
-    this.#contentHeight = Math.max(1e-3, maxY - minY);
-    this.#contentBottom = minY;
-  }
-
-  #resize(width: number, height: number) {
-    this.#width = Math.max(1, Math.round(width));
-    this.#height = Math.max(1, Math.round(height));
-  }
-
-  #paramIds: Map<string, ParamId> = new Map();
-
-  async #paramId(id: string): Promise<ParamId> {
-    let handle = this.#paramIds.get(id);
-    if (handle !== undefined) return handle;
-    const manager = (
-      this.#framework as unknown as {
-        CubismFramework: { getIdManager(): { getId(id: string): ParamId } };
-      }
-    ).CubismFramework.getIdManager();
-    handle = manager.getId(id);
-    this.#paramIds.set(id, handle);
-    return handle;
-  }
 
   async #loadTextures(setting: CubismSetting): Promise<void> {
     const gl = this.#gl;

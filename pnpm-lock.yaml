@@ -9,11 +9,11 @@ importers:
   .:
     devDependencies:
       '@prismshadow/penguin-core':
-        specifier: link:/home/kamiyoru/work/harness-main/packages/core
-        version: link:../../../../work/harness-main/packages/core
+        specifier: '>=0.2.14'
+        version: 0.2.21(@aws-sdk/credential-provider-node@3.972.101)(@smithy/signature-v4@5.7.6)(ws@8.23.1)(zod@4.6.7)
       '@prismshadow/penguin-ui':
-        specifier: link:/home/kamiyoru/work/harness-main/packages/ui
-        version: link:../../../../work/harness-main/packages/ui
+        specifier: '>=0.2.14'
+        version: 0.2.21(@types/react@19.3.0)(micromark-util-types@2.0.3)(micromark@4.0.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2

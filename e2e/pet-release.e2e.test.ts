@@ -137,8 +137,9 @@ async function launchBrowser(): Promise<Browser> {
   return chromium.launch({ headless, args });
 }
 
-async function waitForClaimToken(
-  serverLogs: string[],
+async function signIn(
+  base: string,
+  password: string,
   proc: ChildProcess,
   timeoutMs = 60_000,
 ): Promise<string> {
@@ -147,12 +148,20 @@ async function waitForClaimToken(
     if (proc.exitCode !== null) {
       throw new Error(`Published penguin server exited early with code ${proc.exitCode}`);
     }
-    const joined = serverLogs.join("");
-    const match = joined.match(/\/api\/auth\/claim\?token=([A-Za-z0-9_-]+)\s/);
-    if (match?.[1]) return match[1];
+    const response = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: "admin", password }),
+    }).catch(() => null);
+    if (response?.ok) {
+      const cookie = response.headers.get("set-cookie");
+      if (cookie) return cookie;
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error(`Published penguin server did not emit an auth claim link within ${timeoutMs}ms`);
+  throw new Error(
+    `Published penguin server did not accept the isolated test login within ${timeoutMs}ms`,
+  );
 }
 
 async function waitForPluginActive(
@@ -200,31 +209,32 @@ describe("pet e2e against latest published PenguinHarness release", () => {
     // PenguinHarness serves the app API on `localhost` and isolates `127.0.0.1` as the preview host.
     const base = `http://localhost:${port}`;
 
+    const password = crypto.randomUUID();
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      PENGUIN_SEED_ADMIN_PASSWORD: password,
       PENGUIN_HOME: penguinHome,
+      PENGUIN_PET_MODELS_DIR: path.join(penguinHome, "pet-models"),
       PENGUIN_WEB_DIST: webDist,
       NODE_USE_ENV_PROXY: "1",
     };
 
     const serverLogs: string[] = [];
-    const server = spawn(nodeBin, [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const server = spawn(
+      nodeBin,
+      [cliEntry, "server", "--host", "127.0.0.1", "--port", String(port)],
+      {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     server.stdout?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
     server.stderr?.on("data", (d: Buffer) => serverLogs.push(d.toString("utf8")));
 
     let browser: Browser | null = null;
     try {
-      // Wait for the server's first-login claim link and exchange it for an admin session cookie.
-      const claimToken = await waitForClaimToken(serverLogs, server);
-      const claimRes = await fetch(`${base}/api/auth/claim?token=${encodeURIComponent(claimToken)}`, {
-        redirect: "manual",
-      });
-      const rawCookie = claimRes.headers.get("set-cookie");
-      expect(rawCookie).toBeTruthy();
-      const cookiePair = rawCookie!.split(";")[0]!;
+      const rawCookie = await signIn(base, password, server);
+      const cookiePair = rawCookie.split(";")[0]!;
       const [cookieName, cookieValue] = cookiePair.split("=");
       const authHeaders = { cookie: cookiePair };
 
@@ -302,20 +312,25 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       // 2. Drive real Chromium browser against the published PenguinHarness server.
       browser = await launchBrowser();
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      await context.addCookies([
-        { name: cookieName!, value: cookieValue!, url: base },
-      ]);
+      await context.addCookies([{ name: cookieName!, value: cookieValue!, url: base }]);
       const page = await context.newPage();
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
-      // Onboarding -> create Pet #1 (Sakana) with Coopanion model -> verify real WebGL canvas.
+      // Exercise the downloadable model explicitly even with offline setup available.
       await page.goto(`${base}/pet`, { waitUntil: "domcontentloaded" });
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 30_000 });
+      await page
+        .locator("[data-pet-onboarding-native]")
+        .waitFor({ state: "visible", timeout: 30_000 });
+      if (!petTag || (await page.locator("[data-pet-appearances]").count())) {
+        await page.getByRole("option", { name: /Sakana/ }).click();
+      }
       await page.getByPlaceholder("Pet name").fill("Sakana");
-      await page.getByRole("button", { name: "Complete setup" }).click();
+      await page.getByRole("button", { name: /Complete setup|Download & create/ }).click();
 
-      await page.locator('[data-pet-tab="overview"]').waitFor({ state: "visible", timeout: 90_000 });
+      await page
+        .locator('[data-pet-tab="overview"]')
+        .waitFor({ state: "visible", timeout: 90_000 });
       await page
         .locator('[data-pet-stage][data-pet-figure-ready="true"]')
         .first()
@@ -327,6 +342,36 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       expect(canvasSize.w).toBeGreaterThan(0);
       expect(canvasSize.h).toBeGreaterThan(0);
 
+      if (!petTag) {
+        expect(await page.locator("[data-pet-usage-heatmap]").count()).toBe(0);
+        await page.getByRole("tab", { name: "Usage", exact: true }).click();
+        await page.locator("[data-pet-usage-heatmap]").waitFor({ state: "visible" });
+        await page.getByRole("tab", { name: "Overview", exact: true }).click();
+
+        // Exercise the actual host stylesheet. Its pop-in animation fills transform
+        // even after the animation ends, so checking inline styles misses regressions.
+        await page.locator("[data-pet-chat]").click();
+        const composer = page.locator("[data-pet-chat-box]");
+        await composer.locator("input").fill("Unsent draft");
+        const anchored = await composer.evaluate(async (form) => {
+          await Promise.all(form.getAnimations().map((a) => a.finished));
+          const hit = form.parentElement!.querySelector("[data-pet-hit]")!.getBoundingClientRect();
+          const box = form.getBoundingClientRect();
+          const center = hit.x + hit.width / 2;
+          return box.bottom <= hit.top && box.left <= center && center <= box.right;
+        });
+        expect(anchored).toBe(true);
+        const quick = composer.locator("[data-pet-quick-care]");
+        await quick.locator("[data-pet-quick-checkin]").click();
+        await quick.getByText("Checked in", { exact: true }).waitFor();
+        await page.locator("[data-pet-checkin]").filter({ hasText: "Checked in" }).waitFor();
+        await quick.locator("[data-pet-quick-feed]").click();
+        await quick.getByText("100%", { exact: true }).waitFor();
+        expect(await composer.locator("input").inputValue()).toBe("Unsent draft");
+        await composer.locator("input").press("Escape");
+        await composer.waitFor({ state: "detached" });
+      }
+
       // 3. Create Pet #2 (Mochi), rename to Mochi2, feed, reload, verify canonical state.
       await page.locator("[data-pet-new-btn]").click();
       await page.locator("[data-pet-creator]").waitFor({ state: "visible", timeout: 20_000 });
@@ -337,6 +382,21 @@ describe("pet e2e against latest published PenguinHarness release", () => {
       await page.locator("[data-pet-actor]").nth(1).waitFor({ state: "attached", timeout: 10_000 });
       expect(await page.locator("[data-pet-actor]").count()).toBe(2);
 
+      if (!petTag) {
+        const roster = page.locator("[data-pet-list]");
+        const sidebar = await roster.boundingBox();
+        const detail = await page.locator('[data-pet-tab="overview"]').boundingBox();
+        expect(sidebar!.x + sidebar!.width).toBeLessThan(detail!.x);
+        for (const name of ["Sakana", "Mochi"]) {
+          const row = roster.locator("[data-pet-switch]").filter({ hasText: name });
+          await row.click();
+          await page
+            .getByRole("heading", { name: new RegExp(name) })
+            .first()
+            .waitFor({ state: "visible" });
+          expect(await row.getAttribute("aria-pressed")).toBe("true");
+        }
+      }
       await page.getByRole("tab", { name: "Settings" }).click();
       const identity = page.locator("[data-pet-identity-card]");
       await identity.waitFor({ state: "visible", timeout: 15_000 });
@@ -365,25 +425,146 @@ describe("pet e2e against latest published PenguinHarness release", () => {
           .sort(),
       ).toEqual(["Mochi2", "Sakana"]);
       expect(stateAfterReload.state.shared?.food).toBe(2);
+      if (!petTag) {
+        expect(stateAfterReload.state.shared).toMatchObject({ checkin: { streak: 1, xp: 10 } });
+        expect(await page.locator("[data-pet-checkin]").isDisabled()).toBe(true);
+      }
 
-      // 4. Danger Zone scoped delete (no ghost resurrection) + full reset to onboarding.
-      await page.getByRole("tab", { name: "Shared & Data" }).click();
-      await page.locator("[data-pet-danger-zone]").waitFor({ state: "visible", timeout: 15_000 });
-      await page.getByRole("checkbox", { name: "Delete pet (Mochi2)" }).click();
-      await page.locator("[data-pet-danger-clean]").click();
-      await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
+      // 4. Observe every cleanup POST, including duplicates that outlive the first response.
+      const stateUrl = `${base}/api/plugins/@penguinharness/pet/state`;
+      const cleanupUrl = `${stateUrl}/cleanup`;
+      const pets = Object.entries(stateAfterReload.state.pets!);
+      const [mochiId] = pets.find(([, pet]) => pet.name === "Mochi2")!;
+      const [sakanaId] = pets.find(([, pet]) => pet.name === "Sakana")!;
+      const petStateOnly = {
+        chatSession: false,
+        petState: true,
+        sharedState: false,
+        driverConfigs: false,
+        downloadedModels: false,
+      };
+      const scopedDelete = { ...petStateOnly, petId: mochiId };
+      const cleanupRequests: unknown[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url() === cleanupUrl) {
+          cleanupRequests.push(request.postDataJSON());
+        }
+      });
+
+      const readState = async () => {
+        const response = await page.request.get(stateUrl);
+        expect(response.status()).toBe(200);
+        const { state } = (await response.json()) as typeof stateAfterReload;
+        return state;
+      };
+      const dialog = page.getByRole("dialog");
+      const confirm = dialog.getByRole("button", { name: /^(Clean|Delete pet)$/ });
+      const openCleanup = async (name: string | RegExp) => {
+        await page.getByRole("tab", { name: "Shared & Data" }).click();
+        const zone = page.locator("[data-pet-danger-zone]");
+        await zone.getByRole("checkbox", { name }).click();
+        await zone.locator("[data-pet-danger-clean]").click();
+        await confirm.waitFor({ state: "visible" });
+      };
+      const confirmCleanup = async () => {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (res) => res.url() === cleanupUrl && res.request().method() === "POST",
+          ),
+          confirm.click(),
+        ]);
+        expect(response.status()).toBe(200);
+        await dialog.waitFor({ state: "hidden" });
+      };
+
+      const deleteMochi = "Delete pet (Mochi2)";
+      if (!petTag) {
+        // Hold the response across both clicks. This 502 never reaches the server.
+        await openCleanup(deleteMochi);
+        const title = dialog.locator("[data-pet-cleanup-title]");
+        await title.waitFor({ state: "visible" });
+        expect(await title.textContent()).toBe("Delete Mochi2?");
+        expect(cleanupRequests).toHaveLength(0);
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(cleanupUrl, async (route) => {
+          await pending;
+          await route.fulfill({ status: 502, contentType: "text/plain", body: "Bad Gateway" });
+        });
+        try {
+          await confirm.dblclick();
+          expect(await confirm.isDisabled()).toBe(true);
+        } finally {
+          release();
+        }
+        await dialog.getByText(/confirm the cleanup/).waitFor({ state: "visible" });
+        expect(await page.getByText("Cleaned 1 item(s)", { exact: true }).count()).toBe(0);
+        expect(Object.keys((await readState()).pets!).sort()).toEqual([mochiId, sakanaId].sort());
+        await page.unroute(cleanupUrl);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator("[data-pet-roster]").waitFor({ state: "visible" });
+        expect(cleanupRequests).toEqual([scopedDelete]);
+        cleanupRequests.length = 0;
+      }
+
+      await openCleanup(deleteMochi);
+      expect(cleanupRequests).toHaveLength(0);
+      await confirmCleanup();
       await page.locator("[data-pet-roster]").waitFor({ state: "hidden", timeout: 15_000 });
-      await page.locator("[data-pet-actor]").nth(1).waitFor({ state: "detached", timeout: 10_000 });
+      const actors = page.locator("[data-pet-actor]");
+      await actors.nth(1).waitFor({ state: "detached", timeout: 10_000 });
+      // Check the next browser read before navigation discards the current stage.
+      const refresh = await page.waitForResponse(
+        (res) => res.url() === stateUrl && res.request().method() === "GET",
+      );
+      expect(refresh.status()).toBe(200);
+      const refreshed = (await refresh.json()) as typeof stateAfterReload;
+      expect(Object.keys(refreshed.state.pets!)).toEqual([sakanaId]);
+      expect(await actors.count()).toBe(1);
+      expect(await actors.first().getAttribute("data-pet-actor")).toBe(sakanaId);
 
-      await page.waitForTimeout(3_500);
-      expect(await page.locator("[data-pet-actor]").count()).toBe(1);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await actors.first().waitFor({ state: "attached" });
+      expect(await actors.count()).toBe(1);
+      expect(await actors.first().getAttribute("data-pet-actor")).toBe(sakanaId);
+      const remaining = await readState();
+      expect(Object.keys(remaining.pets!)).toEqual([sakanaId]);
+      expect(remaining.pets![sakanaId]?.name).toBe("Sakana");
+      expect(remaining).toMatchObject({ activePetId: sakanaId, shared: { food: 2 } });
+      expect(cleanupRequests).toEqual([scopedDelete]);
 
-      await page.getByRole("checkbox", { name: "Reset current pet" }).click();
-      await page.locator("[data-pet-danger-clean]").click();
-      await page.getByRole("dialog").getByRole("button", { name: "Clean", exact: true }).click();
-      await page.locator("[data-pet-onboarding-native]").waitFor({ state: "visible", timeout: 15_000 });
-      await page.locator("[data-pet-actor]").first().waitFor({ state: "detached", timeout: 10_000 });
-      expect(await page.locator("[data-pet-actor]").count()).toBe(0);
+      await openCleanup(/Reset current pet|Delete pet \(Sakana\)/);
+      expect(cleanupRequests).toHaveLength(1);
+      if (petTag) {
+        await confirmCleanup();
+      } else {
+        // The server commits the last deletion, but its response is lost at a gateway.
+        await page.route(cleanupUrl, async (route) => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          await route.fulfill({ status: 502, body: "Bad Gateway" });
+        });
+        await confirm.click();
+        await page.getByText("Deleted Sakana", { exact: true }).waitFor({ state: "visible" });
+        await page.unroute(cleanupUrl);
+      }
+      const onboarding = page.locator("[data-pet-onboarding-native]");
+      await onboarding.waitFor({ state: "visible", timeout: 15_000 });
+      await actors.first().waitFor({ state: "detached", timeout: 10_000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await onboarding.waitFor({ state: "visible" });
+      expect(await actors.count()).toBe(0);
+      const reset = await readState();
+      expect(reset.pets ?? {}).toEqual({});
+      expect(reset).not.toHaveProperty("activePetId");
+      expect(cleanupRequests).toEqual([
+        scopedDelete,
+        petTag && !("petId" in (cleanupRequests[1] as object))
+          ? petStateOnly
+          : { ...petStateOnly, petId: sakanaId },
+      ]);
 
       expect(pageErrors).toEqual([]);
     } catch (err) {

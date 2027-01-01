@@ -1,5 +1,5 @@
 /**
- * The Pet 3-Tab workbench dashboard (`PetPage` for `/pet` and `PetEmbedPage` for `/pet/embed`),
+ * The Pet workbench dashboard (`PetPage` for `/pet` and `PetEmbedPage` for `/pet/embed`),
  * separated cleanly from the desktop stage overlay (`stage-layer.tsx`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,60 +7,174 @@ import {
   Button,
   GlyphIcon,
   ICONS,
+  Notice,
   PageFrame,
-  PageHeader,
-  Pill,
-  Segmented,
   Tabs,
+  Text,
   toastError,
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
 import {
-  MODELS_API,
   fetchPetDoc,
   notifyPetStateUpdated,
   patchPetDoc,
   subscribePetStateUpdated,
 } from "./model-client.js";
 import {
-  FULLNESS_PER_FEED,
   buildMultiPetPatch,
   detectLanguage,
-  displayNameForPet,
   normalizeMultiPet,
   panelStateForPet,
   petRecordAsChatDoc,
   type StoredPetDoc,
 } from "./multi-pet.js";
-import { HabitCard, PET_COPY, StatusCard, UsageCard } from "./panel.js";
+import { StatusCard, type CareAction } from "./growth-card.js";
+import { usePetDay } from "./use-pet-day.js";
+import { HabitCard, PET_COPY, UsageCard } from "./panel.js";
+import { PetAvatar, PetRoster, rosterStyles } from "./pet-roster.js";
+import { requestPetChat } from "./pet-actions.js";
 import { PetCreatorForm } from "./pet-creator.js";
+import { PetSizeControl } from "./pet-size-control.js";
 import {
   AppearanceCard,
   DangerZoneCard,
   PetIdentityCard,
   SharedHabitsCard,
 } from "./settings-cards.js";
-import type { PetLanguage } from "./types.js";
+import type { PanelState, PetLanguage } from "./types.js";
 import { localDay } from "./usage.js";
 
-type WorkbenchTabKey = "overview" | "settings" | "manage";
+type PendingAction = CareAction | "visibility" | "rest" | "settings";
+type WorkbenchTabKey = "overview" | "usage" | "settings" | "manage";
 
 const TAB_COPY = {
   zh: {
     overview: "概览",
+    usage: "用量",
     settings: "设置",
     manage: "共享与数据",
-    newPet: "新建宠物",
-    hiddenMark: "已隐藏",
+    hiddenMark: "已从桌面隐藏",
+    shown: "桌面显示中",
+    choose: "选择形象",
+    noFigure: "尚未选择形象",
+    show: "显示宠物",
+    chat: "对话",
+    chatUnavailable: "暂时无法对话。请在应用内打开宠物工作台后重试。",
+    hide: "隐藏宠物",
+    gestures: "拖动宠物移位，右键打开菜单。",
+    loading: "正在加载宠物…",
+    loadError: "无法加载宠物，请重试。",
+    stale: "无法刷新宠物信息。请先重新加载，再进行修改。",
+    saveError: "保存失败，请重试。",
+    retry: "重新加载",
   },
   en: {
     overview: "Overview",
+    usage: "Usage",
     settings: "Settings",
     manage: "Shared & Data",
-    newPet: "New pet",
-    hiddenMark: "hidden",
+    hiddenMark: "Hidden from desktop",
+    shown: "On desktop",
+    choose: "Choose appearance",
+    noFigure: "No appearance",
+    show: "Show pet",
+    chat: "Chat",
+    chatUnavailable: "Chat is unavailable. Try again in the app with your pet on the desktop.",
+    hide: "Hide pet",
+    gestures: "Drag to move. Right-click for more.",
+    loading: "Loading pets…",
+    loadError: "Couldn’t load pets. Try again.",
+    stale: "Couldn’t refresh pet data. Reload before making changes.",
+    saveError: "Couldn’t save changes. Try again.",
+    retry: "Reload",
   },
 } as const;
+
+function DesktopActions({
+  state,
+  disabled,
+  pending,
+  canChat,
+  onVisibleChange,
+  onToggleRest,
+  needsFigure,
+  onChoose,
+}: {
+  state: PanelState;
+  disabled: boolean;
+  pending?: PendingAction;
+  canChat: boolean;
+  onVisibleChange(visible: boolean): void;
+  onToggleRest(): void;
+  needsFigure: boolean;
+  onChoose(): void;
+}) {
+  const [unavailable, setUnavailable] = useState(false);
+  const tabCopy = TAB_COPY[state.language];
+  const copy = PET_COPY[state.language];
+  if (needsFigure || !state.visible)
+    return (
+      <div data-pet-actions>
+        <Button
+          variant="primary"
+          disabled={disabled}
+          loading={pending === "visibility"}
+          data-pet-visibility={needsFigure ? undefined : ""}
+          leading={<GlyphIcon d={needsFigure ? ICONS.plus : ICONS.eye} size={17} />}
+          onClick={() => (needsFigure ? onChoose() : onVisibleChange(true))}
+        >
+          {needsFigure ? tabCopy.choose : tabCopy.show}
+        </Button>
+      </div>
+    );
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2"
+      data-pet-actions
+      title={state.visible ? tabCopy.gestures : undefined}
+    >
+      <Button
+        data-pet-chat
+        variant="primary"
+        size="sm"
+        leading={<GlyphIcon d={ICONS.bubbleLines} size={15} />}
+        disabled={!canChat}
+        onClick={() => {
+          setUnavailable(!requestPetChat(state.petId));
+        }}
+      >
+        {tabCopy.chat}
+      </Button>
+      <Button
+        data-pet-rest
+        loading={pending === "rest"}
+        variant="secondary"
+        size="sm"
+        leading={<GlyphIcon d={state.resting ? ICONS.sun : ICONS.moon} size={15} />}
+        disabled={disabled}
+        onClick={onToggleRest}
+      >
+        {state.resting ? copy.menuWake : copy.menuRest}
+      </Button>
+      <Button
+        data-pet-visibility
+        loading={pending === "visibility"}
+        variant="ghost"
+        size="sm"
+        leading={<GlyphIcon d={ICONS.eyeOff} size={15} />}
+        disabled={disabled}
+        onClick={() => onVisibleChange(false)}
+      >
+        {tabCopy.hide}
+      </Button>
+      {unavailable ? (
+        <Notice tone="danger" variant="inline" role="alert">
+          {tabCopy.chatUnavailable}
+        </Notice>
+      ) : null}
+    </div>
+  );
+}
 
 function PetDashboard({
   embedded,
@@ -73,93 +187,143 @@ function PetDashboard({
   initialAgentId?: string;
   initialPetId?: string;
 }) {
-  const [doc, setDoc] = useState<StoredPetDoc>({});
-  const [loaded, setLoaded] = useState(false);
-  const docRef = useRef<StoredPetDoc>(doc);
-  docRef.current = doc;
+  const [doc, setDoc] = useState<StoredPetDoc | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [pending, setPending] = useState<{ id: string; action: PendingAction }>();
+  const writing = useRef(false);
+  usePetDay();
   const docEpochRef = useRef(0);
-
+  const lastWriteId = useRef<string | null>(null);
   const [language, setLanguage] = useState<PetLanguage>(detectLanguage);
   const [activeTab, setActiveTab] = useState<WorkbenchTabKey>("overview");
   const [createOpen, setCreateOpen] = useState(false);
-  const [brokenThumbUrl, setBrokenThumbUrl] = useState<string | null>(null);
 
   const [selectedPetId, setSelectedPetId] = useState<string | null>(initialPetId ?? null);
 
+  const refresh = useCallback(async () => {
+    const epoch = ++docEpochRef.current;
+    const remote = await fetchPetDoc();
+    if (epoch !== docEpochRef.current) return;
+    setLoadFailed(remote === null);
+    if (remote !== null) setDoc(remote);
+  }, []);
+
   useEffect(() => {
-    let cancelled = false;
-    const refresh = () => {
-      const epoch = ++docEpochRef.current;
-      void fetchPetDoc().then((remote) => {
-        if (!cancelled) {
-          if (remote !== null && epoch === docEpochRef.current) setDoc(remote);
-          setLoaded(true);
-        }
-      });
-    };
-    refresh();
+    void refresh();
     const langObs = new MutationObserver(() => setLanguage(detectLanguage()));
     langObs.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-    const unsubscribe = subscribePetStateUpdated(refresh);
+    const unsubscribe = subscribePetStateUpdated(({ id }) => {
+      if (id !== lastWriteId.current) void refresh();
+    });
     return () => {
-      cancelled = true;
+      docEpochRef.current += 1;
       langObs.disconnect();
       unsubscribe();
     };
-  }, []);
+  }, [refresh]);
 
-  const applyPatch = useCallback(
-    async (
-      petId: string,
-      changes: {
-        pet?: Record<string, unknown>;
-        mood?: Record<string, unknown>;
-        shared?: Record<string, unknown>;
-        makeActive?: boolean;
-      },
-    ) => {
+  const tabCopy = TAB_COPY[language];
+  const copy = PET_COPY[language];
+
+  // Creation, cleanup and PATCH return full snapshots. Discard older refreshes,
+  // including any started by stage notifications while the write was pending.
+  function acceptSnapshot(next: StoredPetDoc) {
+    docEpochRef.current += 1;
+    setDoc(next);
+    setLoadFailed(false);
+  }
+
+  async function applyPatch(
+    petId: string,
+    changes: Parameters<typeof buildMultiPetPatch>[1],
+    action: PendingAction = "settings",
+  ) {
+    if (writing.current || loadFailed) return;
+    writing.current = true;
+    setPending({ id: petId, action });
+    try {
       docEpochRef.current += 1;
-      const payload = buildMultiPetPatch(petId, changes);
-      const next = await patchPetDoc(payload);
-      if (next !== null) {
-        docEpochRef.current += 1;
-        setDoc(next);
-        notifyPetStateUpdated();
-        return next;
+      const next = await patchPetDoc(buildMultiPetPatch(petId, changes));
+      if (next === null) {
+        toastError(tabCopy.saveError);
+        // A lost response doesn't tell us whether the write reached the server.
+        await refresh();
+      } else {
+        acceptSnapshot(next);
+        lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
       }
-      toastError(language === "zh" ? "保存失败，请稍后重试。" : "Failed to save changes.");
-      return null;
-    },
-    [language],
+    } finally {
+      writing.current = false;
+      setPending(undefined);
+    }
+  }
+
+  const loadError = loadFailed && (
+    <Notice tone="danger" role="alert" retry={{ label: tabCopy.retry, onClick: refresh }}>
+      {doc ? tabCopy.stale : tabCopy.loadError}
+    </Notice>
   );
 
-  const pool = normalizeMultiPet(doc);
-  const tabCopy = TAB_COPY[language] ?? TAB_COPY.zh;
-  const copy = PET_COPY[language] ?? PET_COPY.zh;
-
-  if (!loaded) {
-    return <PageFrame contentClassName="space-y-4">{null}</PageFrame>;
+  if (doc === null) {
+    return (
+      <PageFrame width="xl">
+        {loadError || (
+          <div data-pet-workbench data-pet-loading role="status" aria-busy="true">
+            <style>{rosterStyles}</style>
+            <div data-pet-columns>
+              <div data-pet-sidebar aria-hidden="true">
+                {[20, 30, 60].map((height) => (
+                  <div key={height} className="rounded-lg bg-surface-muted" style={{ height }} />
+                ))}
+              </div>
+              <div style={{ display: "grid", gap: 14 }}>
+                <div className="flex items-center gap-3">
+                  <div data-pet-scene aria-hidden="true" />
+                  <Text variant="small">{tabCopy.loading}</Text>
+                </div>
+                {[36, 178, 128].map((height) => (
+                  <div
+                    key={height}
+                    aria-hidden="true"
+                    className="rounded-lg bg-surface-muted"
+                    style={{ height }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </PageFrame>
+    );
   }
+
+  const pool = normalizeMultiPet(doc);
+  const readOnly = !!pending || loadFailed;
 
   if (pool.pets.length === 0 || createOpen) {
     const isFirst = pool.pets.length === 0;
-    const fallbackPet = pool.pets[0];
+    const fallbackPet =
+      pool.pets.find((p) => p.id === (selectedPetId ?? initialPetId ?? pool.activePetId)) ??
+      pool.pets[0];
     return (
-      <PageFrame contentClassName="space-y-4">
-        <PetCreatorForm
-          doc={doc}
-          language={language}
-          mode={isFirst ? "onboarding" : "new"}
-          defaultProjectId={initialProjectId ?? fallbackPet?.projectId}
-          defaultAgentId={initialAgentId ?? fallbackPet?.agentId}
-          onCancel={isFirst ? undefined : () => setCreateOpen(false)}
-          onCreated={(petId, nextDoc) => {
-            setDoc(nextDoc);
-            setSelectedPetId(petId);
-            setCreateOpen(false);
-            setActiveTab("overview");
-          }}
-        />
+      <PageFrame key="creator" width="xl" contentClassName="space-y-4">
+        {loadError}
+        <div inert={readOnly}>
+          <PetCreatorForm
+            doc={doc}
+            language={language}
+            mode={isFirst ? "onboarding" : "new"}
+            defaultProjectId={initialProjectId ?? fallbackPet?.projectId}
+            defaultAgentId={initialAgentId ?? fallbackPet?.agentId}
+            onCancel={isFirst ? undefined : () => setCreateOpen(false)}
+            onCreated={(petId, nextDoc) => {
+              acceptSnapshot(nextDoc);
+              setSelectedPetId(petId);
+              setCreateOpen(false);
+              setActiveTab("overview");
+            }}
+          />
+        </div>
       </PageFrame>
     );
   }
@@ -182,205 +346,209 @@ function PetDashboard({
     menuAt: null,
     language,
   });
+  const needsFigure = matchedPet.figure?.driver === "none";
   const moodText = copy.moods[state.doing] ?? state.doing;
-  const headerThumbUrl =
-    typeof matchedPet.figure?.modelId === "string" && matchedPet.figure.modelId.trim() !== ""
-      ? `${MODELS_API}/preview?model=${encodeURIComponent(matchedPet.figure.modelId)}`
-      : null;
+  const currentAction = pending?.id === state.petId ? pending.action : undefined;
+  const setVisible = (visible: boolean) =>
+    void applyPatch(state.petId, { pet: { visible } }, "visibility");
 
   return (
-    <PageFrame contentClassName="space-y-6">
-      <PageHeader
-        media={
-          headerThumbUrl && brokenThumbUrl !== headerThumbUrl ? (
-            <div
-              className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-inset p-1"
-              style={{ width: "40px", height: "40px" }}
-            >
-              <img
-                src={headerThumbUrl}
-                alt={state.name}
-                onError={() => setBrokenThumbUrl(headerThumbUrl)}
-                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+    <PageFrame width="xl">
+      <div data-pet-workbench>
+        <style>{rosterStyles}</style>
+        <div data-pet-columns>
+          <PetRoster
+            pets={pool.pets}
+            language={language}
+            selected={state.petId}
+            disabled={readOnly}
+            onSelect={setSelectedPetId}
+            visibilityPending={pending?.action === "visibility" ? pending.id : undefined}
+            onVisibility={(id, visible) => void applyPatch(id, { pet: { visible } }, "visibility")}
+            onCreate={() => setCreateOpen(true)}
+          />
+          <div className="min-w-0 space-y-4" data-pet-detail>
+            {loadError}
+            <header data-pet-profile>
+              <div data-pet-identity>
+                <PetAvatar pet={matchedPet} name={state.name} size={84} portrait />
+                <div style={{ minWidth: 0 }}>
+                  <h1 title={state.name}>{state.name}</h1>
+                  <div data-pet-presence={state.visible && !needsFigure ? "shown" : "hidden"}>
+                    {needsFigure
+                      ? tabCopy.noFigure
+                      : state.visible
+                        ? tabCopy.shown + " · " + moodText
+                        : tabCopy.hiddenMark}
+                  </div>
+                </div>
+              </div>
+              <DesktopActions
+                key={state.petId + ":" + state.visible}
+                state={state}
+                disabled={readOnly}
+                pending={currentAction}
+                canChat={!loadFailed && currentAction !== "visibility"}
+                needsFigure={needsFigure}
+                onChoose={() => setActiveTab("settings")}
+                onVisibleChange={setVisible}
+                onToggleRest={() =>
+                  void applyPatch(
+                    state.petId,
+                    {
+                      mood: { doing: state.resting ? "idle" : "sleep" },
+                    },
+                    "rest",
+                  )
+                }
               />
-            </div>
-          ) : undefined
-        }
-        title={
-          <span className="flex items-center gap-2">
-            <span>{state.name}</span>
-            <Pill tone={state.resting ? "neutral" : "info"}>{moodText}</Pill>
-          </span>
-        }
-        actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            leading={<GlyphIcon d={ICONS.plus} size={13} />}
-            data-pet-new-btn
-            onClick={() => setCreateOpen(true)}
-          >
-            {tabCopy.newPet}
-          </Button>
-        }
-      />
-
-      {pool.pets.length > 1 && (
-        <div data-pet-roster>
-          {pool.pets.length <= 5 ? (
-            <Segmented
-              cols={pool.pets.length as 2 | 3 | 4 | 5}
-              value={matchedPet.id}
-              onChange={(id) => setSelectedPetId(id)}
-              options={pool.pets.map((p) => {
-                const label = displayNameForPet(p, language);
-                const suffix = [
-                  p.agentId || null,
-                  p.visible === false ? tabCopy.hiddenMark : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-                return {
-                  value: p.id,
-                  label: suffix ? `${label} · ${suffix}` : label,
-                  shortLabel: label,
-                };
-              })}
+            </header>
+            <Tabs<WorkbenchTabKey>
+              items={[
+                { key: "overview", label: tabCopy.overview },
+                { key: "usage", label: tabCopy.usage },
+                { key: "settings", label: tabCopy.settings },
+                { key: "manage", label: tabCopy.manage },
+              ]}
+              active={activeTab}
+              onChange={setActiveTab}
             />
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {pool.pets.map((p) => {
-                const active = p.id === matchedPet.id;
-                const label = displayNameForPet(p, language);
-                return (
-                  <Button
-                    key={p.id}
-                    size="sm"
-                    variant={active ? "primary" : "secondary"}
-                    onClick={() => setSelectedPetId(p.id)}
+
+            {activeTab === "overview" && (
+              <div
+                data-pet-tab="overview"
+                style={{ containerType: "inline-size", containerName: "pet-overview" }}
+              >
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 12 }}>
+                  <StatusCard
+                    disabled={readOnly}
+                    pending={
+                      currentAction === "feed" ||
+                      currentAction === "checkin" ||
+                      currentAction === "buy"
+                        ? currentAction
+                        : undefined
+                    }
+                    state={state}
+                    copy={copy}
+                    onFeed={() =>
+                      void applyPatch(state.petId, { shared: { feedPetId: state.petId } }, "feed")
+                    }
+                    onCheckIn={() =>
+                      void applyPatch(
+                        state.petId,
+                        { shared: { checkInDay: localDay(new Date()) } },
+                        "checkin",
+                      )
+                    }
+                    onBuyFood={() =>
+                      void applyPatch(state.petId, { shared: { buyFood: 1 } }, "buy")
+                    }
+                  />
+                  <HabitCard
+                    state={state}
+                    copy={copy}
+                    onAreaChange={(area) =>
+                      void applyPatch(matchedPet.id, {
+                        pet: { area: area === "shared" ? null : area },
+                      })
+                    }
+                    onTalkChange={(talk) =>
+                      void applyPatch(matchedPet.id, {
+                        pet: { talk: talk === "shared" ? null : talk },
+                      })
+                    }
+                    onSharedHabitChange={(patch) =>
+                      void applyPatch(matchedPet.id, { shared: patch })
+                    }
+                    disabled={readOnly}
+                    onEditDefaults={() => setActiveTab("manage")}
                   >
-                    {label}
-                    {p.agentId ? ` · ${p.agentId}` : ""}
-                    {p.visible === false ? ` (${tabCopy.hiddenMark})` : ""}
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                    <PetSizeControl petId={state.petId} language={language} />
+                  </HabitCard>
+                </div>
+              </div>
+            )}
 
-      <Tabs<WorkbenchTabKey>
-        items={[
-          { key: "overview", label: tabCopy.overview },
-          { key: "settings", label: tabCopy.settings },
-          { key: "manage", label: tabCopy.manage },
-        ]}
-        active={activeTab}
-        onChange={setActiveTab}
-      />
+            {activeTab === "usage" && (
+              <div data-pet-tab="usage">
+                <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
+              </div>
+            )}
 
-      {activeTab === "overview" && (
-        <div data-pet-tab="overview" className="space-y-4">
-          <StatusCard
-            state={state}
-            copy={copy}
-            onFeed={() => {
-              if (state.food < 1) return;
-              void applyPatch(matchedPet.id, {
-                pet: { fullness: Math.min(100, state.fullness + FULLNESS_PER_FEED) },
-                mood: { doing: "eat" },
-                shared: { food: state.food - 1 },
-              });
-            }}
-            onCheckIn={() => {
-              if (state.checkedInToday) return;
-              const today = localDay(new Date());
-              void applyPatch(matchedPet.id, {
-                shared: {
-                  food: state.food + 1,
-                  checkin: { last: today, streak: state.streak + 1 },
-                },
-              });
-            }}
-            onBuyFood={() => {
-              if (state.coins < 1) return;
-              void applyPatch(matchedPet.id, {
-                shared: { buyFood: 1 },
-              });
-            }}
-          />
-          <UsageCard open={true} copy={copy} weeks={embedded ? 36 : 52} />
-        </div>
-      )}
+            {activeTab === "settings" && (
+              <div data-pet-tab="settings" className="space-y-6" inert={readOnly}>
+                <PetIdentityCard
+                  state={state}
+                  open={true}
+                  onRename={(nextName) => {
+                    const key = figureNameKey(matchedPet.figure);
+                    void applyPatch(matchedPet.id, {
+                      pet: {
+                        name: nextName,
+                        figureNames: { ...(matchedPet.figureNames ?? {}), [key]: nextName },
+                      },
+                      makeActive: true,
+                    });
+                  }}
+                  onAgentChange={(projectId, agentId) =>
+                    void applyPatch(matchedPet.id, {
+                      pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null },
+                      makeActive: true,
+                    })
+                  }
+                  onVisibleChange={setVisible}
+                />
+                <AppearanceCard
+                  state={state}
+                  open={true}
+                  onFigureChange={async (figure) => {
+                    const nextName = resolveFigureName(
+                      petRecordAsChatDoc(matchedPet),
+                      figure,
+                      language,
+                    );
+                    await applyPatch(matchedPet.id, {
+                      pet: {
+                        figure,
+                        ...(needsFigure && figure.driver !== "none" ? { visible: true } : {}),
+                        name: nextName,
+                        chatSessionId: null,
+                        chatFigureKey: null,
+                      },
+                      makeActive: true,
+                    });
+                  }}
+                />
+              </div>
+            )}
 
-      {activeTab === "settings" && (
-        <div data-pet-tab="settings" className="space-y-6">
-          <PetIdentityCard
-            state={state}
-            open={true}
-            onRename={(nextName) => {
-              const key = figureNameKey(matchedPet.figure);
-              void applyPatch(matchedPet.id, {
-                pet: {
-                  name: nextName,
-                  figureNames: { ...(matchedPet.figureNames ?? {}), [key]: nextName },
-                },
-                makeActive: true,
-              });
-            }}
-            onAgentChange={(projectId, agentId) =>
-              void applyPatch(matchedPet.id, {
-                pet: { projectId, agentId, chatSessionId: null, chatFigureKey: null },
-                makeActive: true,
-              })
-            }
-            onVisibleChange={(visible) => void applyPatch(matchedPet.id, { pet: { visible } })}
-          />
-          <AppearanceCard
-            state={state}
-            open={true}
-            onFigureChange={async (figure) => {
-              const nextName = resolveFigureName(petRecordAsChatDoc(matchedPet), figure, language);
-              await applyPatch(matchedPet.id, {
-                pet: { figure, name: nextName, chatSessionId: null, chatFigureKey: null },
-                makeActive: true,
-              });
-            }}
-          />
-          <HabitCard
-            state={state}
-            copy={copy}
-            onAreaChange={(area) =>
-              void applyPatch(matchedPet.id, { pet: { area: area === "shared" ? null : area } })
-            }
-            onTalkChange={(talk) =>
-              void applyPatch(matchedPet.id, { pet: { talk: talk === "shared" ? null : talk } })
-            }
-            onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
-          />
+            {activeTab === "manage" && (
+              <div data-pet-tab="manage" className="space-y-6" inert={readOnly}>
+                <SharedHabitsCard
+                  state={state}
+                  onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
+                />
+                <DangerZoneCard
+                  key={state.petId}
+                  state={state}
+                  open={true}
+                  onCleaned={(nextDoc) => {
+                    acceptSnapshot(nextDoc);
+                    const nextPool = normalizeMultiPet(nextDoc);
+                    setSelectedPetId(
+                      nextPool.pets.some((p) => p.id === state.petId)
+                        ? state.petId
+                        : nextPool.activePetId,
+                    );
+                    if (!nextPool.pets.some((p) => p.id === state.petId)) setActiveTab("overview");
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
-      )}
-
-      {activeTab === "manage" && (
-        <div data-pet-tab="manage" className="space-y-6">
-          <SharedHabitsCard
-            state={state}
-            onSharedHabitChange={(patch) => void applyPatch(matchedPet.id, { shared: patch })}
-          />
-          <DangerZoneCard
-            state={state}
-            open={true}
-            onCleaned={(nextState) => {
-              const nextDoc = nextState as StoredPetDoc;
-              setDoc(nextDoc);
-              const nextPool = normalizeMultiPet(nextDoc);
-              setSelectedPetId(nextPool.activePetId);
-              notifyPetStateUpdated();
-            }}
-          />
-        </div>
-      )}
+      </div>
     </PageFrame>
   );
 }
