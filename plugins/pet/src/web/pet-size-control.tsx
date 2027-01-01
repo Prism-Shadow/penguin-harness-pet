@@ -49,15 +49,46 @@ export function usePetSize(petId: string) {
   return { size, change };
 }
 
+const sizeStyles = `
+  [data-pet-size] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label reset" "slider slider";
+    align-items: center;
+    min-width: 0;
+    column-gap: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  [data-pet-size-track] {
+    grid-area: slider;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-height: 30px;
+  }
+  @container pet-habits (300px <= width < 600px) {
+    [data-pet-preferences] [data-pet-size] {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "label slider reset";
+      column-gap: 12px;
+    }
+  }
+`;
+
 export function PetSizeControl({ petId, language }: { petId: string; language: PetLanguage }) {
   const { size, change } = usePetSize(petId);
   const id = useId();
   return (
-    <div data-pet-size className="flex min-w-0 flex-col gap-1">
-      <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-medium text-fg" htmlFor={id}>
-          {language === "zh" ? "宠物大小" : "Pet size"}
-        </label>
+    <div data-pet-size>
+      <style>{sizeStyles}</style>
+      <label className="text-xs font-medium text-fg" htmlFor={id} style={{ gridArea: "label" }}>
+        {language === "zh" ? "宠物大小" : "Pet size"}
+      </label>
+      <div data-pet-size-track>
+        <Slider id={id} min={MIN} max={MAX} step={5} unit="%" value={size} onChange={change} />
+      </div>
+      <div style={{ gridArea: "reset" }}>
         <Button
           type="button"
           size="xs"
@@ -68,7 +99,6 @@ export function PetSizeControl({ petId, language }: { petId: string; language: P
           {language === "zh" ? "重置" : "Reset"}
         </Button>
       </div>
-      <Slider id={id} min={MIN} max={MAX} step={5} unit="%" value={size} onChange={change} />
     </div>
   );
 }
