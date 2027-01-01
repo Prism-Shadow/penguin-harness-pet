@@ -50,8 +50,8 @@ export function formatTokens(tokens: number): string {
   return String(Math.round(tokens));
 }
 
-async function projectIds(): Promise<string[]> {
-  const res = await fetch(API, { credentials: "same-origin" });
+async function projectIds(signal: AbortSignal): Promise<string[]> {
+  const res = await fetch(API, { credentials: "same-origin", signal });
   if (!res.ok) throw new Error(`/api/projects answered ${res.status}`);
   const body = (await res.json()) as { projects?: Array<{ projectId?: unknown }> };
   return (body.projects ?? [])
@@ -97,11 +97,13 @@ export function readDailyUsage(weeks: number): Promise<DayUsage[]> {
 
 async function loadDailyUsage(days: DayUsage[], query: string): Promise<DayUsage[]> {
   const totals = new Map<string, number>();
-  for (const id of await projectIds()) {
+  const signal = AbortSignal.timeout(20000);
+  for (const id of await projectIds(signal)) {
     const res = await fetch(`${API}/${encodeURIComponent(id)}/usage?${query}`, {
       credentials: "same-origin",
+      signal,
     });
-    if (!res.ok) continue;
+    if (!res.ok) throw new Error("Usage request failed");
     const body = (await res.json()) as { series?: SeriesPoint[] };
     for (const point of body.series ?? []) {
       if (typeof point.bucket !== "string" || typeof point.total !== "number") continue;
@@ -119,4 +121,37 @@ export function heatLevel(tokens: number, busiest: number): 0 | 1 | 2 | 3 | 4 {
   if (share <= 0.5) return 2;
   if (share <= 0.75) return 3;
   return 4;
+}
+
+/** The project list contains IDs only. Lifetime totals are independent of the chart range. */
+export async function readTotalTokens(): Promise<number | null> {
+  try {
+    const signal = AbortSignal.timeout(15000);
+    const ids = Array.from(new Set(await projectIds(signal)));
+    let total = 0;
+    // Keep this background request bounded regardless of the number of projects or pets.
+    for (let i = 0; i < ids.length; i += 4) {
+      const counts = await Promise.all(
+        ids.slice(i, i + 4).map(async (id) => {
+          const res = await fetch(`${API}/${encodeURIComponent(id)}/usage/model-totals`, {
+            credentials: "same-origin",
+            signal,
+          });
+          if (!res.ok) throw new Error("Usage totals unavailable");
+          const data = (await res.json()) as { totals?: { tokens: number }[] };
+          if (!Array.isArray(data.totals)) throw new Error("Missing usage totals");
+          return data.totals.reduce((sum, row) => {
+            if (!Number.isSafeInteger(row.tokens) || row.tokens < 0)
+              throw new Error("Invalid token count");
+            return sum + row.tokens;
+          }, 0);
+        }),
+      );
+      total += counts.reduce((sum, count) => sum + count, 0);
+    }
+    return Number.isSafeInteger(total) ? total : null;
+  } catch {
+    // A partial count cannot advance the shared balance. Retry at the next scheduled read.
+    return null;
+  }
 }

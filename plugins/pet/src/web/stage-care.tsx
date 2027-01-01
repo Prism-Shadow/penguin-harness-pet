@@ -13,15 +13,15 @@ const labels = {
     growth: "Level progress",
     breakdown: (g: PanelState["growth"]) =>
       `${g.total} XP total · ${g.tokenXp} from tokens · ${g.checkinXp} from check-ins`,
-    reward: (xp: number) => `Check in +1 food · +${xp} XP`,
+    reward: (xp: number) => `Check in +1 portion · +${xp} XP`,
     feed: (amount: number) => `Feed +${amount}`,
   },
   zh: {
     level: (n: number) => `${n} 级`,
     growth: "升级进度",
     breakdown: (g: PanelState["growth"]) =>
-      `共 ${g.total} XP · Token ${g.tokenXp} XP · 签到 ${g.checkinXp} XP`,
-    reward: (xp: number) => `签到 +1 份口粮 · +${xp} XP`,
+      `共 ${g.total} 点 · Token ${g.tokenXp} 点 · 签到 ${g.checkinXp} 点`,
+    reward: (xp: number) => `签到 +1 份口粮 · +${xp} 点`,
     feed: (amount: number) => `喂食 +${amount}`,
   },
 };
@@ -54,7 +54,9 @@ export function StageCare({
           {name}
         </span>
         <Pill>{text.level(growth.level)}</Pill>
-        <span className="ml-auto shrink-0 text-fg-muted">{growth.progress} / 100 XP</span>
+        <span className="ml-auto shrink-0 text-fg-muted">
+          {growth.progress} / 100 {language === "zh" ? "点" : "XP"}
+        </span>
       </div>
       <div
         role="progressbar"

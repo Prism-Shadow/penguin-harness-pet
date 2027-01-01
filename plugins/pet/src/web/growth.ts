@@ -12,8 +12,10 @@ function whole(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
+export const TOKENS_PER_XP = 10_000;
+
 export function petGrowth(mined: number, checkinXp: number): Growth {
-  const tokenXp = Math.floor(whole(mined) / 10_000);
+  const tokenXp = Math.floor(whole(mined) / TOKENS_PER_XP);
   const earned = whole(checkinXp);
   const total = tokenXp + earned;
   return {

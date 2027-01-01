@@ -10,6 +10,7 @@ import {
   heatLevel,
   localDay,
   readDailyUsage,
+  readTotalTokens,
   weekStart,
 } from "../src/web/usage.js";
 
@@ -80,5 +81,46 @@ describe("daily usage requests", () => {
     );
     await expect(readDailyUsage(1)).rejects.toThrow("503");
     await expect(readDailyUsage(1)).resolves.toEqual(expect.any(Array));
+  });
+});
+
+describe("lifetime token growth", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it("sums all models once per project without querying the chart", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url === "/api/projects")
+        return Response.json({
+          projects: [{ projectId: "a" }, { projectId: "a" }, { projectId: "b" }],
+        });
+      if (url === "/api/projects/a/usage/model-totals")
+        return Response.json({ totals: [{ tokens: 5000 }, { tokens: 8000 }] });
+      if (url === "/api/projects/b/usage/model-totals")
+        return Response.json({ totals: [{ tokens: 9000 }] });
+      throw new Error("Unexpected request");
+    });
+    vi.stubGlobal("fetch", fetch);
+    expect(await readTotalTokens()).toBe(22000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it("does not award a partial sync after errors or malformed counters", async () => {
+    for (const response of [
+      new Response(null, { status: 503 }),
+      Response.json({ totals: [{ tokens: -1 }] }),
+      Response.json({}),
+    ]) {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockResolvedValueOnce(
+            Response.json({ projects: [{ projectId: "a" }, { projectId: "b" }] }),
+          )
+          .mockResolvedValueOnce(Response.json({ totals: [{ tokens: 10000 }] }))
+          .mockResolvedValueOnce(response),
+      );
+      expect(await readTotalTokens()).toBeNull();
+    }
   });
 });

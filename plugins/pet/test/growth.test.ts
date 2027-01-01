@@ -169,3 +169,10 @@ describe("atomic feeding", () => {
     expect(mergePetState(state, direct)).toEqual(direct);
   });
 });
+
+it("carries small token increments across refreshes without overpaying", () => {
+  let state: PetState = {};
+  for (const mineTokens of [3500, 7000, 9999, 10000, 13000, 17000, 20000, 20000])
+    state = mergePetState(state, { shared: { mineTokens } });
+  expect(state.shared).toMatchObject({ mined: 20000, coins: 0.02 });
+});

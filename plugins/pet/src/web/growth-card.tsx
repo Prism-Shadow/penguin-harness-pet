@@ -9,16 +9,17 @@ const labels = {
   zh: {
     level: (n: number) => `等级 ${n}`,
     growth: "成长值",
+    unit: "点",
     rules: "成长明细",
     collapse: "收起",
     feed: (n: number) => `喂食 +${n}`,
     next: (n: number) => `距升级还差 ${n} 点`,
     total: (n: string) => `累计 ${n} 点`,
     sources: "所有宠物共享成长值，每 100 点升一级。断签后保留已获得的成长值。",
-    tokens: "每 1 万 Token 得 1 点",
+    tokens: "所有可访问项目每 1 万 Token 得 1 点",
     daily: "每天签到得 10 点和 1 份口粮",
     bonus: "每连续 7 天额外得 30 点",
-    week: "第 7 天额外 +30",
+    week: "第 7 天额外 +30 点",
     sign: "签到",
     reward: (n: number) => `+${n} 点 · +1 份口粮`,
     wallet: "共享库存",
@@ -31,6 +32,7 @@ const labels = {
   en: {
     level: (n: number) => `Level ${n}`,
     growth: "Growth",
+    unit: "XP",
     rules: "XP details",
     collapse: "Less",
     feed: (n: number) => `Feed +${n}`,
@@ -38,12 +40,12 @@ const labels = {
     total: (n: string) => `${n} XP earned`,
     sources:
       "All pets share growth. Every 100 XP earns a level. Missing a day resets only the streak.",
-    tokens: "1 XP per 10,000 tokens",
+    tokens: "1 XP per 10,000 tokens across accessible projects",
     daily: "10 XP and 1 portion per check-in",
     bonus: "30 bonus XP every 7 days in a row",
-    week: "Day 7 bonus +30",
+    week: "Day 7 +30 XP",
     sign: "Check in",
-    reward: (n: number) => `+${n} XP · +1 food`,
+    reward: (n: number) => `+${n} XP · +1 portion`,
     wallet: "Shared supplies",
     shop: "Buy 2 (1 coin)",
     food: (n: number) => (n === 1 ? "1 portion" : `${n} portions`),
@@ -217,11 +219,15 @@ export function StatusCard({
         <div data-breakdown>
           <div data-line>
             <strong>{text.tokens}</strong>
-            <span>{pretty(growth.tokenXp)} XP</span>
+            <span>
+              {pretty(growth.tokenXp)} {text.unit}
+            </span>
           </div>
           <div data-line>
             <strong>{text.daily}</strong>
-            <span>{pretty(growth.checkinXp)} XP</span>
+            <span>
+              {pretty(growth.checkinXp)} {text.unit}
+            </span>
           </div>
           <span data-muted>
             {text.bonus} · {text.sources}
@@ -236,7 +242,7 @@ export function StatusCard({
           <div data-fullness>
             <div data-line>
               <span>{copy.fullnessLabel}</span>
-              <strong>{fullness}</strong>
+              <strong>{fullness}%</strong>
             </div>
             <Meter food label={copy.fullnessLabel} value={fullness} />
           </div>

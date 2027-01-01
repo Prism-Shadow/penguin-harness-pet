@@ -4,7 +4,7 @@
  * JSON document per package in the server's shared settings store
  * (key `plugin-state:@penguinharness/pet`); this module owns its shape and its merge.
  */
-import { checkinReward, checkinStatus, isCheckinDay } from "../web/growth.js";
+import { TOKENS_PER_XP, checkinReward, checkinStatus, isCheckinDay } from "../web/growth.js";
 
 /**
  * Shared configuration and pantry state inherited across all raised pets on this server.
@@ -204,7 +204,10 @@ export function mergePetState(
           Number.isFinite(mineTokens) &&
           mineTokens > prevMined
         ) {
-          const deltaCoins = (mineTokens - prevMined) / 1_000_000;
+          // Each whole token XP also earns one hundredth of a coin. Rounding the
+          // difference instead would lose small sessions at every synchronization.
+          const deltaCoins =
+            (Math.floor(mineTokens / TOKENS_PER_XP) - Math.floor(prevMined / TOKENS_PER_XP)) / 100;
           coins = amountOf(coins + deltaCoins, false) ?? coins;
           mergedShared.mined = mineTokens;
           mergedShared.coins = coins;

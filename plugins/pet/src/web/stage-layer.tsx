@@ -19,7 +19,6 @@ import {
   type PetStage,
 } from "./contract.js";
 import {
-  PROJECTS_API,
   fetchPetDoc,
   notifyPetStateUpdated,
   patchPetDoc,
@@ -50,7 +49,7 @@ import { scaleFigure } from "./stage-geometry.js";
 import { createSurfacePainter } from "./stage-surfaces.js";
 import { PET_COPY, PetMenu } from "./panel.js";
 import type { PanelState, PetLanguage, PetMenuCallbacks } from "./types.js";
-import { localDay } from "./usage.js";
+import { localDay, readTotalTokens } from "./usage.js";
 import { usePetDay } from "./use-pet-day.js";
 import { usePetDrag } from "./use-pet-drag.js";
 
@@ -76,29 +75,6 @@ function spaNavigate(url: string): void {
 
 function openWorkbenchForPet(pet: PetRecord): void {
   spaNavigate(`/pet?petId=${encodeURIComponent(pet.id)}`);
-}
-
-async function readTotalTokens(): Promise<number | null> {
-  try {
-    const res = await fetch(PROJECTS_API, { credentials: "same-origin" });
-    if (!res.ok) return null;
-    const body = (await res.json()) as {
-      projects?: Array<{ totalTokens?: unknown }>;
-    };
-    let sum = 0;
-    for (const p of body.projects ?? []) {
-      if (
-        typeof p.totalTokens === "number" &&
-        Number.isFinite(p.totalTokens) &&
-        p.totalTokens > 0
-      ) {
-        sum += p.totalTokens;
-      }
-    }
-    return sum;
-  } catch {
-    return null;
-  }
 }
 
 function stableJson(value: unknown): string {
@@ -941,42 +917,38 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
+  const pool = normalizeMultiPet(doc);
+  const hasPets = pool.pets.length > 0;
   // Independent throttled token mining: sends the total token waterline to the server, which
   // adds earned delta coins atomically against the latest stored balance (never overwriting spends).
   useEffect(() => {
     let disposed = false;
+    if (!hasPets) return;
     let mining = false;
 
     const mineOnce = async () => {
       if (mining || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
         return;
       }
-      const pool = normalizeMultiPet(docRef.current);
-      if (pool.pets.length === 0) return;
       mining = true;
       try {
         const totalTokens = await readTotalTokens();
         if (disposed || totalTokens === null) return;
         const latestPool = normalizeMultiPet(docRef.current);
         if (latestPool.pets.length === 0 || totalTokens <= latestPool.shared.mined) return;
-        const updated = await patchPetDoc({ shared: { mineTokens: totalTokens } });
-        if (!disposed && updated !== null) {
-          writeEpochRef.current += 1;
-          setDoc(updated);
-          lastWriteId.current = notifyPetStateUpdated({ catalogChanged: false });
-        }
+        await applyPetPatch(latestPool.pets[0]!.id, { shared: { mineTokens: totalTokens } });
       } finally {
         mining = false;
       }
     };
 
-    if (initialLoaded) void mineOnce();
+    void mineOnce();
     const id = setInterval(() => void mineOnce(), TOKEN_MINE_MS);
     return () => {
       disposed = true;
       clearInterval(id);
     };
-  }, [initialLoaded]);
+  }, [hasPets, applyPetPatch]);
 
   // Hunger decay across all raised pets (applied server-side to existing pets only).
   useEffect(() => {
@@ -997,7 +969,6 @@ function PetStageLayerInner({ drivers }: { drivers?: PetFigureDrivers }) {
     };
   }, []);
 
-  const pool = normalizeMultiPet(doc);
   const visiblePets = pool.pets.filter((p) => p.visible !== false);
 
   return (

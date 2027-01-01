@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### `@penguinharness/pet`
+- Read lifetime token counts from project model totals, retaining small increments across syncs.
 - Earn shared levels from cumulative token usage and daily check-ins. Keep earned XP through missed days and receive a bonus every seventh consecutive check-in.
 - See growth, food and fullness on the dashboard or click a desktop pet to check in, feed it and chat from one anchored panel.
 - Settle check-ins and feeding against the latest shared inventory. Show pending actions, refresh daily rewards at local midnight and keep usage history on demand.

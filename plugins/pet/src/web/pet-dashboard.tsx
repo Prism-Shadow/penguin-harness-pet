@@ -12,6 +12,7 @@ import {
   Tabs,
   Text,
   toastError,
+  toastSuccess,
 } from "@prismshadow/penguin-ui";
 import { figureNameKey, resolveFigureName } from "./agent-chat.js";
 import {
@@ -31,7 +32,7 @@ import {
 import { StatusCard, type CareAction } from "./growth-card.js";
 import { usePetDay } from "./use-pet-day.js";
 import { HabitCard, PET_COPY, UsageCard } from "./panel.js";
-import { PetAvatar, PetRoster } from "./pet-roster.js";
+import { PetAvatar, PetRoster, rosterStyles } from "./pet-roster.js";
 import { requestPetChat } from "./pet-actions.js";
 import { PetCreatorForm } from "./pet-creator.js";
 import { PetSizeControl } from "./pet-size-control.js";
@@ -42,6 +43,7 @@ import {
   SharedHabitsCard,
 } from "./settings-cards.js";
 import type { PanelState, PetLanguage } from "./types.js";
+import { petGrowth } from "./growth.js";
 import { localDay } from "./usage.js";
 
 type PendingAction = CareAction | "visibility" | "rest" | "settings";
@@ -50,6 +52,7 @@ type WorkbenchTabKey = "overview" | "usage" | "settings" | "manage";
 const TAB_COPY = {
   zh: {
     overview: "概览",
+    levelUp: (n: number) => `宠物升至 ${n} 级！`,
     usage: "用量",
     settings: "设置",
     manage: "共享与数据",
@@ -70,6 +73,7 @@ const TAB_COPY = {
   },
   en: {
     overview: "Overview",
+    levelUp: (n: number) => `Your pets reached level ${n}!`,
     usage: "Usage",
     settings: "Settings",
     manage: "Shared & Data",
@@ -94,6 +98,7 @@ function DesktopActions({
   state,
   disabled,
   pending,
+  canChat,
   onVisibleChange,
   onToggleRest,
   needsFigure,
@@ -102,6 +107,7 @@ function DesktopActions({
   state: PanelState;
   disabled: boolean;
   pending?: PendingAction;
+  canChat: boolean;
   onVisibleChange(visible: boolean): void;
   onToggleRest(): void;
   needsFigure: boolean;
@@ -136,7 +142,7 @@ function DesktopActions({
         variant="primary"
         size="sm"
         leading={<GlyphIcon d={ICONS.bubbleLines} size={15} />}
-        disabled={disabled}
+        disabled={!canChat}
         onClick={() => {
           setUnavailable(!requestPetChat(state.petId));
         }}
@@ -247,6 +253,11 @@ function PetDashboard({
         // A lost response doesn't tell us whether the write reached the server.
         await refresh();
       } else {
+        if (action === "checkin" && next.shared?.checkin?.last === changes.shared?.checkInDay) {
+          const level = petGrowth(next.shared?.mined ?? 0, next.shared?.checkin?.xp ?? 0).level;
+          if (level > petGrowth(doc?.shared?.mined ?? 0, doc?.shared?.checkin?.xp ?? 0).level)
+            toastSuccess(tabCopy.levelUp(level));
+        }
         acceptSnapshot(next);
         lastWriteId.current = notifyPetStateUpdated({ catalogChanged: !!changes.pet?.figure });
       }
@@ -266,23 +277,29 @@ function PetDashboard({
     return (
       <PageFrame width="xl">
         {loadError || (
-          <div role="status" data-pet-loading aria-busy="true">
-            <div className="flex items-center gap-3">
-              <div
-                aria-hidden="true"
-                className="rounded-lg bg-surface-muted"
-                style={{ width: 72, height: 60 }}
-              />
-              <Text variant="small">{tabCopy.loading}</Text>
+          <div data-pet-workbench data-pet-loading role="status" aria-busy="true">
+            <style>{rosterStyles}</style>
+            <div data-pet-columns>
+              <div data-pet-sidebar aria-hidden="true">
+                {[20, 30, 60].map((height) => (
+                  <div key={height} className="rounded-lg bg-surface-muted" style={{ height }} />
+                ))}
+              </div>
+              <div style={{ display: "grid", gap: 14 }}>
+                <div className="flex items-center gap-3">
+                  <div data-pet-scene aria-hidden="true" />
+                  <Text variant="small">{tabCopy.loading}</Text>
+                </div>
+                {[36, 178, 128].map((height) => (
+                  <div
+                    key={height}
+                    aria-hidden="true"
+                    className="rounded-lg bg-surface-muted"
+                    style={{ height }}
+                  />
+                ))}
+              </div>
             </div>
-            {[36, 178, 128].map((height) => (
-              <div
-                key={height}
-                aria-hidden="true"
-                className="rounded-lg bg-surface-muted"
-                style={{ height, marginTop: 14 }}
-              />
-            ))}
           </div>
         )}
       </PageFrame>
@@ -347,6 +364,7 @@ function PetDashboard({
   return (
     <PageFrame width="xl">
       <div data-pet-workbench>
+        <style>{rosterStyles}</style>
         <div data-pet-columns>
           <PetRoster
             pets={pool.pets}
@@ -379,6 +397,7 @@ function PetDashboard({
                 state={state}
                 disabled={readOnly}
                 pending={currentAction}
+                canChat={!loadFailed && currentAction !== "visibility"}
                 needsFigure={needsFigure}
                 onChoose={() => setActiveTab("settings")}
                 onVisibleChange={setVisible}

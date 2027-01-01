@@ -27,7 +27,7 @@ const labels = {
   },
 };
 
-const rosterStyles = `
+export const rosterStyles = `
   [data-pet-workbench] { container: pet-page / inline-size; }
   [data-pet-columns] {
     display: grid;
@@ -100,6 +100,7 @@ const rosterStyles = `
   }
   [data-pet-compact] { display: none; }
   @container pet-page (max-width: 580px) {
+    [data-pet-loading] [data-pet-sidebar] {display:none;}
     [data-pet-columns] { grid-template-columns: minmax(0,1fr); }
     [data-pet-sidebar] {
       position: static;
@@ -220,7 +221,6 @@ export function PetRoster({
       data-pet-sidebar
       data-pet-roster={pets.length > 1 ? "" : undefined}
     >
-      <style>{rosterStyles}</style>
       <div data-pet-sidebar-title className="flex items-center justify-between gap-2">
         <Text variant="label">{copy.title}</Text>
         <Pill>{pets.length}</Pill>
